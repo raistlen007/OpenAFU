@@ -18,4 +18,6 @@ Code: `src/game/conversation/store.cpp` (opener, loop, store) and `step.cpp` (on
 9. Reply: the response's text list (+0x3c). One text is picked at random for the voice fields only; the spoken text is always the first (an original quirk, kept). A first text of 0xfe+ characters ending in `>` is joined with the second text. The reply's speaker is looked up without the 0x10 substitution; its animation comes from the sprite state flags.
 10. State changes: the four change lists set values 3, 1, 2, 4; then the result list runs through the host with context {event 0, self = executing object or asker, other -1, who, -1, -1}. The next situation is field +0x1c.
 
+Real data: the 24 turn lines (+0x0c = 0xfb or 0xfc) have no text, so nothing is spoken and the uninitialised voice arguments never reach the voice routine; all 828 four-character groups in the 111 voice-code tails are one decimal digit plus three hex digits.
+
 Not modelled: a nested run that reloads the same conversation and frees responses of the current one (the original reads freed memory afterwards); cases where the original reads uninitialised memory or dereferences null (an asker below 0 in the turn code, a `>` text with no second text).

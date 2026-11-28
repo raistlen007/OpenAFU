@@ -162,12 +162,14 @@ int conversation_step(ConversationStore& store, ConversationHost& host, ConvEntr
     if (at(raw_text, 0xfd) == '@' && at(raw_text, 0xfe) == '\0') {
       if (is_hex_digit(static_cast<unsigned char>(at(raw_text, 0xf9)))) {
         std::size_t cur = 0xfd;
+        bool found = true;
         for (;;) {
           if (static_cast<signed char>(at(raw_text, cur - 4)) == who + 0x30) break;
           cur -= 4;
           if (at(raw_text, cur - 1) == '@') break;
+          if (cur < 5) { found = false; break; }   // the original runs off the front of the buffer here
         }
-        if (at(raw_text, cur - 1) != '@') {
+        if (found && at(raw_text, cur - 1) != '@') {
           va = 0xfe;
           scan_voice(raw_text, cur - 3, vb, vc);
         }
