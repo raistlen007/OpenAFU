@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <span>
 #include <sstream>
 #include <string>
 
@@ -18,6 +19,7 @@
 #include "afu/sprite.h"
 #include "afu/bitmaps.h"
 #include "afu/textures.h"
+#include "afu/records.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -255,6 +257,40 @@ int main() {
       }
     }
     std::printf("textures/materials/models: %d files, %d items, %d bad\n", files, items, bad);
+    failed += bad;
+  }
+  // ---- Script records: every record image must equal what the original parser builds (emulator reference) ----
+  {
+    std::map<std::string, std::map<unsigned, std::string>> ref;
+    std::ifstream rm(gold / "records.tsv");
+    while (rm && std::getline(rm, line)) {
+      std::istringstream ls(line);
+      std::string name, a, b, c;
+      std::getline(ls, name, '\t'); std::getline(ls, a, '\t'); std::getline(ls, b, '\t'); std::getline(ls, c, '\t');
+      ref[name][static_cast<unsigned>(std::stoul(a))] = c;
+    }
+    int files = 0, recs = 0, compared = 0, bad = 0;
+    for (const auto& entry : fs::directory_iterator(game)) {
+      std::string name = entry.path().filename().string();
+      for (auto& ch : name) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      if (name.rfind("o_", 0) != 0 || entry.path().extension() != ".bst") continue;
+      auto bytes = afu::read_file(entry.path());
+      if (!bytes) continue;
+      ++files;
+      auto obj = afu::parse_object_file(*bytes);
+      if (!obj) { if (bad < 20) std::printf("OBJECT PARSE FAIL %s\n", name.c_str()); ++bad; continue; }
+      auto f = ref.find(name);
+      for (std::size_t i = 0; i < obj->flat.size(); ++i) {
+        ++recs;
+        if (f == ref.end()) continue;
+        auto r = f->second.find(static_cast<unsigned>(i));
+        if (r == f->second.end()) continue;
+        ++compared;
+        auto img = afu::decode_record(obj->flat[i].type, std::span<const std::uint8_t>(*bytes).subspan(obj->flat[i].offset, obj->flat[i].length));
+        if (!img || sha::sha256_hex(img->data(), img->size()) != r->second) { if (bad < 20) std::printf("RECORD MISMATCH %s #%zu type %x\n", name.c_str(), i, obj->flat[i].type); ++bad; }
+      }
+    }
+    std::printf("script records: %d object files, %d records, %d compared with original parser output, %d bad\n", files, recs, compared, bad);
     failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);

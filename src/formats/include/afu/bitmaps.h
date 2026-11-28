@@ -31,7 +31,7 @@ struct Font {
   std::uint16_t size = 0;
   std::vector<FontGlyph> glyphs;  // glyph i is character first+i; may be fewer than last-first+1 if file is truncated
   const FontGlyph* glyph(unsigned char c) const {
-    return (c >= first && c - first < glyphs.size()) ? &glyphs[c - first] : nullptr;
+    return (c >= first && static_cast<std::size_t>(c - first) < glyphs.size()) ? &glyphs[c - first] : nullptr;
   }
 };
 

@@ -1,0 +1,204 @@
+#include "afu/records.h"
+
+#include <cstring>
+
+namespace afu {
+namespace {
+
+struct Op {
+  enum Kind : std::uint8_t { Const, Copy, Sext16, Sext8, Byte255IsMinus1, CString, U16OneIsFFFF, U16ZeroIsFFFF, CommandKind, TrimName };
+  Kind kind;
+  std::uint16_t file, mem, len;  // Const: file = value
+};
+struct Layout {
+  std::uint16_t type, body_size, image_size;
+  const Op* ops;
+  std::size_t count;
+};
+#include "records_table.inc"
+
+void put_i32(RecordImage& m, std::size_t at, std::int32_t v) {
+  for (int i = 0; i < 4; ++i) m[at + i] = static_cast<std::uint8_t>(static_cast<std::uint32_t>(v) >> (8 * i));
+}
+std::int16_t get_i16(std::span<const std::uint8_t> b, std::size_t at) {
+  return static_cast<std::int16_t>(b[at] | b[at + 1] << 8);
+}
+
+struct Reader {
+  std::span<const std::uint8_t> d;
+  std::size_t p = 0;
+  bool ok = true;
+  std::uint16_t peek16() { if (p + 2 > d.size()) { ok = false; return 0; } return static_cast<std::uint16_t>(d[p] | d[p + 1] << 8); }
+  std::uint16_t u16() { auto v = peek16(); p += 2; return v; }
+  // length-prefixed body; returns its span and records it in the flat list
+  std::span<const std::uint8_t> body(std::uint16_t type, ObjectFile& out) {
+    std::int16_t len = static_cast<std::int16_t>(u16());
+    if (!ok || len < 0 || p + static_cast<std::size_t>(len) > d.size()) { ok = false; return {}; }
+    auto s = d.subspan(p, static_cast<std::size_t>(len));
+    out.flat.push_back({type, static_cast<std::uint32_t>(p), static_cast<std::uint32_t>(len)});
+    p += static_cast<std::size_t>(len);
+    return s;
+  }
+};
+
+bool is_repeating(std::uint16_t t) { return t == 0x1107 || t == 0x1108 || t == 0x1109 || t == 0x1114 || t == 0x1116; }
+
+// Mirrors the original dispatcher at 0x9e2d1: reads one record (or one run of a repeating type) into `block`.
+bool read_record(Reader& r, ObjectFile& out, ResultBlock& block, int depth) {
+  if (depth > 8) return false;
+  std::uint16_t type = r.u16();
+  if (!r.ok) return false;
+  auto add = [&](std::span<const std::uint8_t> body) -> Result* {
+    auto img = decode_record(type, body);
+    if (!img) return nullptr;
+    block.results.push_back({type, std::move(*img), {}, {}});
+    return &block.results.back();
+  };
+  if (type == 0x1106) {
+    auto img = decode_record(type, r.body(type, out));
+    if (!r.ok || !img) return false;
+    block.condition = std::move(*img);
+    return true;
+  }
+  if (is_repeating(type)) {
+    for (;;) {
+      auto b = r.body(type, out);
+      if (!r.ok || !add(b)) return false;
+      std::uint16_t next = r.u16();  // the original only checks for the terminator here
+      if (!r.ok) return false;
+      if (next == 0x1125) return true;
+    }
+  }
+  switch (type) {
+    case 0x1110: case 0x1111: case 0x1113: case 0x1115: case 0x1117: {
+      auto b = r.body(type, out);
+      return r.ok && add(b);
+    }
+    case 0x1118: {
+      auto b = r.body(type, out);
+      if (!r.ok || !add(b)) return false;
+      std::size_t idx = block.results.size() - 1;
+      while (r.peek16() != 0x1125) {
+        if (!r.ok) return false;
+        std::uint16_t tag = r.u16();
+        if (tag != 0x1126 && tag != 0x1127) return false;  // "Unknown choice type"
+        ResultBlock sub;
+        if (!read_record(r, out, sub, depth + 1)) return false;
+        if (sub.condition) return false;                    // "Wasn't expecting a condition."
+        (tag == 0x1126 ? block.results[idx].choice_a : block.results[idx].choice_b) = std::move(sub.results);
+      }
+      r.u16();
+      return r.ok;
+    }
+    case 0x1119: case 0x1120: case 0x1121: case 0x1122:
+      // Present in the original dispatcher but unused by the shipped data; bodies carry nothing we need yet.
+      r.body(type, out);
+      if (r.ok && type != 0x1120) block.results.push_back({type, {}, {}, {}});
+      return r.ok;
+    default:
+      return false;  // "Bad record"
+  }
+}
+
+}  // namespace
+
+std::optional<RecordImage> decode_record(std::uint16_t type, std::span<const std::uint8_t> b) {
+  const Layout* lay = nullptr;
+  for (const Layout& l : kLayouts) if (l.type == type) lay = &l;
+  if (!lay || b.size() != lay->body_size) return std::nullopt;
+  RecordImage m(lay->image_size, 0);
+  for (std::size_t i = 0; i < lay->count; ++i) {
+    const Op& op = lay->ops[i];
+    switch (op.kind) {
+      case Op::Const: m[op.mem] = static_cast<std::uint8_t>(op.file); break;
+      case Op::Copy: std::memcpy(&m[op.mem], &b[op.file], op.len); break;
+      case Op::Sext16: put_i32(m, op.mem, get_i16(b, op.file)); break;
+      case Op::Sext8: put_i32(m, op.mem, static_cast<std::int8_t>(b[op.file])); break;
+      case Op::Byte255IsMinus1: put_i32(m, op.mem, b[op.file] == 0xFF ? -1 : b[op.file]); break;
+      case Op::CString:  // strcpy
+        for (std::size_t j = 0;; ++j) {
+          if (op.file + j >= b.size() || op.mem + j >= m.size()) return std::nullopt;
+          m[op.mem + j] = b[op.file + j];
+          if (!b[op.file + j]) break;
+        }
+        break;
+      case Op::U16OneIsFFFF:
+      case Op::U16ZeroIsFFFF: {
+        std::int16_t v = get_i16(b, op.file);
+        bool none = op.kind == Op::U16OneIsFFFF ? v == 1 : v == 0;
+        m[op.mem] = none ? 0xFF : b[op.file];
+        m[op.mem + 1] = none ? 0xFF : b[op.file + 1];
+        break;
+      }
+      case Op::CommandKind: {  // file command codes 2..6 -> internal 2,1,4,5,0; anything else is fatal in the original
+        static constexpr int map[] = {2, 1, 4, 5, 0};
+        if (b[op.file] < 2 || b[op.file] > 6) return std::nullopt;
+        m[op.mem] = static_cast<std::uint8_t>(map[b[op.file] - 2]);
+        break;
+      }
+      case Op::TrimName:  // object header: cut a trailing " - x -" style suffix off the name at +0x5c
+        if (m[0xbe] == '-') {
+          std::size_t p = 0xbd;
+          while (p > 0x5c && m[p] != '-') --p;
+          --p;
+          while (p > 0x5c && m[p] != '-') --p;
+          --p;
+          while (m[p] == ' ' && p > 0x5c) --p;
+          m[p] = 0;
+        }
+        break;
+    }
+  }
+  return m;
+}
+
+std::optional<ObjectFile> parse_object_file(std::span<const std::uint8_t> file) {
+  Reader r{file};
+  ObjectFile out;
+  if (r.u16() != 0x1100 || !r.ok) return std::nullopt;  // "Bad header"
+  auto hdr = decode_record(0x1100, r.body(0x1100, out));
+  if (!r.ok || !hdr) return std::nullopt;
+  out.header = std::move(*hdr);
+  while (r.p < file.size()) {
+    std::uint16_t type = r.u16();
+    if (!r.ok) return std::nullopt;
+    if (type == 0x1101) {
+      for (;;) {
+        auto b = r.body(0x1101, out);
+        if (!r.ok || b.size() != 0xa5) return std::nullopt;
+        Description d;
+        d.image.assign(0xb4, 0);
+        std::memcpy(d.image.data(), b.data(), 0xa5);
+        std::memset(&d.image[0xa8], 0xFF, 10);
+        if (r.peek16() == 0x1140) {
+          r.u16();
+          auto v = r.body(0x1140, out);
+          if (!r.ok || v.size() < 10) return std::nullopt;
+          std::memcpy(&d.image[0xa8], v.data(), 10);
+        }
+        out.descriptions.push_back(std::move(d));
+        if (r.peek16() == 0x1125) { r.u16(); break; }
+        if (r.u16() != 0x1101 || !r.ok) return std::nullopt;  // "Confused record description"
+      }
+    } else if (type >= 0x1102 && type <= 0x1105) {
+      if (r.p >= file.size()) return std::nullopt;
+      int count = static_cast<std::int8_t>(file[r.p++]);
+      for (int i = 0; i < count; ++i) {
+        if (r.u16() != 0x1124 || !r.ok) return std::nullopt;  // "bad result record"
+        r.body(0x1124, out);                                   // the entry's own body is ignored by the original
+        ResultBlock block;
+        while (r.peek16() != 0x1123) {
+          if (!r.ok || !read_record(r, out, block, 0)) return std::nullopt;
+        }
+        r.u16();
+        out.lists[type - 0x1102].push_back(std::move(block));
+      }
+    } else {
+      return std::nullopt;  // "Unknown record"
+    }
+    if (!r.ok) return std::nullopt;
+  }
+  return out;
+}
+
+}  // namespace afu
