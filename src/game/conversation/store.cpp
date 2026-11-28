@@ -93,7 +93,7 @@ void ConversationStore::run_loop(ConversationHost& host, ConvEntry& entry, int s
     if (empty) reload(false);
   }
   while (run) {
-    situation = host.step(*this, entry, situation, who, flag);
+    situation = conversation_step(*this, host, entry, situation, who, flag);
     if (situation < 0) run = false;
   }
   if (loaded) put_away(entry);
@@ -103,7 +103,7 @@ ConvEntry& ConversationStore::open(ConversationHost& host, int world, int number
   const bool previous = nested_;
   if (world == 0) world = 0x5f;
   if (run && !nested_) {
-    host.begin_outer();
+    speaker = ConvSpeaker{};
     replay_begin();
   }
   nested_ = true;
@@ -122,7 +122,16 @@ ConvEntry& ConversationStore::open(ConversationHost& host, int world, int number
   if (run && !nested_) {
     if (replay_.size() == 4) { has_replay_ = false; replay_.clear(); out_flag = false; }
     else replay_close();
-    host.end_outer();
+    if (speaker.sprite != 0 && speaker.anim != -1) {          // put the speaker back into the animation it was in
+      host.sprite_play(speaker.sprite, speaker.anim);
+      if (speaker.anim > 0xb && speaker.sprite != 0 && (host.sprite_flags(speaker.sprite) & 1) != 0)
+        while (host.sprite_animation(speaker.sprite) == speaker.anim) {
+          host.run_dialog(speaker.sprite, 4);
+          host.pump();
+        }
+      speaker = ConvSpeaker{};
+    }
+    host.settle();
   }
   return *find(world, number);
 }
@@ -136,6 +145,7 @@ ConversationStore::SetState ConversationStore::set_state(ConversationHost& host,
     if (state(e, situation, response) != 4) put_state(e, situation, response, value);
     return SetState::ok;
   }
+  host.log("Bad ACTIONID (World %d, @%d,%d,%d\n");
   return SetState::bad_action_id;
 }
 

@@ -18,3 +18,7 @@ add_test(NAME formats COMMAND afu-format-tests ${CMAKE_CURRENT_SOURCE_DIR}/vecto
 add_executable(afu-store-tests store_tests.cpp)
 target_link_libraries(afu-store-tests PRIVATE afu-game)
 add_test(NAME store COMMAND afu-store-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
+
+add_executable(afu-step-tests step_tests.cpp)
+target_link_libraries(afu-step-tests PRIVATE afu-game)
+add_test(NAME step COMMAND afu-step-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)

@@ -23,7 +23,6 @@ struct Host : afu::ConversationHost {
     auto it = files.find({w, n});
     return it == files.end() ? std::vector<std::uint8_t>{} : it->second;
   }
-  int step(afu::ConversationStore&, afu::ConvEntry&, int, int, bool&) override { return -1; }
 };
 
 inline std::string dump(const afu::ConversationStore& s) {
