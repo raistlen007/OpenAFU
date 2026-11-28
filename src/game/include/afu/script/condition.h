@@ -4,6 +4,8 @@
 #include <span>
 #include <vector>
 
+#include "afu/script/object.h"
+
 namespace afu::script {
 
 // Result bits, exactly as the original returns them.
@@ -18,13 +20,13 @@ enum ConditionBits : std::uint32_t {
 class ConditionHost {
  public:
   virtual ~ConditionHost() = default;
-  virtual std::span<std::uint8_t> object_find(std::int32_t id) = 0;         // 0xa908e: loads from disk if needed; empty = not found
-  virtual std::span<std::uint8_t> object_find_loaded(std::int32_t id) = 0;  // 0xa9023: already-loaded objects only
-  virtual std::span<std::uint8_t> current_character() = 0;                  // object used for id 0x10 (world +0x10)
+  virtual Object* object_find(std::int32_t id) = 0;         // 0xa908e: loads from disk if needed; null = not found
+  virtual Object* object_find_loaded(std::int32_t id) = 0;  // 0xa9023: already-loaded objects only
+  virtual Object* current_character() = 0;                  // object used for id 0x10 (world +0x10)
   virtual std::int32_t current_screen() = 0;                                // world +0x20
-  virtual bool in_away_team(std::span<const std::uint8_t> object) = 0;      // world +0x7c list
-  virtual bool is_stunned(std::span<const std::uint8_t> object) = 0;        // phaser data present and +7 <= +9
-  virtual std::vector<std::span<std::uint8_t>> objects_for_position_test() = 0;  // 0xa78a5(0x20)
+  virtual bool in_away_team(const Object& object) = 0;      // world +0x7c list
+  virtual bool is_stunned(const Object& object) = 0;        // phaser data present and +7 <= +9
+  virtual std::vector<Object*> objects_for_position_test() = 0;  // 0xa78a5(0x20)
   virtual std::uint32_t random(std::uint32_t n) = 0;                        // 0x281dd
   virtual void walk_to(std::int32_t who, std::int32_t x, std::int32_t y) = 0;  // Delay(ctx,0) then Execute(0,4,who,-1,x,y)
   virtual void tricorder_sound() = 0;                                       // plays tricordr.rac unless already playing
@@ -34,7 +36,7 @@ class ConditionHost {
 };
 
 struct ConditionContext {
-  std::span<std::uint8_t> self;  // the object whose results are being run
+  Object* self = nullptr;        // the object whose results are being run
   std::int32_t other = -1;       // the "other" object id (-1 none)
   std::int32_t who = -1;         // the acting character's object id
 };

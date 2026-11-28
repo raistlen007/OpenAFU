@@ -76,3 +76,21 @@ Verified by differential testing: `tools/verify/cond_vectors.py` runs the origin
 Original quirks kept on purpose: an existing "other" object always satisfies the location requirement; a
 failed how-close check returns "passed" while the character walks; an inactive object with screen value 0xFE
 ends evaluation without the "passed" bit.
+
+## Running entries and results (original 0xa26ec, 0xa27a7)
+
+`run_entries` walks an entry list: an entry without a condition always runs; otherwise the condition is
+evaluated and the results run only if nothing but "passed" / "other matched" came back. Executors return 0 to
+continue or `kStopHere` (0x800). Executor table (indexed by the kind byte): alter 0xa28e6, react 0xa32ca,
+command 0xa3ff5, screen 0xa40ec, path 0xa45f0, general 0xa471b, conversation 0xa4cd4, beam-down 0xa49bb,
+trigger 0xa4a86, comm 0xa4b4f, planet 0xa5047, choice 0xa4d91, encounter 0xa50a6.
+
+## Alter (original 0xa28e6)
+
+`src/game/script/alter.cpp`. Changes one object: world position, universe position (the Enterprise, id
+0x5f0100, sets the clock instead), get/drop/activate/deactivate flags, voice/description ids, timer,
+bitmap or animation (values 29000-30999 mean "play and wait"), speech ("1..." text) or rename, state,
+entry counters. Engine services go through `ResultHost`; services whose purpose is not yet known keep the
+original address in their name. Verified on 1,200 synthetic scenarios against the original routine
+(`tools/verify/alter_vectors.py`, `tests/vectors/alter.txt`): return value, every service call with its
+arguments in order, and every changed object byte are identical.

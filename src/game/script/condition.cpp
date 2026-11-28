@@ -8,7 +8,7 @@ namespace afu::script {
 
 std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ctx, std::span<std::uint8_t> c) {
   std::uint32_t flags = 0;
-  std::span<std::uint8_t> other, who;
+  Object *other = nullptr, *who = nullptr;
 
   // "Other object" requirement.
   if (std::int32_t want = rd_i32(c, cond::kOther); want != -1) {
@@ -21,7 +21,7 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
   }
   if (ctx.other != -1) {
     other = host.object_find(ctx.other);
-    if (other.empty()) return flags | kFailNotFound;
+    if (!other) return flags | kFailNotFound;
   }
 
   // "How close": the acting character must be within a distance of a point, otherwise it is sent walking there.
@@ -29,19 +29,19 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
     who = host.object_find_loaded(ctx.who);
     std::int32_t x, y;
     if (rd_i32(c, cond::kNearX) == -1) {
-      if (!(ctx.self[obj::kFlags] & obj::kInInventory)) {
-        x = rd_i32(ctx.self, obj::kWorldX);
-        y = rd_i32(ctx.self, obj::kWorldY);
+      if (!(ctx.self->m[obj::kFlags] & obj::kInInventory)) {
+        x = rd_i32(ctx.self->m, obj::kWorldX);
+        y = rd_i32(ctx.self->m, obj::kWorldY);
       } else {  // the original reads through a possibly-null pointer here; the null case returns just below
-        x = who.empty() ? host.low_memory_dword(0x10) : rd_i32(who, obj::kWorldX);
-        y = who.empty() ? host.low_memory_dword(0x14) : rd_i32(who, obj::kWorldY);
+        x = !who ? host.low_memory_dword(0x10) : rd_i32(who->m, obj::kWorldX);
+        y = !who ? host.low_memory_dword(0x14) : rd_i32(who->m, obj::kWorldY);
       }
     } else {
       x = rd_i32(c, cond::kNearX);
       y = rd_i32(c, cond::kNearY);
     }
-    if (who.empty()) return flags | 0x14;
-    std::int32_t dx = x - rd_i32(who, obj::kWorldX), dy = y - rd_i32(who, obj::kWorldY);
+    if (!who) return flags | 0x14;
+    std::int32_t dx = x - rd_i32(who->m, obj::kWorldX), dy = y - rd_i32(who->m, obj::kWorldY);
     // 0xa58e2: 32-bit wrapping arithmetic, signed compare
     std::int32_t d2 = static_cast<std::int32_t>(static_cast<std::uint32_t>(dy) * static_cast<std::uint32_t>(dy) +
                                                 static_cast<std::uint32_t>(dx) * static_cast<std::uint32_t>(dx));
@@ -53,7 +53,7 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
   }
 
   // Required location of the "other" object. (Original quirk: passes whenever an "other" object exists.)
-  if (rd_i32(c, cond::kOtherX) != -1 && other.empty()) {
+  if (rd_i32(c, cond::kOtherX) != -1 && !other) {
     if (!(rd_i32(c, cond::kOtherX) == host.low_memory_dword(0x10) && rd_i32(c, cond::kOtherY) == host.low_memory_dword(0x14) &&
           rd_i32(c, cond::kOtherZ) == host.low_memory_dword(0x18)))
       return flags | kFailOtherLocation;
@@ -64,10 +64,10 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
 
   // Skill check: four hex digits each for the requirement and the character; a shortfall fails by chance.
   if (std::int16_t need = rd_i16(c, cond::kSkill); need != -1) {
-    if (who.empty()) who = host.object_find_loaded(ctx.who);
+    if (!who) who = host.object_find_loaded(ctx.who);
     char a[16], b[16];
     std::snprintf(a, sizeof a, "%04x", static_cast<unsigned>(static_cast<std::int32_t>(need)));
-    std::int32_t have = who.empty() ? host.low_memory_dword(0xce) >> 16 : rd_i16(who, obj::kSkills);
+    std::int32_t have = !who ? host.low_memory_dword(0xce) >> 16 : rd_i16(who->m, obj::kSkills);
     std::snprintf(b, sizeof b, "%04x", static_cast<unsigned>(have));
     bool ok = true;
     for (int i = 0; i < 4; ++i) {
@@ -78,7 +78,7 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
 
   // Counter ("do when" / "do until").
   if (std::int8_t mode = rd_i8(c, cond::kCounterMode); mode != -1) {
-    ctx.self[obj::kFlags104] |= 0x20;
+    ctx.self->m[obj::kFlags104] |= 0x20;
     c[cond::kCounterUsed] = 1;
     if (mode == 1) {
       bool nonzero = rd_i16(c, cond::kCounter) != 0;
@@ -93,7 +93,7 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
 
   // Up to four object tests.
   bool have_list = false;
-  std::vector<std::span<std::uint8_t>> list;
+  std::vector<Object*> list;
   for (int i = 0; i < 4; ++i) {
     std::span<std::uint8_t> s = c.subspan(cond::kSub + i * cond::kSubSize, cond::kSubSize);
     bool tested = false;
@@ -102,14 +102,15 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
       // No object: optionally "nothing may stand at this position on the current screen".
       if (rd_i32(s, cond::kSubWorldX) == -1 || rd_i32(s, cond::kSubWorldY) == -1) continue;
       if (!have_list) { list = host.objects_for_position_test(); have_list = true; }
-      for (auto o : list)
-        if (rd_i8(o, obj::kScreen) == host.current_screen() && rd_i32(s, cond::kSubWorldX) == rd_i32(o, obj::kWorldX) &&
-            rd_i32(s, cond::kSubWorldY) == rd_i32(o, obj::kWorldY))
+      for (Object* lo : list)
+        if (rd_i8(lo->m, obj::kScreen) == host.current_screen() && rd_i32(s, cond::kSubWorldX) == rd_i32(lo->m, obj::kWorldX) &&
+            rd_i32(s, cond::kSubWorldY) == rd_i32(lo->m, obj::kWorldY))
           return flags | kFailPosition;
       continue;
     }
-    std::span<std::uint8_t> o = id == 0x10 ? host.current_character() : host.object_find(id);
-    if (o.empty()) continue;  // "condition object not found": logged and skipped
+    Object* found = id == 0x10 ? host.current_character() : host.object_find(id);
+    if (!found) continue;
+    std::span<std::uint8_t> o = found->m;  // "condition object not found": logged and skipped
 
     if (std::int32_t st = rd_i32(s, cond::kSubState); st != -1) {
       tested = true;
@@ -118,13 +119,13 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
     if (!(o[obj::kFlags] & obj::kActive)) {
       if (rd_i8(s, cond::kSubScreen) == -2) return flags;  // "FE" screen: test for inactive (returns without kPassed)
       if (!tested) return flags | kFailNotActive;
-    } else if (rd_i32(o, obj::kId) < 0x10 && host.is_stunned(o)) {
+    } else if (rd_i32(o, obj::kId) < 0x10 && host.is_stunned(*found)) {
       return flags | kFailStunned;
     }
     if (std::int8_t carried = rd_i8(s, cond::kSubCarried); carried != -1) {
       tested = true;
       if (rd_i32(o, obj::kId) < 0x10 && carried != 0) {
-        if (!host.in_away_team(o)) return flags | kFailWhoCan;
+        if (!host.in_away_team(*found)) return flags | kFailWhoCan;
       } else {
         bool in_inventory = o[obj::kFlags] & obj::kInInventory;
         if (!(carried != 0 ? in_inventory : !in_inventory)) return flags | kFailInventory;
