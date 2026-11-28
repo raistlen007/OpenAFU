@@ -224,7 +224,7 @@ struct Host : EventHost {
   void f3b13f() override { T("%s", "f3b13f()"); }
   std::uint32_t execute_event(Object* s, std::uint8_t e, std::int32_t who, std::int32_t other, std::int32_t x, std::int32_t y) override {
     ConditionContext c; c.self = s; c.event = e; c.who = who; c.other = other; c.x = x; c.y = y;
-    T("exec(%s)", ctxs(c).c_str());
+    { std::int32_t w8v; std::memcpy(&w8v, &world[8], 4); T("exec(%s;%d)", ctxs(c).c_str(), w8v); }
     Script sc = take(exec_q, Script{});
     for (Act& a : sc.acts) {
       if (a.kind == 'd') { ConditionContext cc = a.ctx; delay_event(*this, cc, a.a); }
@@ -590,6 +590,45 @@ int run_execute(const std::string& path) {
   return bad;
 }
 
+int run_queue(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h;
+    h.delay_real = true;
+    for (auto& o : split(kv["objs"], ';')) { TObj ob; ob.o.m = unsparse(o, 0x108); h.objs.push_back(std::move(ob)); }
+    put32(h.world, 8, std::stoi(kv["w8"]));
+    auto parse_ctx = [&](const std::vector<std::string>& f, std::size_t at) {
+      ConditionContext c; c.event = static_cast<std::uint8_t>(std::stoi(f[at])); int k = std::stoi(f[at + 1]); c.self = k >= 0 ? &h.objs[k].o : nullptr;
+      c.other = std::stoi(f[at + 2]); c.who = std::stoi(f[at + 3]); c.x = std::stoi(f[at + 4]); c.y = std::stoi(f[at + 5]); return c;
+    };
+    if (kv["script"] != "-") for (auto& sc : split(kv["script"], ';')) {
+      auto parts = split(sc, '~');
+      Host::Script script; script.status = static_cast<std::uint32_t>(std::stoul(parts[0], nullptr, 16));
+      if (parts.size() > 1 && !parts[1].empty()) for (auto& a : split(parts[1], '+')) {
+        auto f = split(a, ':');
+        if (f[0] == "d") script.acts.push_back({'d', std::stoi(f[1]), 0, parse_ctx(f, 2)});
+        else script.acts.push_back({'p', std::stoi(f[1]), std::stoi(f[2]), {}});
+      }
+      h.exec_q.push_back(std::move(script));
+    }
+    if (kv["setup"] != "-") for (auto& st : split(kv["setup"], ';')) { auto f = split(st, ':'); ConditionContext c = parse_ctx(f, 0); delay_event(h, c, std::stoi(f[6])); }
+    auto op = split(kv["op"], ':');
+    process_queue(h, &h.objs[std::stoi(op[0])].o, std::stoi(op[1]));
+    auto dump = [&](std::list<QueuedEvent>& q) { std::string d; for (auto& e : q) d += (d.empty() ? "" : "/") + h.ctxs(e.ctx); return d.empty() ? std::string("-") : d; };
+    std::int32_t w8; std::memcpy(&w8, &h.world[8], 4);
+    std::string q0 = dump(h.ev.queue0), q1 = dump(h.ev.queue1);
+    bool ok = q0 == kv["q0"] && q1 == kv["q1"] && w8 == std::stoi(kv["w8after"]) && (h.trace.empty() ? "|" : h.trace) == kv["trace"];
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("QUEUE MISMATCH case %d\n  got  q0=%s q1=%s %s\n  want q0=%s q1=%s %s\n", n, q0.c_str(), q1.c_str(), h.trace.c_str(), kv["q0"].c_str(), kv["q1"].c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("event queue: %d cases, %d mismatches\n", n, bad);
+  return bad;
+}
+
 int main(int argc, char** argv) {
   std::string dir = argc > 1 ? argv[1] : "tests/vectors";
   int bad = run_condition(dir + "/condition.txt");
@@ -601,5 +640,6 @@ int main(int argc, char** argv) {
   bad += run_misc(dir + "/misc.txt");
   bad += run_objops(dir + "/objops.txt");
   bad += run_execute(dir + "/execute.txt");
+  bad += run_queue(dir + "/queue.txt");
   return bad ? 1 : 0;
 }
