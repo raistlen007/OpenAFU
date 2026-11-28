@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "maps_text.h"
+#include "phaser_text.h"
 
 static std::vector<std::uint8_t> from_hex(const std::string& h) {
   std::vector<std::uint8_t> v;
@@ -36,5 +37,19 @@ int main(int argc, char** argv) {
     if (got != want) { if (bad < 10) std::printf("MISMATCH %s case %d\n  want %s\n  got  %s\n", kind.c_str(), cases, want.c_str(), got.c_str()); ++bad; }
   }
   std::printf("text maps: %d cases, %d mismatches\n", cases, bad);
-  return bad ? 1 : 0;
+
+  std::ifstream pin(std::string(argv[1]) + "/phaser.txt");
+  if (!pin) { std::puts("cannot read phaser.txt"); return 1; }
+  int pcases = 0, pbad = 0;
+  while (std::getline(pin, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::string out_line;
+    std::getline(pin, out_line);
+    const auto data = from_hex(line);
+    ++pcases;
+    const std::string got = phasertext::run(data);
+    if (got != out_line.substr(4)) { if (pbad < 10) std::printf("MISMATCH phaser case %d\n  want %s\n  got  %s\n", pcases, out_line.substr(4).c_str(), got.c_str()); ++pbad; }
+  }
+  std::printf("phaser files: %d cases, %d mismatches\n", pcases, pbad);
+  return bad || pbad ? 1 : 0;
 }

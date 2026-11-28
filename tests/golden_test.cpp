@@ -24,6 +24,7 @@
 #include "afu/records.h"
 #include "afu/worldfiles.h"
 #include "maps_text.h"
+#include "phaser_text.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -365,6 +366,27 @@ int main() {
       if (!data || mapstext::run(kind, std::stoi(fl) == 0x7e, *data) != out_line.substr(4)) { std::printf("TEXT MAP MISMATCH %s\n", fname.c_str()); ++bad; }
     }
     std::printf("text maps: %d real files compared with original loader output, %d bad\n", n, bad);
+    failed += bad;
+  }
+  // ---- Phaser data: p_*.bst on the real files (reference: tools/verify/phaser_vectors.py) ----
+  {
+    std::ifstream pm(gold / "phaser.txt");
+    int n = 0, bad = 0;
+    while (pm && std::getline(pm, line)) {
+      if (line.rfind("file ", 0) != 0) continue;
+      const std::string fname = line.substr(5);
+      std::string out_line;
+      std::getline(pm, out_line);
+      std::optional<std::vector<std::uint8_t>> data;
+      for (const auto& entry : fs::directory_iterator(game)) {
+        std::string nm = entry.path().filename().string();
+        for (auto& ch : nm) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (nm == fname) data = afu::read_file(entry.path());
+      }
+      ++n;
+      if (!data || phasertext::run(*data) != out_line.substr(4)) { if (bad < 20) std::printf("PHASER FILE MISMATCH %s\n", fname.c_str()); ++bad; }
+    }
+    std::printf("phaser files: %d real files compared with original loader output, %d bad\n", n, bad);
     failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);

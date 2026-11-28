@@ -100,6 +100,25 @@ bool read_record(Reader& r, ObjectFile& out, ResultBlock& block, int depth) {
   }
 }
 
+// Mirrors the original list reader at 0x9e983: a count byte, then that many entries, each "begin" record (its own body
+// ignored), results up to the end-of-entry record. A negative count would make the original loop for ever.
+bool read_result_list(Reader& r, ObjectFile& out, std::vector<ResultBlock>& list) {
+  if (r.p >= r.d.size()) return false;
+  const int count = static_cast<std::int8_t>(r.d[r.p++]);
+  if (count < 0) return false;
+  for (int i = 0; i < count; ++i) {
+    if (r.u16() != 0x1124 || !r.ok) return false;  // "bad result record"
+    r.body(0x1124, out);
+    ResultBlock block;
+    while (r.peek16() != 0x1123) {
+      if (!r.ok || !read_record(r, out, block, 0)) return false;
+    }
+    r.u16();
+    list.push_back(std::move(block));
+  }
+  return r.ok;
+}
+
 }  // namespace
 
 std::optional<RecordImage> decode_record(std::uint16_t type, std::span<const std::uint8_t> b) {
@@ -181,24 +200,45 @@ std::optional<ObjectFile> parse_object_file(std::span<const std::uint8_t> file) 
         if (r.u16() != 0x1101 || !r.ok) return std::nullopt;  // "Confused record description"
       }
     } else if (type >= 0x1102 && type <= 0x1105) {
-      if (r.p >= file.size()) return std::nullopt;
-      int count = static_cast<std::int8_t>(file[r.p++]);
-      for (int i = 0; i < count; ++i) {
-        if (r.u16() != 0x1124 || !r.ok) return std::nullopt;  // "bad result record"
-        r.body(0x1124, out);                                   // the entry's own body is ignored by the original
-        ResultBlock block;
-        while (r.peek16() != 0x1123) {
-          if (!r.ok || !read_record(r, out, block, 0)) return std::nullopt;
-        }
-        r.u16();
-        out.lists[type - 0x1102].push_back(std::move(block));
-      }
+      if (!read_result_list(r, out, out.lists[type - 0x1102])) return std::nullopt;
     } else {
       return std::nullopt;  // "Unknown record"
     }
     if (!r.ok) return std::nullopt;
   }
   return out;
+}
+
+std::optional<PhaserData> parse_phaser_file(std::span<const std::uint8_t> file) {
+  if (file.size() < 4) return std::nullopt;
+  const std::uint16_t magic = static_cast<std::uint16_t>(file[0] | file[1] << 8);
+  if (magic != 0x1139) return std::nullopt;  // "Bad phaser record"
+  const int len = get_i16(file, 2);
+  // The original also clears file bytes 20..31 and reads the header from the first 18 bytes, so the header body must cover them.
+  if (len < 0x1c || file.size() < 4 + static_cast<std::size_t>(len)) return std::nullopt;
+  PhaserData d;
+  auto& m = d.image;
+  std::memcpy(&m[0], &file[4], 4);
+  std::memcpy(&m[4], &file[8], 2);
+  m[6] = m[7] = file[10];
+  m[8] = m[9] = file[12];
+  m[10] = 0;
+  m[0xb] = file[16];
+  m[0xc] = file[17];
+  m[0xd] = file[14];
+  m[0xe] = file[15];
+  Reader r{file};
+  ObjectFile scratch;
+  r.p = 4 + static_cast<std::size_t>(len);
+  while (r.p < file.size()) {
+    const std::uint16_t tag = r.u16();
+    if (!r.ok) return std::nullopt;
+    std::vector<ResultBlock>* list = tag == 0x1136 ? &d.stun : tag == 0x1137 ? &d.gtp : tag == 0x1138 ? &d.kill : nullptr;
+    if (!list) return std::nullopt;        // "Unknown phaser record"
+    if (!list->empty()) return std::nullopt;  // "unexpected stun/gtp/kill record" (a repeated section)
+    if (!read_result_list(r, scratch, *list)) return std::nullopt;
+  }
+  return d;
 }
 
 }  // namespace afu

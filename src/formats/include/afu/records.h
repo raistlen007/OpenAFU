@@ -51,4 +51,14 @@ struct ObjectFile {
 
 std::optional<ObjectFile> parse_object_file(std::span<const std::uint8_t> file);
 
+// Phaser data (p_XXXXXX.bst, loader 0xa06b9): a 0x28-byte header structure and up to three result lists run when a
+// phaser shot hits the object (stun, "gtp", kill). The original's pointer fields (+0x10, +0x14, +0x18) are left zero in
+// `image`; the lists are in the vectors. An empty list is what the original stores as a null pointer. Returns nullopt
+// where the original reports a fatal error (bad magic, unknown or repeated section) or would read outside the file.
+struct PhaserData {
+  std::array<std::uint8_t, 0x28> image{};
+  std::vector<ResultBlock> stun, gtp, kill;
+};
+std::optional<PhaserData> parse_phaser_file(std::span<const std::uint8_t> file);
+
 }  // namespace afu
