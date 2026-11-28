@@ -113,3 +113,9 @@ Verified on 1,500 synthetic scenarios (`tools/verify/react_vectors.py`, `tests/v
 all 25 engine-service calls with arguments in order, object bytes and phaser bytes identical. Not reproduced:
 the original reads a null pointer when a named or acting object cannot be found, and overruns its 8-entry target
 array with more than 8 targets; the port skips the first and uses a vector for the second.
+
+## Command (original 0xa3ff5)
+
+`src/game/script/command.cpp`. Finds the object at +0x14 (none if -1), picks "who" (record +0x18: 0x10 = world +8, 0x20 =
+the acting character, anything else as is) and calls `Execute(object, event byte +0x24, who, +0x1c, i16 +0x20, i16 +0x22)`.
+Returns the stop-here flag from +0x0c. Verified on 600 scenarios (`tools/verify/command_vectors.py`).

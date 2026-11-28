@@ -279,6 +279,26 @@ int run_react(const std::string& path) {
   std::printf("react vectors: %d cases, %d mismatches\n", n, bad);
   return bad || n == 0;
 }
+
+int run_command(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h; h.w8 = std::stoi(kv["w8"]);
+    for (int i : {1, 3, 0x20}) { TObj ob; put32(ob.o.m, obj::kId, i); h.objs.push_back(std::move(ob)); }
+    auto rec = unsparse(kv["rec"], 0x87);
+    ConditionContext ctx{&h.objs[0].o, -1, std::stoi(kv["who"])};
+    std::uint32_t r = execute_command(h, ctx, rec);
+    bool ok = r == std::stoul(kv["ret"], nullptr, 16) && (h.trace.empty() ? "|" : h.trace) == kv["trace"];
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("COMMAND MISMATCH case %d: ret=%x want %s\n  got  %s\n  want %s\n", n, r, kv["ret"].c_str(), h.trace.c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("command vectors: %d cases, %d mismatches\n", n, bad);
+  return bad || n == 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -286,5 +306,6 @@ int main(int argc, char** argv) {
   int bad = run_condition(dir + "/condition.txt");
   bad += run_alter(dir + "/alter.txt");
   bad += run_react(dir + "/react.txt");
+  bad += run_command(dir + "/command.txt");
   return bad ? 1 : 0;
 }

@@ -81,6 +81,9 @@ class ResultHost : public ConditionHost {
 // 6 one named object, 7 a random away-team member), then stuns/kills/moves/beams them. Returns 0 or kStopHere.
 std::uint32_t execute_react(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> react);
 
+// 0xa3ff5: command. Runs Execute(object, event byte +0x24, who, +0x1c, i16 +0x20, i16 +0x22); who 0x10 = world +8, 0x20 = the acting character.
+std::uint32_t execute_command(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> command);
+
 // 0xa28e6. Returns 0, 2 (no object to alter) or kStopHere.
 std::uint32_t execute_alter(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> alter);
 
