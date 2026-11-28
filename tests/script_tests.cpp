@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "afu/script/condition.h"
+#include "afu/script/event.h"
 #include "afu/script/layout.h"
 #include "afu/script/results.h"
 
@@ -19,7 +20,7 @@ using namespace afu::script;
 namespace {
 struct TObj { Object o; bool stunned = false, away = false; };
 
-struct Host : ResultHost {
+struct Host : EventHost {
   std::vector<TObj> objs;
   std::vector<int> list;
   int cur = 0, screen = 0;
@@ -186,6 +187,52 @@ struct Host : ResultHost {
   }
   void f1be4d_after_choice() override { T("%s", "f1be4d(7)"); }
 
+
+  // event-core services (Execute / Delay / queue)
+  EventState ev;
+  std::vector<std::uint32_t> run_q;
+  struct WalkR { int r; bool set; int x, y; };
+  std::vector<WalkR> walk_q;
+  std::int32_t sect2 = 0, lead = 0;
+  std::vector<int> l7c, l8c;
+  // scripted behaviour of Execute for the queue tests: status and re-entrant actions per call
+  struct Act { char kind; int a, b; ConditionContext ctx; };
+  struct Script { std::uint32_t status = 0; std::vector<Act> acts; };
+  std::vector<Script> exec_q;
+  std::string ctxs(const ConditionContext& c) {
+    char b[120]; std::snprintf(b, sizeof b, "%d,%d,%d,%d,%d,%d", (int)c.event, c.self ? id(*c.self) : -999, c.other, c.who, c.x, c.y); return b;
+  }
+  EventState& events() override { return ev; }
+  void set_leader_id(std::int32_t i) override { lead = i; }
+  void f3db6a(int on) override { T("f3db6a(%d)", on); }
+  std::uint32_t run_list(const ConditionContext& c, Object& owner, int l) override { T("run(%s;%d,%d)", ctxs(c).c_str(), id(owner), l); return take(run_q, 0u); }
+  void delay(ConditionContext& c, int q) override {
+    if (delay_real) { delay_event(*this, c, q); return; }
+    T("delay(%s;%d)", ctxs(c).c_str(), q);
+    if (c.who == 0x10) std::memcpy(&c.who, &world[8], 4);
+  }
+  bool delay_real = false;
+  bool walk_start(Object& o, std::int16_t& x, std::int16_t& y) override {
+    T("walk(%d,%d,%d)", id(o), (int)x, (int)y);
+    WalkR w = take(walk_q, WalkR{0, false, 0, 0});
+    if (w.set) { x = static_cast<std::int16_t>(w.x); y = static_cast<std::int16_t>(w.y); }
+    return w.r != 0;
+  }
+  void faced6(Object& o) override { T("faced6(%d)", id(o)); }
+  std::vector<Object*> list_objects(std::size_t l) override { std::vector<Object*> v; for (int i : (l == 0x7c ? l7c : l8c)) v.push_back(&objs[i].o); return v; }
+  void fa139a(std::int32_t sc, int f) override { T("fa139a(%d,%d)", sc, f); std::memcpy(&world[0x24], &sect2, 4); }
+  void f3b13f() override { T("%s", "f3b13f()"); }
+  std::uint32_t execute_event(Object* s, std::uint8_t e, std::int32_t who, std::int32_t other, std::int32_t x, std::int32_t y) override {
+    ConditionContext c; c.self = s; c.event = e; c.who = who; c.other = other; c.x = x; c.y = y;
+    T("exec(%s)", ctxs(c).c_str());
+    Script sc = take(exec_q, Script{});
+    for (Act& a : sc.acts) {
+      if (a.kind == 'd') { ConditionContext cc = a.ctx; delay_event(*this, cc, a.a); }
+      else process_queue(*this, a.a >= 0 ? &objs[a.a].o : nullptr, a.b);
+    }
+    return sc.status;
+  }
+
   // list / object-operation services
   bool list_contains(std::size_t l, Object& o) override { T("lcontains(%zx)", l); (void)o; return take(cq, 0) != 0; }
   void list_remove(std::size_t l, Object&) override { T("lremove(%zx)", l); }
@@ -314,7 +361,7 @@ int run_react(const std::string& path) {
     std::vector<std::vector<std::uint8_t>> before, phbefore;
     for (std::size_t k = 0; k < objs.size(); ++k) {
       TObj ob; ob.o.m = unsparse(objs[k], 0x108); before.push_back(ob.o.m);
-      if (phs[k] != "-") { auto b = unsparse(phs[k].substr(1), 16); std::array<std::uint8_t, 16> a; std::copy(b.begin(), b.end(), a.begin()); ob.o.phaser = a; }
+      if (phs[k] != "-") { auto b = unsparse(phs[k].substr(1), 16); std::array<std::uint8_t, 0x28> a{}; std::copy(b.begin(), b.end(), a.begin()); ob.o.phaser = a; }
       { std::uint32_t hd; std::memcpy(&hd, &ob.o.m[0xe8], 4); if (hd) h.spr[hd] = static_cast<int>(h.objs.size()); }
       h.objs.push_back(std::move(ob));
     }
@@ -497,6 +544,52 @@ int run_objops(const std::string& path) {
 }
 }  // namespace
 
+int run_execute(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h;
+    h.world = unsparse(kv["world"], 0xb0);
+    auto objs = split(kv["objs"], ';'), phs = split(kv["ph"], ';'), after = split(kv["after"], ';'), phafter = split(kv["phafter"], ';'), lists = split(kv["lists"], ';');
+    std::vector<std::vector<std::uint8_t>> before;
+    for (std::size_t k = 0; k < objs.size(); ++k) {
+      TObj ob; ob.o.m = unsparse(objs[k], 0x108); before.push_back(ob.o.m);
+      if (phs[k] != "-") { auto b = unsparse(phs[k].substr(1), 0x28); std::array<std::uint8_t, 0x28> a{}; std::copy(b.begin(), b.end(), a.begin()); ob.o.phaser = a; }
+      for (int j = 0; j < 7; ++j) if (lists[k][j] == '1') (j < 4 ? ob.o.lists[j] : ob.o.phaser_lists[j - 4]).push_back(Entry{});
+      h.objs.push_back(std::move(ob));
+    }
+    if (kv["l7c"] != "-") for (auto& s : split(kv["l7c"], ',')) h.l7c.push_back(std::stoi(s));
+    if (kv["l8c"] != "-") for (auto& s : split(kv["l8c"], ',')) h.l8c.push_back(std::stoi(s));
+    for (auto& s : split(kv["runret"], ',')) if (!s.empty()) h.run_q.push_back(static_cast<std::uint32_t>(std::stoul(s, nullptr, 16)));
+    for (auto& s : split(kv["walk"], ',')) if (!s.empty()) { auto f = split(s, ':'); bool set = f[1] != "None"; h.walk_q.push_back({std::stoi(f[0]), set, set ? std::stoi(f[1]) : 0, set ? std::stoi(f[2]) : 0}); }
+    h.sect2 = std::stoi(kv["sect2"]); h.lead = 77; h.ev.executing = kv["depth"] == "1";
+    int selfk = std::stoi(kv["self"]);
+    std::uint32_t r = execute_event_impl(h, selfk >= 0 ? &h.objs[selfk].o : nullptr, static_cast<std::uint8_t>(std::stoi(kv["event"])), std::stoi(kv["who"]),
+                                         std::stoi(kv["other"]), std::stoi(kv["x"]), std::stoi(kv["y"]));
+    bool ok = r == std::stoul(kv["ret"], nullptr, 16) && (h.trace.empty() ? "|" : h.trace) == kv["trace"] && h.lead == std::stoi(kv["lead"]) &&
+              (h.ev.executing ? 1 : 0) == std::stoi(kv["depth2"]) && (h.ev.current ? Host::id(*h.ev.current) : 0) == std::stoi(kv["cur"]);
+    for (std::size_t k = 0; k < objs.size() && ok; ++k) {
+      std::string d;
+      for (std::size_t i = 0; i < 0x108; ++i) if (h.objs[k].o.m[i] != before[k][i]) { char b[16]; std::snprintf(b, sizeof b, "%zx:%02x", i, h.objs[k].o.m[i]); d += (d.empty() ? "" : ","); d += b; }
+      if (d.empty()) d = "-";
+      std::string pd = "-";
+      if (h.objs[k].o.phaser) {
+        pd.clear();
+        for (std::size_t i = 0; i < 0x28; ++i) if ((*h.objs[k].o.phaser)[i]) { char b[16]; std::snprintf(b, sizeof b, "%zx:%02x", i, (*h.objs[k].o.phaser)[i]); pd += (pd.empty() ? "" : ","); pd += b; }
+        pd = "p" + (pd.empty() ? std::string("-") : pd);
+      }
+      if (d != after[k] || pd != phafter[k]) { ok = false; if (bad < 10) std::printf("  object %zu diff: got %s / %s want %s / %s\n", k, d.c_str(), pd.c_str(), after[k].c_str(), phafter[k].c_str()); }
+    }
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("EXECUTE MISMATCH case %d: ret=%x want %s\n  got  %s\n  want %s\n", n, r, kv["ret"].c_str(), h.trace.c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("execute: %d cases, %d mismatches\n", n, bad);
+  return bad;
+}
+
 int main(int argc, char** argv) {
   std::string dir = argc > 1 ? argv[1] : "tests/vectors";
   int bad = run_condition(dir + "/condition.txt");
@@ -507,5 +600,6 @@ int main(int argc, char** argv) {
   bad += run_small(dir + "/small.txt");
   bad += run_misc(dir + "/misc.txt");
   bad += run_objops(dir + "/objops.txt");
+  bad += run_execute(dir + "/execute.txt");
   return bad ? 1 : 0;
 }

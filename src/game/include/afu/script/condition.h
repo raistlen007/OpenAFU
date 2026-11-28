@@ -39,6 +39,8 @@ struct ConditionContext {
   Object* self = nullptr;        // the object whose results are being run
   std::int32_t other = -1;       // the "other" object id (-1 none)
   std::int32_t who = -1;         // the acting character's object id
+  std::uint8_t event = 0;        // 0 use, 1 get, 2 look, 3 timer, 4 walk, 5 talk, 6 talk (already walked up)
+  std::int32_t x = -1, y = -1;   // position argument of the event
 };
 
 // Returns ConditionBits; kPassed is set only when every test passed. May modify the condition's counter.

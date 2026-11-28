@@ -15,7 +15,7 @@ struct Ph {  // the phaser bytes the executor looks at
   bool present() const { return p != nullptr; }
   std::int8_t threshold() const { return static_cast<std::int8_t>((*p)[7]); }  // byte 7
   std::int8_t taken() const { return static_cast<std::int8_t>((*p)[9]); }      // byte 9
-  std::array<std::uint8_t, 16>* p;
+  std::array<std::uint8_t, 0x28>* p;
 };
 }  // namespace
 
