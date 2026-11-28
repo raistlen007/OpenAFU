@@ -18,3 +18,16 @@ All tags are 16-bit; every record except the response has a 16-bit length after 
 
 ## Result order
 After every record it reads into a block, the shared record reader (0x9e2d1) sorts the block's results by the signed byte at +0x0a of their structures, with a simple exchange sort (0x2b8eb, comparison 0x9e294). The order in memory is therefore not the file order. This applies to object files and phaser files too; the port reproduces the sort exactly because it is not stable. The conversation and phaser checks compare the result kinds in list order.
+
+## The conversation store (0x9d0fc, 0x9ccb4, 0x9c9fd, 0x9cd76, 0x9d98f)
+
+Implemented in `src/game/conversation/store.cpp` (`afu::ConversationStore`), checked on 600 sequences of the original routines (`tools/verify/store_vectors.py`, `tests/vectors/store.txt`).
+
+- Table of loaded conversations (0xc bytes each: world, number, situation count, index into the situation pool or -1). World 0 means 0x5f.
+- A conversation is loaded on first use (initial load, which stores each response's starting state), then **put away**: the situation array moves into the situation pool (`{count, offset}`) and each state array into the state pool; all responses are freed. A later run reloads the responses (reload leaves states alone) and puts them away again.
+- A state byte of 4 is never overwritten by `set_state`; an id out of range logs "Bad ACTIONID"; a situation past the count is fatal.
+- Pool capacities follow the grow helper 0x14ae8: while capacity <= needed, capacity = (capacity * size + 0x1ff) / size. They are saved, so savegames depend on them (table and situation pool 42 on first use, state pool 511).
+- Replay buffers: 4-byte length, entries, closed with `ff ff`; the list keeps nine, newest first.
+- Savegame part: marker byte 0, six dwords (used and capacity of table, situation pool, state pool), the raw table, the raw situation pool, the state pool bytes, the replay buffers (dword length, bytes), and three 14-byte buffers. Pointer fields are written as zero here; the original writes stale heap pointers, which loading ignores.
+
+Not ported yet: the step routine 0x9ac1c (menu, speech, animation) behind `ConversationHost::step`.

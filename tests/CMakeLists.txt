@@ -14,3 +14,7 @@ add_test(NAME script COMMAND afu-script-tests ${CMAKE_CURRENT_SOURCE_DIR}/vector
 add_executable(afu-format-tests format_tests.cpp)
 target_link_libraries(afu-format-tests PRIVATE afu-formats)
 add_test(NAME formats COMMAND afu-format-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
+
+add_executable(afu-store-tests store_tests.cpp)
+target_link_libraries(afu-store-tests PRIVATE afu-game)
+add_test(NAME store COMMAND afu-store-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
