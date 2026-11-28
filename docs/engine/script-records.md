@@ -143,3 +143,17 @@ uninitialised; the port zeroes them and the emulator test pre-zeroes the stack.
 * Path: calls 0x3ff40 / 0x3ff6e for each of four byte pairs, then hands the path data (record +0x1c, 0x10 bytes per
   slot, up to 6) to 0x24b72 for the object's own sprite. The original never initialises its slot counter (stack
   garbage); the port starts at 0.
+
+## General, communicate, choice and the dispatcher
+
+`src/game/script/misc.cpp`, verified on 1,500 scenarios (`tools/verify/misc_vectors.py`).
+* General (0xa471b): redraws the screen / clears a region, selects a mouse cursor, and runs a "misc" action given by
+  i16 +0x1a as `type * 1000 + index` (1 sets flag 0x21066c, 2/3 call 0x505e4/0x628e0, 4 calls 0xa76c9, 7 plays a
+  sound/dialog, 8/9/10 act on the object at global 0x2107d8; any other type is a fatal "Internal Error"). It also
+  normalises record byte +0x18 to 0/1.
+* Communicate (0xa4b4f): stores the hail target in the 9 bytes at 0x21157c (object id, two shorts from the "@..." name or the
+  record, flag byte), then calls 0x659b0. An object whose name does not start with '@' is an error and changes nothing.
+* Choice (0xa4d91): shows a two-way dialog (title +0x18, options +0x7c / +0x8c) and runs nested list A (pick 0) or B
+  (pick 1); returns the nested status unless the stop flag is set, in which case 0x800.
+* `execute_result` (runner.cpp) is the executor table at 0x1683ec: it dispatches on the kind byte (+0x0b). All 13
+  executors are now ported and individually verified; the dispatcher itself is a plain switch.

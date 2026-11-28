@@ -96,6 +96,29 @@ class ResultHost : public ConditionHost {
   virtual void f24b72(std::uint32_t sprite, std::uint32_t slot, std::span<std::uint8_t> path_data) = 0;  // path_data: record +0x1c onward
   virtual std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t id) = 0;                            // 0xa6885; +0x10 enabled, +5 changed, +8 type, +0x18 counter
   virtual void start_conversation(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d, std::int8_t e) = 0;  // 0x9cd76
+
+  // --- used by general (0xa471b), communicate (0xa4b4f), choice (0xa4d91) ---
+  virtual std::int32_t global_i32(std::uint32_t address) = 0;           // reads 0x18955b (byte), 0x105340, 0x105344, 0x2107d8
+  virtual void f19ec1(std::int32_t v) = 0;
+  virtual void f148f8() = 0;
+  virtual void f345ba(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d) = 0;
+  virtual void f14964() = 0;
+  virtual void f23b58(std::int32_t v) = 0;
+  virtual void set_flag_21066c() = 0;
+  virtual void f505e4(std::int32_t v) = 0;
+  virtual void f628e0(std::int32_t v) = 0;
+  virtual void f76c9() = 0;
+  virtual void f6ed42(std::int32_t a, std::int32_t b, std::int32_t c) = 0;
+  virtual void f70173() = 0;
+  virtual void f5732a(std::int32_t g, std::int32_t idx) = 0;
+  virtual void f572f8(std::int32_t g, std::int32_t idx) = 0;
+  virtual void f572c9(std::int32_t g, std::int32_t idx) = 0;
+  virtual std::span<std::uint8_t> comm_globals() = 0;                   // 9 bytes at 0x21157c: i32 id, i16 a, i16 b, u8 c
+  virtual void fb09df(const char* name, std::int32_t& a, std::int32_t& b) = 0;  // parses a "@..." talk string
+  virtual void f659b0() = 0;
+  // 0x1ffb2 + 0x1be4d: shows the two-way choice dialog (title text at record +0x18, options +0x7c / +0x8c), returns the pick (0/1)
+  virtual std::int16_t choice_dialog(std::int32_t a, std::int32_t b, const char* title, const char* option0, const char* option1, std::int32_t c) = 0;
+  virtual void f1be4d_after_choice() = 0;                               // pump (&0x18aa44, 7)
 };
 
 // 0xa32ca: react. Picks target sprites by mode (record byte +0x2c: 1 the acting character, 3 whole away team and the room,
@@ -111,6 +134,12 @@ std::uint32_t execute_trigger(ResultHost& host, const ConditionContext& ctx, std
 std::uint32_t execute_conversation(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
 std::uint32_t execute_path(ResultHost& host, const ConditionContext& ctx, std::span<std::uint8_t> r);
 
+// 0xa471b general, 0xa4b4f communicate, 0xa4d91 choice (runs the nested list a or b through `run_list`).
+std::uint32_t execute_general(ResultHost& host, const ConditionContext& ctx, std::span<std::uint8_t> r);
+std::uint32_t execute_communicate(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
+std::uint32_t execute_choice(ResultHost& host, const ConditionContext& ctx, Result& r,
+                             const std::function<std::uint32_t(std::vector<Result>&)>& run_list);
+
 // 0xa40ec: screen. Changes the world's sector/screen, brings the away team along, edits screen advice data. Changes the record (+0x16/+0x17).
 std::uint32_t execute_screen(ResultHost& host, const ConditionContext& ctx, std::span<std::uint8_t> screen);
 
@@ -121,11 +150,11 @@ std::uint32_t execute_command(ResultHost& host, const ConditionContext& ctx, std
 std::uint32_t execute_alter(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> alter);
 
 // Runs one result (dispatch on the kind byte at +0x0b); returns the executor's status (0 = carry on).
-using ResultExecutor = std::function<std::uint32_t(const ConditionContext&, const Result&)>;
+using ResultExecutor = std::function<std::uint32_t(const ConditionContext&, Result&)>;
 
 // 0xa27a7: runs results in order until one returns non-zero; returns that status (0 if none did).
 // `service` is called before each result (the original services the sound queue there).
-std::uint32_t run_results(const ConditionContext& ctx, const std::vector<Result>& results, const ResultExecutor& exec,
+std::uint32_t run_results(const ConditionContext& ctx, std::vector<Result>& results, const ResultExecutor& exec,
                           const std::function<void()>& service = {});
 
 // 0xa26ec: runs an entry list. For each entry: no condition -> run its results; otherwise evaluate the condition
@@ -133,5 +162,9 @@ std::uint32_t run_results(const ConditionContext& ctx, const std::vector<Result>
 // Returns the accumulated status bits.
 std::uint32_t run_entries(ResultHost& host, const ConditionContext& ctx, std::vector<Entry>& entries, const ResultExecutor& exec,
                           const std::function<void()>& service = {});
+
+// 0xa27a7 + the executor table at 0x1683ec: runs one result through the executor for its kind byte (+0x0b).
+// Executors that change their record (screen, path, general) change it in place, as the original does.
+std::uint32_t execute_result(ResultHost& host, const ConditionContext& ctx, Result& r, const std::function<void()>& service = {});
 
 }  // namespace afu::script

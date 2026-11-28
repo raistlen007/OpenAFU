@@ -40,6 +40,10 @@ struct Host : ResultHost {
   std::vector<std::uint8_t> world = std::vector<std::uint8_t>(0xb0, 0);
   std::int32_t leader = 0, clk = 0, g2114dc = 0;
   std::vector<std::pair<std::int32_t, std::array<std::uint8_t, 36>>> infos;
+  std::map<std::uint32_t, std::int32_t> gl;
+  std::array<std::uint8_t, 9> comm{};
+  std::vector<std::pair<std::int32_t, std::int32_t>> b09_q;
+  int pick_v = 0, g66c = 0;
   std::array<std::uint8_t, 0x20> trig{}; bool has_trig = false;
   std::map<std::uint32_t, int> spr;  // sprite handle -> object index; stays valid after the sprite is disposed
   template <class... A> void T(const char* fmt, A... a) { char b[400]; std::snprintf(b, sizeof b, fmt, a...); trace += b; trace += "|"; }
@@ -153,6 +157,32 @@ struct Host : ResultHost {
   void f24b72(std::uint32_t sp, std::uint32_t slot, std::span<std::uint8_t> d) override { T("f24b72(%d,%d,%s)", (int)sp, (int)slot, hex(d.first(16)).c_str()); }
   std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t i) override { T("trigger_find(%d)", i); return has_trig ? &trig : nullptr; }
   void start_conversation(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d, std::int8_t e) override { T("conv(%d,%d,%d,%d,%d)", a, b, c, d, (int)e); }
+
+  // general / communicate / choice services
+  static std::string cs_hex(const char* p, std::size_t mx) { std::size_t n = 0; while (n < mx && p[n]) ++n; return hex(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(p), n)); }
+  std::int32_t global_i32(std::uint32_t a) override { return gl[a]; }
+  void f19ec1(std::int32_t v) override { T("f19ec1(%d)", v); }
+  void f148f8() override { T("%s", "f148f8()"); }
+  void f345ba(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d) override { T("f345ba(%d,%d,%d,%d)", a, b, c, d); }
+  void f14964() override { T("%s", "f14964()"); }
+  void f23b58(std::int32_t v) override { T("f23b58(%d)", v); }
+  void set_flag_21066c() override { g66c = 1; }
+  void f505e4(std::int32_t v) override { T("f505e4(%d)", v); }
+  void f628e0(std::int32_t v) override { T("f628e0(%d)", v); }
+  void f76c9() override { T("%s", "f76c9()"); }
+  void f6ed42(std::int32_t a, std::int32_t b, std::int32_t c) override { T("f6ed42(%d,%d,%d)", a, b, c); }
+  void f70173() override { T("%s", "f70173()"); }
+  void f5732a(std::int32_t g, std::int32_t i) override { T("f5732a(%d,%d)", g, i); }
+  void f572f8(std::int32_t g, std::int32_t i) override { T("f572f8(%d,%d)", g, i); }
+  void f572c9(std::int32_t g, std::int32_t i) override { T("f572c9(%d,%d)", g, i); }
+  std::span<std::uint8_t> comm_globals() override { return comm; }
+  void fb09df(const char* name, std::int32_t& a, std::int32_t& b) override { T("fb09df(%s)", cs_hex(name, 0x20).c_str()); auto v = take(b09_q, std::pair<std::int32_t, std::int32_t>(0, 0)); a = v.first; b = v.second; }
+  void f659b0() override { T("%s", "f659b0()"); }
+  std::int16_t choice_dialog(std::int32_t a, std::int32_t b, const char* t, const char* o0, const char* o1, std::int32_t c) override {
+    T("dialog(%d,%d,%s,%s,%s,%d)", a, b, cs_hex(t, 100).c_str(), cs_hex(o0, 16).c_str(), cs_hex(o1, 16).c_str(), c);
+    return static_cast<std::int16_t>(pick_v);
+  }
+  void f1be4d_after_choice() override { T("%s", "f1be4d(7)"); }
 };
 
 std::vector<std::uint8_t> unhex(const std::string& s) {
@@ -388,6 +418,46 @@ int run_small(const std::string& path) {
   std::printf("small vectors: %d cases, %d mismatches\n", n, bad);
   return bad || n == 0;
 }
+
+int run_misc(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h;
+    h.gl[0x18955b] = std::stoi(kv["g18"]); h.gl[0x105340] = std::stoi(kv["g340"]); h.gl[0x105344] = std::stoi(kv["g344"]); h.gl[0x2107d8] = std::stoi(kv["g7d8"]);
+    auto w = unsparse(kv["w"], 0x40); std::copy(w.begin(), w.end(), h.world.begin());
+    auto cg = unhex(kv["cg"]); std::copy(cg.begin(), cg.end(), h.comm.begin());
+    for (auto& s : split(kv["objs"], ';')) { TObj ob; ob.o.m = unsparse(s, 0x108); h.objs.push_back(std::move(ob)); }
+    for (auto& s : split(kv["b09"], ',')) { auto f = split(s, ':'); h.b09_q.push_back({std::stoi(f[0]), std::stoi(f[1])}); }
+    h.pick_v = std::stoi(kv["pick"]);
+    std::vector<std::uint32_t> runret; for (auto& s : split(kv["runret"], ',')) runret.push_back(static_cast<std::uint32_t>(std::stoul(s)));
+    auto rec = unsparse(kv["rec"], 0xa8);
+    ConditionContext ctx{&h.objs[0].o, -1, 1};
+    const std::string k = kv["kind"];
+    std::uint32_t r;
+    if (k == "gen") r = execute_general(h, ctx, rec);
+    else if (k == "comm") r = execute_communicate(h, ctx, rec);
+    else {
+      afu::Result res; res.image = afu::RecordImage(0xa8, 0); std::copy(rec.begin(), rec.end(), res.image.begin());
+      if (kv["la"] == "1") res.choice_a.emplace_back();
+      if (kv["lb"] == "1") res.choice_b.emplace_back();
+      r = execute_choice(h, ctx, res, [&](std::vector<afu::Result>& l) {
+        h.T("run(%s)", &l == &res.choice_a ? "a" : "b");
+        std::uint32_t v = runret.empty() ? 0 : runret.front(); if (!runret.empty()) runret.erase(runret.begin()); return v; });
+      std::copy(res.image.begin(), res.image.end(), rec.begin());
+    }
+    char cgs[32]; std::string cga; for (auto c : h.comm) { std::snprintf(cgs, sizeof cgs, "%02x", c); cga += cgs; }
+    bool ok = r == std::stoul(kv["ret"], nullptr, 16) && (h.trace.empty() ? "|" : h.trace) == kv["trace"] && sparse_of(rec) == kv["recafter"] &&
+              cga == kv["cgafter"] && std::to_string(h.g66c) == kv["g66c"];
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("MISC MISMATCH case %d (%s): ret=%x want %s\n  got  %s\n  want %s\n", n, k.c_str(), r, kv["ret"].c_str(), h.trace.c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("misc vectors: %d cases, %d mismatches\n", n, bad);
+  return bad || n == 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -398,5 +468,6 @@ int main(int argc, char** argv) {
   bad += run_command(dir + "/command.txt");
   bad += run_screen(dir + "/screen.txt");
   bad += run_small(dir + "/small.txt");
+  bad += run_misc(dir + "/misc.txt");
   return bad ? 1 : 0;
 }
