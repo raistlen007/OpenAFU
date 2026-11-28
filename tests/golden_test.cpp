@@ -25,6 +25,7 @@
 #include "afu/worldfiles.h"
 #include "maps_text.h"
 #include "phaser_text.h"
+#include "conv_text.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -387,6 +388,32 @@ int main() {
       if (!data || phasertext::run(*data) != out_line.substr(4)) { if (bad < 20) std::printf("PHASER FILE MISMATCH %s\n", fname.c_str()); ++bad; }
     }
     std::printf("phaser files: %d real files compared with original loader output, %d bad\n", n, bad);
+    failed += bad;
+  }
+  // ---- Conversations: w<world>c<number>.bst on the real files (reference: tools/verify/conv_vectors.py) ----
+  {
+    std::ifstream cm(gold / "conversation.txt");
+    std::map<std::string, fs::path> by_name;
+    for (const auto& entry : fs::directory_iterator(game)) {
+      std::string nm = entry.path().filename().string();
+      for (auto& ch : nm) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      by_name[nm] = entry.path();
+    }
+    int n = 0, bad = 0;
+    while (cm && std::getline(cm, line)) {
+      if (line.rfind("file ", 0) != 0) continue;
+      std::istringstream ls(line);
+      std::string tag, fname, want; std::size_t len = 0;
+      ls >> tag >> fname >> want >> len;
+      auto it = by_name.find(fname);
+      auto data = it == by_name.end() ? std::nullopt : afu::read_file(it->second);
+      ++n;
+      afu::Conversation conv;
+      std::string got = "fatal";
+      if (data && afu::load_conversation(conv, *data, true)) { std::string d = convtext::dump(conv); got = d.size() == len ? sha::sha256_hex(reinterpret_cast<const std::uint8_t*>(d.data()), d.size()) : "length"; }
+      if (got != want) { if (bad < 20) std::printf("CONVERSATION MISMATCH %s\n", fname.c_str()); ++bad; }
+    }
+    std::printf("conversations: %d real files compared with original loader output, %d bad\n", n, bad);
     failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);

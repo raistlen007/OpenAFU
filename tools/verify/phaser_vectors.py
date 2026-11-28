@@ -51,7 +51,7 @@ def run(data, oid=7):
     p = mu.reg_read(UC_X86_REG_EAX); h = bytearray(mu.mem_read(p, 0x28)); lists = []
     for off in (0x10, 0x14, 0x18):
         blocks = walk(struct.unpack('<I', h[off:off + 4])[0]); h[off:off + 4] = bytes(4)
-        lists.append(','.join('%d/%d' % (1 if i32(b) else 0, len(walk(i32(b + 4)))) for b in blocks) or '-')
+        lists.append(','.join('%d/%s' % (1 if i32(b) else 0, '.'.join(str(mu.mem_read(x + 0xb, 1)[0]) for x in walk(i32(b + 4))) or '-') for b in blocks) or '-')   # condition flag / result kinds in list order
     return 'hdr=%s stun=%s gtp=%s kill=%s' % (h.hex(), lists[0], lists[1], lists[2])
 rnd = random.Random(8128)
 def entry(n_results=0):

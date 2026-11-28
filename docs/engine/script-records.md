@@ -165,3 +165,6 @@ inventory list (world +0x80), drop puts it on the current screen and takes it ou
 active flag (deactivate also removes it from the timed lists +0xa8/+0x88/+0x84), and 0xa56c2 / 0xa570c / 0xa57ad queue
 the "away team" bookkeeping (lists +0x7c, +0x8c, +0x78, +0xa4; object byte +5 bit 0x80). They use generic list services
 on the world structure (`list_contains/remove/push_front/append`: 0x2b80e, 0x2b76f, 0x2b4c5 = push front, 0x2b4fa = append).
+
+## Result order within an entry
+The loader sorts each entry's results by the signed byte at +0x0a after every record it reads (exchange sort 0x2b8eb with the comparison at 0x9e294), so results do not run in file order. `afu::read_record` in `src/formats/records.cpp` reproduces it; see `docs/formats/conversations.md`.

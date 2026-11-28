@@ -11,9 +11,13 @@
 
 namespace phasertext {
 
-inline std::string blocks(const std::vector<afu::ResultBlock>& v) {
+inline std::string blocks(const std::vector<afu::ResultBlock>& v) {  // per block: condition flag / result kinds in list order
   std::string o;
-  for (std::size_t i = 0; i < v.size(); ++i) o += (i ? "," : "") + std::string(v[i].condition ? "1" : "0") + "/" + std::to_string(v[i].results.size());
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    std::string kinds;
+    for (const auto& x : v[i].results) kinds += (kinds.empty() ? "" : ".") + std::to_string(x.image.size() > 0xb ? x.image[0xb] : 0);
+    o += (i ? "," : "") + std::string(v[i].condition ? "1" : "0") + "/" + (kinds.empty() ? "-" : kinds);
+  }
   return o.empty() ? "-" : o;
 }
 

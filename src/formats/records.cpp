@@ -1,5 +1,10 @@
 #include "afu/records.h"
 
+#include "afu/conversation.h"
+
+#include <cstdio>
+#include <utility>
+
 #include <cstring>
 
 namespace afu {
@@ -43,8 +48,10 @@ struct Reader {
 
 bool is_repeating(std::uint16_t t) { return t == 0x1107 || t == 0x1108 || t == 0x1109 || t == 0x1114 || t == 0x1116; }
 
-// Mirrors the original dispatcher at 0x9e2d1: reads one record (or one run of a repeating type) into `block`.
-bool read_record(Reader& r, ObjectFile& out, ResultBlock& block, int depth) {
+bool read_record(Reader& r, ObjectFile& out, ResultBlock& block, int depth);
+
+// The dispatcher's body; see read_record.
+bool read_record_unsorted(Reader& r, ObjectFile& out, ResultBlock& block, int depth) {
   if (depth > 8) return false;
   std::uint16_t type = r.u16();
   if (!r.ok) return false;
@@ -98,6 +105,19 @@ bool read_record(Reader& r, ObjectFile& out, ResultBlock& block, int depth) {
     default:
       return false;  // "Bad record"
   }
+}
+
+// Mirrors the original dispatcher at 0x9e2d1: reads one record (or one run of a repeating type) into `block`, then, as
+// the original does after every record, sorts the block's results by the signed byte at +0x0a of their structures
+// (0x2b8eb with the comparison at 0x9e294). The sort is an exchange sort, reproduced exactly because it is not stable.
+bool read_record(Reader& r, ObjectFile& out, ResultBlock& block, int depth) {
+  if (!read_record_unsorted(r, out, block, depth)) return false;
+  auto key = [](const Result& x) { return x.image.size() > 0x0a ? static_cast<std::int8_t>(x.image[0x0a]) : std::int8_t{0}; };
+  auto& v = block.results;
+  for (std::size_t i = 0; i < v.size(); ++i)
+    for (std::size_t j = i + 1; j < v.size(); ++j)
+      if (key(v[i]) > key(v[j])) std::swap(v[i], v[j]);
+  return true;
 }
 
 // Mirrors the original list reader at 0x9e983: a count byte, then that many entries, each "begin" record (its own body
@@ -239,6 +259,128 @@ std::optional<PhaserData> parse_phaser_file(std::span<const std::uint8_t> file) 
     if (!read_result_list(r, scratch, *list)) return std::nullopt;
   }
   return d;
+}
+
+std::string conversation_file_name(std::int8_t world, std::int8_t number) {
+  char b[32];
+  std::snprintf(b, sizeof b, "w%03xc%03d.bst", static_cast<unsigned>(static_cast<int>(world)), static_cast<int>(number));
+  return b;
+}
+
+bool load_conversation(Conversation& conv, std::span<const std::uint8_t> f, bool initial) {
+  constexpr std::size_t kResponseRecord = 0x13a;  // tag included; the record has no length word
+  auto have = [&](std::size_t at, std::size_t n) { return at + n <= f.size(); };
+  auto u16 = [&](std::size_t at) { return static_cast<std::uint16_t>(f[at] | f[at + 1] << 8); };
+  auto i16 = [&](std::size_t at) { return static_cast<std::int16_t>(u16(at)); };
+  auto i32 = [&](std::size_t at) { std::int32_t v; std::memcpy(&v, &f[at], 4); return v; };
+  auto cstr = [&](std::size_t at, std::string& out) {
+    out.clear();
+    for (; at < f.size() && f[at]; ++at) out.push_back(static_cast<char>(f[at]));
+    return at < f.size();
+  };
+  int sit = -1;  // the original's situation index is not set before the first response record
+  auto current = [&]() -> ConvResponse* {
+    if (sit < 0 || conv.situations[static_cast<std::size_t>(sit)].responses.empty()) return nullptr;
+    return &conv.situations[static_cast<std::size_t>(sit)].responses.front();
+  };
+  // A run of same-tagged, length-prefixed bodies closed by 0x1125. `body(at)` gets the offset of the length word.
+  auto run = [&](std::size_t& p, std::uint16_t tag, std::size_t need, auto body) {
+    std::size_t q = p + 2;
+    for (;;) {
+      if (!have(q, need)) return false;
+      const int len = i16(q);
+      if (!body(q)) return false;
+      if (len < 0) return false;
+      const std::size_t next = q + 2 + static_cast<std::size_t>(len);
+      if (!have(next, 2)) return false;
+      const std::uint16_t t = u16(next);
+      if (t == 0x1125) { p = next + 2; return true; }
+      if (t != tag) return false;  // "Confused whocansay / changeact / textlist"
+      q = next + 2;
+    }
+  };
+
+  std::size_t p = 0;
+  for (;;) {
+    if (!have(p, 2)) return false;
+    const std::uint16_t tag = u16(p);
+    if (tag == 0x1125) {
+      // Two end marks in a row, or the end of the file, finish the load.
+      if (have(p + 2, 2) && u16(p + 2) == 0x1125) return true;
+      p += 2;
+      if (p >= f.size()) return true;
+    } else if (tag == 0x1128) {
+      if (!have(p, kResponseRecord)) return false;
+      sit = i16(p + 2);
+      const int id = i16(p + 4);
+      if (sit < 0 || id < 0) return false;
+      if (static_cast<int>(conv.situations.size()) <= sit) conv.situations.resize(static_cast<std::size_t>(sit) + 1);
+      ConvSituation& s = conv.situations[static_cast<std::size_t>(sit)];
+      if (s.state_count <= id) {
+        std::vector<std::uint8_t> grown(static_cast<std::size_t>(id) + 1, 0);
+        if (s.has_states) std::memcpy(grown.data(), s.states.data(), static_cast<std::size_t>(s.state_count));
+        s.states = std::move(grown);
+        s.has_states = true;
+        s.state_count = static_cast<std::int16_t>(id + 1);
+      }
+      if (initial) {
+        if (!s.has_states) return false;  // null pointer in the original
+        s.states[static_cast<std::size_t>(id)] = f[p + 0x105];
+      }
+      ConvResponse r;
+      r.id = id;
+      cstr(p + 6, r.text);
+      r.f08 = i32(p + 0x130);
+      r.f0c = i32(p + 0x134);
+      r.f10 = u16(p + 0x138);
+      r.f18 = i16(p + 0x10a);
+      r.f1c = i16(p + 0x10c);
+      r.f34 = i32(p + 0x122);
+      r.f38 = i16(p + 0x126);
+      s.responses.insert(s.responses.begin(), std::move(r));
+      p += kResponseRecord;
+    } else if (tag == 0x1129) {
+      ConvResponse* r = current();
+      if (!r) return false;
+      if (!run(p, tag, 6, [&](std::size_t q) {
+            const std::int32_t who = i32(q + 2);
+            if (who == 0x10) r->who_can_say = 0xffffffff;
+            else r->who_can_say |= 1u << (static_cast<std::uint32_t>(who) & 0x1f);
+            return true;
+          }))
+        return false;
+    } else if (tag >= 0x1130 && tag <= 0x1133) {
+      ConvResponse* r = current();
+      if (!r) return false;
+      auto& list = r->changes[tag - 0x1130];
+      if (!run(p, tag, 6, [&](std::size_t q) { list.insert(list.begin(), ConvChange{u16(q + 2), u16(q + 4)}); return true; })) return false;
+    } else if (tag == 0x1134) {
+      ConvResponse* r = current();
+      if (!r) return false;
+      if (!run(p, tag, 0x10f, [&](std::size_t q) {
+            ConvText t;
+            if (!cstr(q + 2, t.text)) return false;
+            t.f04 = i32(q + 0x105);
+            t.f08 = i32(q + 0x109);
+            t.f0c = i16(q + 0x10d);
+            r->texts.push_back(std::move(t));
+            return true;
+          }))
+        return false;
+    } else if (tag == 0x1135) {
+      ConvResponse* r = current();
+      if (!r) return false;
+      Reader rd{f};
+      rd.p = p + 2;
+      ObjectFile scratch;
+      std::vector<ResultBlock> list;
+      if (!read_result_list(rd, scratch, list)) return false;
+      r->results = std::move(list);  // the original overwrites the pointer
+      p = rd.p;
+    } else {
+      return false;  // "Unknown record"
+    }
+  }
 }
 
 }  // namespace afu
