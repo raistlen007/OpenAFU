@@ -3,6 +3,7 @@
 // Needs AFU_GAME_DIR (folder with the game's files) and AFU_GOLDEN_DIR (folder with manifest.tsv).
 // Exits with 77 (skipped) when they are not set. Reference data is never committed to the repo.
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -16,6 +17,7 @@
 #include "afu/palette.h"
 #include "afu/sprite.h"
 #include "afu/bitmaps.h"
+#include "afu/textures.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -191,6 +193,68 @@ int main() {
       }
     }
     std::printf("bitmaps: %d files, %d items, %d bad\n", files, items, bad);
+    failed += bad;
+  }
+  // ---- Textures, materials, models (reference from tools/verify/make_golden_textures.py) ----
+  {
+    std::map<std::string, std::map<unsigned, std::string>> ref;
+    std::ifstream tm(gold / "textures.tsv");
+    while (tm && std::getline(tm, line)) {
+      std::istringstream ls(line);
+      std::string name, a, b, c;
+      std::getline(ls, name, '\t'); std::getline(ls, a, '\t'); std::getline(ls, b, '\t'); std::getline(ls, c, '\t');
+      ref[name][static_cast<unsigned>(std::stoul(a))] = b + " " + c;
+    }
+    int files = 0, items = 0, bad = 0;
+    auto check = [&](const std::string& name, unsigned idx, const std::string& desc, const std::vector<std::uint8_t>& bytes) {
+      ++items;
+      auto f = ref.find(name);
+      std::string got = desc + " " + sha::sha256_hex(bytes.data(), bytes.size());
+      bool ok = false;
+      if (f != ref.end()) { auto r = f->second.find(idx); ok = r != f->second.end() && r->second == got; }
+      if (!ok) { if (bad < 20) std::printf("TEXTURE MISMATCH %s #%u\n", name.c_str(), idx); ++bad; }
+    };
+    auto put_f = [](std::vector<std::uint8_t>& o, float v) { std::uint8_t b[4]; std::memcpy(b, &v, 4); o.insert(o.end(), b, b + 4); };
+    auto put_u32 = [](std::vector<std::uint8_t>& o, std::uint32_t v) { for (int i = 0; i < 4; ++i) o.push_back(static_cast<std::uint8_t>(v >> (8 * i))); };
+    auto put_u16 = [](std::vector<std::uint8_t>& o, std::uint16_t v) { o.push_back(static_cast<std::uint8_t>(v)); o.push_back(static_cast<std::uint8_t>(v >> 8)); };
+    for (const auto& entry : fs::directory_iterator(game)) {
+      std::string ext = entry.path().extension().string(), name = entry.path().filename().string();
+      for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      for (auto& ch : name) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      bool pc = ext.size() == 4 && ext.compare(0, 3, ".pc") == 0 && std::isdigit(static_cast<unsigned char>(ext[3]));
+      bool known = ext == ".img" || ext == ".lbm" || ext == ".mtl" || ext == ".mtr" || ext == ".dmg" || ext == ".3dv" || ext == ".3dr" || pc;
+      if (!known) continue;
+      auto bytes = afu::read_file(entry.path());
+      if (!bytes) continue;
+      ++files;
+      if (ext == ".img" || ext == ".lbm") {
+        auto t = ext == ".img" ? afu::parse_gif(*bytes) : afu::parse_lbm(*bytes);
+        if (!t) { std::printf("TEXTURE PARSE FAIL %s\n", name.c_str()); ++bad; continue; }
+        check(name, 0, std::to_string(t->width) + "x" + std::to_string(t->height), t->pixels);
+        if (ext == ".lbm") { std::vector<std::uint8_t> cm; for (auto& c : t->palette) cm.insert(cm.end(), c.begin(), c.end()); check(name, 1, "cmap", cm); }
+      } else if (ext == ".mtl" || ext == ".mtr" || ext == ".dmg") {
+        auto m = afu::parse_material(*bytes);
+        if (!m) { std::printf("MATERIAL PARSE FAIL %s\n", name.c_str()); ++bad; continue; }
+        std::string s;
+        for (std::size_t i = 0; i < m->entries.size(); ++i) { if (i) s += "\n"; s += std::to_string(m->entries[i].type) + "|" + m->entries[i].image_file + "|" + m->entries[i].object_name; }
+        check(name, 0, std::to_string(m->entries.size()), std::vector<std::uint8_t>(s.begin(), s.end()));
+      } else {
+        auto m = afu::parse_model(*bytes);
+        if (!m) { std::printf("MODEL PARSE FAIL %s\n", name.c_str()); ++bad; continue; }
+        for (std::size_t i = 0; i < m->meshes.size(); ++i) {
+          const auto& me = m->meshes[i];
+          std::vector<std::uint8_t> o;
+          for (auto& v : me.vertices) for (float f : v) put_f(o, f);
+          for (auto& u : me.uvs) { put_u32(o, u[0]); put_u32(o, u[1]); }
+          for (auto& f : me.faces) { put_u16(o, static_cast<std::uint16_t>(f.material | (f.flag ? 0x8000 : 0))); for (auto v : f.v) put_u16(o, v); }
+          for (auto& v : me.vertex_normals) for (float f : v) put_f(o, f);
+          for (auto& v : me.face_normals) for (float f : v) put_f(o, f);
+          for (float f : me.face_distances) put_f(o, f);
+          check(name, static_cast<unsigned>(i), std::to_string(me.vertices.size()) + "v" + std::to_string(me.faces.size()) + "f", o);
+        }
+      }
+    }
+    std::printf("textures/materials/models: %d files, %d items, %d bad\n", files, items, bad);
     failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);
