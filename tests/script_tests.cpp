@@ -44,6 +44,7 @@ struct Host : ResultHost {
   std::array<std::uint8_t, 9> comm{};
   std::vector<std::pair<std::int32_t, std::int32_t>> b09_q;
   int pick_v = 0, g66c = 0;
+  std::vector<int> cq;
   std::array<std::uint8_t, 0x20> trig{}; bool has_trig = false;
   std::map<std::uint32_t, int> spr;  // sprite handle -> object index; stays valid after the sprite is disposed
   template <class... A> void T(const char* fmt, A... a) { char b[400]; std::snprintf(b, sizeof b, fmt, a...); trace += b; trace += "|"; }
@@ -115,6 +116,7 @@ struct Host : ResultHost {
   void fa52f8(Object& o, int f) override { T("fa52f8(%d,%d)", id(o), f); }
   void fa7eac(Object& o) override {
     T("fa7eac(%d)", id(o));
+    if (a7_q.empty()) return;
     auto v = take(a7_q, std::pair<std::uint32_t, std::int32_t>(0, 0));
     std::memcpy(&o.m[0xe8], &v.first, 4); std::memcpy(&o.m[0xec], &v.second, 4);
     for (std::size_t k = 0; k < objs.size(); ++k) if (&objs[k].o == &o) spr[v.first] = static_cast<int>(k);
@@ -183,6 +185,15 @@ struct Host : ResultHost {
     return static_cast<std::int16_t>(pick_v);
   }
   void f1be4d_after_choice() override { T("%s", "f1be4d(7)"); }
+
+  // list / object-operation services
+  bool list_contains(std::size_t l, Object& o) override { T("lcontains(%zx)", l); (void)o; return take(cq, 0) != 0; }
+  void list_remove(std::size_t l, Object&) override { T("lremove(%zx)", l); }
+  void list_push_front(std::size_t l, Object&) override { T("lpush(%zx)", l); }
+  void list_append(std::size_t l, Object&) override { T("lappend(%zx)", l); }
+  void f3986f(std::int32_t i) override { T("f3986f(%d)", i); }
+  void f39be9(std::int32_t i) override { T("f39be9(%d)", i); }
+  void queue_event(Object& o, int e) override { T("queue(%d,%d)", id(o), e); }
 };
 
 std::vector<std::uint8_t> unhex(const std::string& s) {
@@ -458,6 +469,32 @@ int run_misc(const std::string& path) {
   std::printf("misc vectors: %d cases, %d mismatches\n", n, bad);
   return bad || n == 0;
 }
+
+int run_objops(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h; h.screen = std::stoi(kv["screen"]);
+    for (auto& s : split(kv["ad7"], ',')) h.ad7_q.push_back(std::stoi(s));
+    for (auto& s : split(kv["cq"], ',')) h.cq.push_back(std::stoi(s));
+    TObj ob; ob.o.m = unsparse(kv["obj"], 0x108); auto before = ob.o.m; h.objs.push_back(std::move(ob));
+    Object& o = h.objs[0].o; const std::string k = kv["kind"];
+    if (k == "get") object_get_impl(h, o); else if (k == "drop") object_drop_impl(h, o); else if (k == "act") object_activate_impl(h, o);
+    else if (k == "deact") object_deactivate_impl(h, o); else if (k == "f56c2") object_f56c2_impl(h, o); else if (k == "f570c") object_f570c_impl(h, o);
+    else object_f57ad_impl(h, o);
+    std::string d;
+    for (std::size_t i = 0; i < 0x108; ++i) if (o.m[i] != before[i]) { char b[16]; std::snprintf(b, sizeof b, "%zx:%02x", i, o.m[i]); d += (d.empty() ? "" : ","); d += b; }
+    if (d.empty()) d = "-";
+    bool ok = d == kv["after"] && (h.trace.empty() ? "|" : h.trace) == kv["trace"];
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("OBJOPS MISMATCH case %d (%s): got %s / %s\n  want %s / %s\n", n, k.c_str(), d.c_str(), h.trace.c_str(), kv["after"].c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("object-operation vectors: %d cases, %d mismatches\n", n, bad);
+  return bad || n == 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -469,5 +506,6 @@ int main(int argc, char** argv) {
   bad += run_screen(dir + "/screen.txt");
   bad += run_small(dir + "/small.txt");
   bad += run_misc(dir + "/misc.txt");
+  bad += run_objops(dir + "/objops.txt");
   return bad ? 1 : 0;
 }

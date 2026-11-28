@@ -157,3 +157,11 @@ uninitialised; the port zeroes them and the emulator test pre-zeroes the stack.
   (pick 1); returns the nested status unless the stop flag is set, in which case 0x800.
 * `execute_result` (runner.cpp) is the executor table at 0x1683ec: it dispatches on the kind byte (+0x0b). All 13
   executors are now ported and individually verified; the dispatcher itself is a plain switch.
+
+## Object operations (original 0xa5193, 0xa5235, 0xa5546, 0xa557d, 0xa56c2, 0xa570c, 0xa57ad)
+
+`src/game/script/object_ops.cpp`, verified on 1,400 scenarios (`tools/verify/objops_vectors.py`). Get moves an object into the
+inventory list (world +0x80), drop puts it on the current screen and takes it out, activate/deactivate set or clear the
+active flag (deactivate also removes it from the timed lists +0xa8/+0x88/+0x84), and 0xa56c2 / 0xa570c / 0xa57ad queue
+the "away team" bookkeeping (lists +0x7c, +0x8c, +0x78, +0xa4; object byte +5 bit 0x80). They use generic list services
+on the world structure (`list_contains/remove/push_front/append`: 0x2b80e, 0x2b76f, 0x2b4c5 = push front, 0x2b4fa = append).

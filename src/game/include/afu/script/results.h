@@ -119,6 +119,17 @@ class ResultHost : public ConditionHost {
   // 0x1ffb2 + 0x1be4d: shows the two-way choice dialog (title text at record +0x18, options +0x7c / +0x8c), returns the pick (0/1)
   virtual std::int16_t choice_dialog(std::int32_t a, std::int32_t b, const char* title, const char* option0, const char* option1, std::int32_t c) = 0;
   virtual void f1be4d_after_choice() = 0;                               // pump (&0x18aa44, 7)
+
+  // --- world lists and object bookkeeping, used by the object operations (object_ops.cpp) ---
+  // `list` is the byte offset of the list head in the world structure: 0x74, 0x78 (room), 0x7c (away team), 0x80 (inventory),
+  // 0x84, 0x88, 0x8c, 0xa4, 0xa8 (timed objects).
+  virtual bool list_contains(std::size_t list, Object& o) = 0;       // 0x2b80e
+  virtual void list_remove(std::size_t list, Object& o) = 0;         // 0x2b76f
+  virtual void list_push_front(std::size_t list, Object& o) = 0;     // 0x2b4c5
+  virtual void list_append(std::size_t list, Object& o) = 0;         // 0x2b4fa
+  virtual void f3986f(std::int32_t id) = 0;
+  virtual void f39be9(std::int32_t id) = 0;
+  virtual void queue_event(Object& o, int event) = 0;                // 0xaa4bf
 };
 
 // 0xa32ca: react. Picks target sprites by mode (record byte +0x2c: 1 the acting character, 3 whole away team and the room,
@@ -139,6 +150,17 @@ std::uint32_t execute_general(ResultHost& host, const ConditionContext& ctx, std
 std::uint32_t execute_communicate(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
 std::uint32_t execute_choice(ResultHost& host, const ConditionContext& ctx, Result& r,
                              const std::function<std::uint32_t(std::vector<Result>&)>& run_list);
+
+// Object operations behind the alter flag bits (0xa5193 get, 0xa5235 drop, 0xa5546 activate, 0xa557d deactivate, 0xa56c2,
+// 0xa570c, 0xa57ad; 0xa56a3 "Walk Object not supported yet" does nothing). A real host implements ResultHost::object_get
+// etc. by calling these.
+void object_get_impl(ResultHost& host, Object& o);
+void object_drop_impl(ResultHost& host, Object& o);
+void object_activate_impl(ResultHost& host, Object& o);
+void object_deactivate_impl(ResultHost& host, Object& o);
+void object_f56c2_impl(ResultHost& host, Object& o);
+void object_f570c_impl(ResultHost& host, Object& o);
+void object_f57ad_impl(ResultHost& host, Object& o);
 
 // 0xa40ec: screen. Changes the world's sector/screen, brings the away team along, edits screen advice data. Changes the record (+0x16/+0x17).
 std::uint32_t execute_screen(ResultHost& host, const ConditionContext& ctx, std::span<std::uint8_t> screen);
