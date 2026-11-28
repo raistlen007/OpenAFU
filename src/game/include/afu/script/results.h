@@ -1,5 +1,6 @@
 // Result executors and the entry/result runners: ports of newobj/result.cpp (original addresses in comments).
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -75,11 +76,27 @@ class ResultHost : public ConditionHost {
   virtual void remove_from_list_74(Object& o) = 0;                       // 0x2b4fa on world +0x74
   virtual void dispose_sprite(std::uint32_t sprite) = 0;                 // 0x240f2 then 0x279d0
   [[noreturn]] virtual void fatal(const char* message) = 0;              // "No entrance ID" / "Interworld beaming now supported yet"
+
+  // --- used by screen (0xa40ec) ---
+  virtual std::span<std::uint8_t> world_bytes() = 0;                     // raw world structure: +0 flag, +0x20 screen, +0x24 sector, +0x28
+  virtual std::int32_t leader_id() = 0;                                  // global 0x2115bc: the leading character's object id
+  virtual std::array<std::uint8_t, 36>* screen_info(std::int32_t id) = 0;  // list 0x21154c: per-screen startup/advice data (null: none)
+  virtual void f3c405(Object& o, std::int16_t x, std::int16_t y) = 0;    // sends an away-team member towards a position
+  virtual void wait_game_ticks(std::int32_t ticks) = 0;                  // original: pump the update loop until the clock advanced this much
+  virtual void f24d94(std::uint32_t sprite) = 0;
+  virtual void f3b38c(std::int32_t a, std::int32_t b) = 0;
+  virtual void f3ccc4(std::int32_t a, std::int32_t b) = 0;
+  virtual void fad435(std::span<std::uint8_t> info) = 0;                 // applies a screen-info structure
+  virtual void fad6d4(std::span<std::uint8_t> info) = 0;
+  virtual void set_global_2114dc(std::int32_t v) = 0;
 };
 
 // 0xa32ca: react. Picks target sprites by mode (record byte +0x2c: 1 the acting character, 3 whole away team and the room,
 // 6 one named object, 7 a random away-team member), then stuns/kills/moves/beams them. Returns 0 or kStopHere.
 std::uint32_t execute_react(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> react);
+
+// 0xa40ec: screen. Changes the world's sector/screen, brings the away team along, edits screen advice data. Changes the record (+0x16/+0x17).
+std::uint32_t execute_screen(ResultHost& host, const ConditionContext& ctx, std::span<std::uint8_t> screen);
 
 // 0xa3ff5: command. Runs Execute(object, event byte +0x24, who, +0x1c, i16 +0x20, i16 +0x22); who 0x10 = world +8, 0x20 = the acting character.
 std::uint32_t execute_command(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> command);

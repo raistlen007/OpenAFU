@@ -119,3 +119,14 @@ array with more than 8 targets; the port skips the first and uses a vector for t
 `src/game/script/command.cpp`. Finds the object at +0x14 (none if -1), picks "who" (record +0x18: 0x10 = world +8, 0x20 =
 the acting character, anything else as is) and calls `Execute(object, event byte +0x24, who, +0x1c, i16 +0x20, i16 +0x22)`.
 Returns the stop-here flag from +0x0c. Verified on 600 scenarios (`tools/verify/command_vectors.py`).
+
+## Screen (original 0xa40ec)
+
+`src/game/script/screen.cpp`. Changes the world's sector (record i16 +0x14) and screen (byte +0x16; -2 means "no
+music reset"), stores byte +0x17 as world +0x28, and sets the world flag. A 0x40 bit in +0x17 makes the away team walk to
+the leader, waits 0x61 clock ticks and refreshes their sprites. It then edits the per-screen startup data (the
+36-byte structures in the list at 0x21154c, found by id) and hands structures to the engine routines at 0xad435 /
+0xad6d4. It rewrites record bytes +0x16/+0x17 (to 0 when sector 0 is selected without a screen/entrance), so the
+record is not constant. Verified on 800 scenarios (`tools/verify/screen_vectors.py`) including world bytes, record
+bytes and the startup data after the run. The original leaves some bytes of a locally built startup structure
+uninitialised; the port zeroes them and the emulator test pre-zeroes the stack.

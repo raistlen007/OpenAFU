@@ -36,6 +36,10 @@ struct Host : ResultHost {
   std::vector<std::int32_t> r275_q, ad7_q;
   std::vector<std::uint8_t> p9_q;
   std::vector<std::pair<std::uint32_t, std::int32_t>> a7_q;
+  // screen scenario state
+  std::vector<std::uint8_t> world = std::vector<std::uint8_t>(0xb0, 0);
+  std::int32_t leader = 0, clk = 0, g2114dc = 0;
+  std::vector<std::pair<std::int32_t, std::array<std::uint8_t, 36>>> infos;
   std::map<std::uint32_t, int> spr;  // sprite handle -> object index; stays valid after the sprite is disposed
   template <class... A> void T(const char* fmt, A... a) { char b[400]; std::snprintf(b, sizeof b, fmt, a...); trace += b; trace += "|"; }
   static std::int32_t id(const Object& o) { return rd_i32(o.m, obj::kId); }
@@ -127,6 +131,20 @@ struct Host : ResultHost {
   void remove_from_list_74(Object& o) override { T("rem74(%d)", id(o)); }
   void dispose_sprite(std::uint32_t h) override { T("f240f2(%d)", (int)h); T("free(%d)", 819); }
   [[noreturn]] void fatal(const char* m) override { std::fprintf(stderr, "fatal: %s\n", m); std::abort(); }
+
+  // screen services
+  std::span<std::uint8_t> world_bytes() override { return world; }
+  std::int32_t leader_id() override { return leader; }
+  std::array<std::uint8_t, 36>* screen_info(std::int32_t i) override { for (auto& p : infos) if (p.first == i) return &p.second; return nullptr; }
+  void f3c405(Object& o, std::int16_t x, std::int16_t y) override { T("f3c405(%d,%d,%d,%d)", id(o), (int)x, (int)y, 0); }
+  void wait_game_ticks(std::int32_t n) override { std::int32_t target = clk + n; while (clk < target) { T("%s", "pump()"); clk += 0x20; } }
+  void f24d94(std::uint32_t sp) override { T("f24d94(%d)", (int)sp); }
+  void f3b38c(std::int32_t a, std::int32_t b) override { T("f3b38c(%d,%d)", a, b); }
+  void f3ccc4(std::int32_t a, std::int32_t b) override { T("f3ccc4(%d,%d)", a, b); }
+  static std::string hex(std::span<const std::uint8_t> b) { std::string h; for (auto c : b) { char t[3]; std::snprintf(t, 3, "%02x", c); h += t; } return h; }
+  void fad435(std::span<std::uint8_t> i) override { T("fad435(%s)", hex(i).c_str()); }
+  void fad6d4(std::span<std::uint8_t> i) override { T("fad6d4(%s)", hex(i).c_str()); }
+  void set_global_2114dc(std::int32_t v) override { g2114dc = v; }
 };
 
 std::vector<std::uint8_t> unhex(const std::string& s) {
@@ -299,6 +317,43 @@ int run_command(const std::string& path) {
   std::printf("command vectors: %d cases, %d mismatches\n", n, bad);
   return bad || n == 0;
 }
+
+std::string sparse_of(std::span<const std::uint8_t> b) {
+  std::string d;
+  for (std::size_t i = 0; i < b.size(); ++i) if (b[i]) { char t[32]; std::snprintf(t, sizeof t, "%zx:%02x", i, b[i]); d += (d.empty() ? "" : ","); d += t; }
+  return d.empty() ? "-" : d;
+}
+
+int run_screen(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h; h.clk = std::stoi(kv["clk"]); h.g2114dc = std::stoi(kv["g"]); h.leader = std::stoi(kv["leader"]);
+    auto w = unsparse(kv["w"], 0x30); std::copy(w.begin(), w.end(), h.world.begin());
+    for (auto& s : split(kv["objs"], ';')) { TObj ob; ob.o.m = unsparse(s, 0x108); h.objs.push_back(std::move(ob)); }
+    if (kv["away"] != "-") for (auto& s : split(kv["away"], ',')) h.away.push_back(std::stoi(s));
+    if (kv["infos"] != "-") for (auto& s : split(kv["infos"], ';')) {
+      auto f = split(s, ':'); std::array<std::uint8_t, 36> a; auto b = unhex(f[1]); std::copy(b.begin(), b.end(), a.begin());
+      h.infos.push_back({std::stoi(f[0]), a});
+    }
+    auto rec = unsparse(kv["rec"], 0x90);
+    ConditionContext ctx{&h.objs[0].o, -1, 1};
+    std::uint32_t r = execute_screen(h, ctx, rec);
+    std::string ia;
+    for (auto& p : h.infos) { ia += (ia.empty() ? "" : ";") + std::to_string(p.first) + ":" + Host::hex(p.second); }
+    if (ia.empty()) ia = "-";
+    bool ok = r == std::stoul(kv["ret"], nullptr, 16) && (h.trace.empty() ? "|" : h.trace) == kv["trace"] &&
+              sparse_of(std::span<const std::uint8_t>(h.world.data(), 0x30)) == kv["wafter"] && sparse_of(rec) == kv["recafter"] &&
+              ia == kv["infosafter"] && std::to_string(h.g2114dc) == kv["g2"];
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("SCREEN MISMATCH case %d: ret=%x want %s\n  got  %s\n  want %s\n  w %s / %s\n", n, r, kv["ret"].c_str(), h.trace.c_str(), kv["trace"].c_str(), sparse_of(std::span<const std::uint8_t>(h.world.data(), 0x30)).c_str(), kv["wafter"].c_str()); ++bad; }
+  }
+  std::printf("screen vectors: %d cases, %d mismatches\n", n, bad);
+  return bad || n == 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -307,5 +362,6 @@ int main(int argc, char** argv) {
   bad += run_alter(dir + "/alter.txt");
   bad += run_react(dir + "/react.txt");
   bad += run_command(dir + "/command.txt");
+  bad += run_screen(dir + "/screen.txt");
   return bad ? 1 : 0;
 }
