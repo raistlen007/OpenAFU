@@ -233,6 +233,16 @@ struct Host : EventHost {
     return sc.status;
   }
 
+  // object-setup services
+  std::vector<int> r3fa_q; std::uint32_t spr_new = 0; std::string bounds = "-"; int regdis = 0;
+  bool f3fa61_r(int k, std::int32_t x, std::int32_t y, std::int32_t& c4, std::int32_t* v) override { T("f3fa61(%d,%d,%d)", k, x, y); c4 = 0x55; if (v) *v = 7; return take(r3fa_q, 0) != 0; }
+  std::uint32_t sprite_create(std::int16_t b) override { T("sprite_create(%d)", (int)b); return spr_new; }
+  void sprite_set_bounds(std::uint32_t, std::int16_t l, std::int16_t t, std::int16_t r, std::int16_t b) override { bounds = std::to_string(l) + "," + std::to_string(t) + "," + std::to_string(r) + "," + std::to_string(b); }
+  std::uint32_t region_create(std::int16_t l, std::int16_t t, std::int16_t r, std::int16_t b) override { T("region(%d,%d,%d,%d)", (int)l, (int)t, (int)r, (int)b); return 0xa00200; }
+  void region_disable(std::uint32_t) override { regdis = 1; }
+  void dispose_region(std::uint32_t h) override { T("f1af91(%d)", (int)h); T("free(%d)", 820); }
+  void sprite_set_owner(std::uint32_t sp, Object& o) override { T("owner(%d,%d)", (int)sp, id(o)); }
+
   // list / object-operation services
   bool list_contains(std::size_t l, Object& o) override { T("lcontains(%zx)", l); (void)o; return take(cq, 0) != 0; }
   void list_remove(std::size_t l, Object&) override { T("lremove(%zx)", l); }
@@ -629,6 +639,35 @@ int run_queue(const std::string& path) {
   return bad;
 }
 
+int run_setup(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h;
+    h.world = unsparse(kv["world"], 0xb0);
+    { TObj ob; ob.o.m = unsparse(kv["obj"], 0x108); h.objs.push_back(std::move(ob)); }
+    if (kv["team"] != "-") for (auto& t : split(kv["team"], ',')) {
+      auto f = split(t, ':'); TObj ob; put32(ob.o.m, 0, std::stoi(f[0])); put32(ob.o.m, 0xc4, std::stoi(f[1]));
+      h.l7c.push_back(static_cast<int>(h.objs.size())); h.objs.push_back(std::move(ob));
+    }
+    for (auto& c : split(kv["cq"], ',')) if (!c.empty()) h.cq.push_back(std::stoi(c));
+    h.r3fa_q.push_back(std::stoi(kv["r3fa"])); h.spr_new = static_cast<std::uint32_t>(std::stoul(kv["spr"]));
+    auto before = h.objs[0].o.m;
+    object_setup_impl(h, h.objs[0].o);
+    std::string d;
+    for (std::size_t i = 0; i < 0x108; ++i) if (h.objs[0].o.m[i] != before[i]) { char b[16]; std::snprintf(b, sizeof b, "%zx:%02x", i, h.objs[0].o.m[i]); d += (d.empty() ? "" : ","); d += b; }
+    if (d.empty()) d = "-";
+    bool ok = d == kv["after"] && h.bounds == kv["bounds"] && h.regdis == std::stoi(kv["regdis"]) && (h.trace.empty() ? "|" : h.trace) == kv["trace"];
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("SETUP MISMATCH case %d\n  got  %s %s %s\n  want %s %s %s\n", n, d.c_str(), h.bounds.c_str(), h.trace.c_str(), kv["after"].c_str(), kv["bounds"].c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("object setup: %d cases, %d mismatches\n", n, bad);
+  return bad;
+}
+
 int main(int argc, char** argv) {
   std::string dir = argc > 1 ? argv[1] : "tests/vectors";
   int bad = run_condition(dir + "/condition.txt");
@@ -641,5 +680,6 @@ int main(int argc, char** argv) {
   bad += run_objops(dir + "/objops.txt");
   bad += run_execute(dir + "/execute.txt");
   bad += run_queue(dir + "/queue.txt");
+  bad += run_setup(dir + "/setup.txt");
   return bad ? 1 : 0;
 }

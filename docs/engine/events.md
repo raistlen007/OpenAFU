@@ -1,0 +1,28 @@
+# The event core: Execute, Delay, the event queue, object setup
+
+Ports of four routines in `newobj/object.cpp`, in `src/game/script/event.cpp` and `setup.cpp` (interface `afu/script/event.h`). Each was run in an emulator on random synthetic scenarios with its callees replaced by recording stand-ins, and the port must give the same calls, return value and changed bytes: Execute 2,000 scenarios, the queue and Delay 2,500 (with the original list code running for real), object setup 3,000. Generators: `tools/verify/execute_vectors.py`, `queue_vectors.py`, `setup_vectors.py`; vectors in `tests/vectors/`; run by `afu-script-tests`.
+
+## Execute (0xa92ee)
+`Execute(object, event, who, other, x, y)` returns status bits. Events: 0 use, 1 get, 2 look, 3 timer, 4 walk, 5 talk, 6 talk after walking up. The 0x18-byte context it builds (`event, object, other, who, x, y`) is what conditions and results see, and what Delay stores.
+
+- An outermost call (global 0x2115ac clear) sets the leader id (0x2115bc) to `who`, remembers the object (0x2115c0), and calls 0x3db6a(1) before / (0) after. If the world's flag byte is set on the way out it also resets field +0xc4 of everyone on lists +0x7c and +0x8c to -1, calls the screen change 0xa139a(world screen, 0), and 0x3b13f unless the world is 0 or 0x5f.
+- **use**: runs the object's use list, then, unless that returned 0x2000 ("other matched"), the use list of `other` with the roles swapped. An object's lists only run if it belongs to the current world, or the current world is 0 or above 9, or the object's world is 0 or 0x5f.
+  - `other` 0x7000 / 0x7004 (medical items; 0x7001 is excluded) on a character (id below 0x10), when the item is in the inventory: reports the character's health from its phaser bytes with a talk string `@95,34,<n>` (n = id+6 healthy, id+0xf, id+0x18, id+0x21, or `2`), and 0x7004 restores byte 7 to byte 9 (who == 5 restores 2 or 4 more). Returns 0x8000. If the item is not in the inventory nothing runs at all.
+  - `other` 0x7003 (the phaser), in the inventory: fails with 0x80000 unless the target has phaser data, has an id of 0x11 or more, and the shooter's own byte 7 is positive and above its byte 9. Otherwise runs the use list; unless that returned 0x800 or 4, fires (0xab55e), then applies the phaser setting (world +0x18) against the target's thresholds (bytes 0xc, 0xd, 0xe): runs the "gtp" list, lowers byte 7, runs the kill list when byte 7 went negative or the stun list when it fell to byte 9 or below (once: byte 10, with the time stored at +0x1c and +0x20). Returns the last list's status without bit 2, with 0x8000.
+- **get**, **timer**: run that list.
+- **look**: no look list: 0xaaf8e (the default description). Otherwise runs the list and, if the object has a transition object (+0xcc), queues a use of it with Delay.
+- **walk**: target is x,y, or the object's position, or its transition object's position (which also queues a use of the transition object). Starts the walk (0x3c405). If no walk starts and the character already stands there, runs its queued events (queue mode 0); if it cannot get there, returns 4. If the walk starts, queues a walk event for the character.
+- **talk**: empty text returns 0x4000. With a speaker more than 0xb4 away (and world below 0x10, event 5): queues event 6 and walks the speaker to the object's x ± its width field (+0x3e), y + 2. Otherwise talks (0xafd5f); text starting `@` or `!` is spoken by `who`, anything else by the object.
+
+## Delay (0xaa8fa) and the queue (0xaa4bf)
+Two lists, newest first: queue 0 (0x2115c8) holds events waiting for a character to arrive, queue 1 (0x2115c4) events to run at the next opportunity. Delay replaces a `who` of 0x10 by the world's default speaker (+8) in the caller's context too. In queue 0 an event with the same object, event and who (compared before that replacement) is overwritten in place instead of added.
+
+Queue modes: **0** runs the queue-0 events whose `who` is the given character, front to back; walk events are just dropped; if an Execute returns bit 4 (walking again) every other event of that character is dropped; after each Execute the scan carries on from the following event if it still exists, else from the front. **1** runs all of queue 1, setting the default speaker to the event's `who` (when below 0x10) for the duration. **2** drops the character's queue-0 events and stops its sprite (0x24d94; characters not in state 2 or 3 also get 0x24492(sprite, 0x4e)); it does nothing when queue 0 is empty. **3** clears both.
+
+## Object setup (0xa7eac)
+Called after an object changes. Action squares (+0xc9 == 3) on the current screen join list +0x88 and fire a use for each away-team member in the same region (+0xc4). Flag 0x80 of byte +5 decides membership of list +0x8c. An active, uncarried object of the current world and screen gets its sprite (bitmap +0x0e) or, without one, a clickable region from its position, width and height; an existing sprite is scaled (0x3fa61 for kind 1), moved, shown or hidden, given its frame (+0x0c) and priority (-(+0x0a), or -y). Inactive, carried or off-screen objects lose the sprite or region. Then the lists: +0x80 (inventory), +0x94 (objects of world 0x5f), +0x90 (regions), +0x9c, +0xa0, and +0xa8 for timed objects, whose due time (+0x100) is now + seconds × 0x123.
+
+## Notes
+- The `region_disable` branch of setup (flags 0xa0 both clear) cannot be reached: the enclosing test needs flag 0x20.
+- Where the original follows a null pointer (use of 0x7000-0x7004 when the item object is missing, look or talk with no object), the port calls the host's fatal handler.
+- Emulator trap worth knowing: code written twice at one address is not re-translated; the queue generator never reuses stand-in addresses.
