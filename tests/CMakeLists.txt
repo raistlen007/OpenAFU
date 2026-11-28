@@ -6,3 +6,7 @@ add_executable(afu-golden-tests golden_test.cpp)
 target_link_libraries(afu-golden-tests PRIVATE afu-formats)
 add_test(NAME golden COMMAND afu-golden-tests)
 set_tests_properties(golden PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(afu-script-tests script_tests.cpp)
+target_link_libraries(afu-script-tests PRIVATE afu-game)
+add_test(NAME script COMMAND afu-script-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors/condition.txt)

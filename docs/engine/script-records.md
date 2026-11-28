@@ -61,3 +61,18 @@ communicate 9, choice 11.
 
 Test status: all 2,561 object files parse; all 16,504 header/condition/result records equal the original
 parser's output byte for byte. Descriptions (0x1101) are copied as stored and are not yet emulator-checked.
+
+## Condition evaluation (original 0xa5939)
+
+Ported in `src/game/script/condition.cpp`; field offsets and names in `src/game/include/afu/script/layout.h`.
+Order of tests: other object, how-close (may start a walk and still report "passed"), other object location,
+who-can, skill (random), counter (do when / do until), then four object tests (state, active/stunned,
+carried, world position, universe position, screen), and "nothing stands at this position".
+
+Verified by differential testing: `tools/verify/cond_vectors.py` runs the original routine in an emulator on
+1,500 random synthetic scenarios; `tests/vectors/condition.txt` holds inputs and the original's outputs
+(no game data), and `afu-script-tests` requires our port to match all of them. This test runs in CI.
+
+Original quirks kept on purpose: an existing "other" object always satisfies the location requirement; a
+failed how-close check returns "passed" while the character walks; an inactive object with screen value 0xFE
+ends evaluation without the "passed" bit.
