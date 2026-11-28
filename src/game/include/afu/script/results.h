@@ -89,11 +89,27 @@ class ResultHost : public ConditionHost {
   virtual void fad435(std::span<std::uint8_t> info) = 0;                 // applies a screen-info structure
   virtual void fad6d4(std::span<std::uint8_t> info) = 0;
   virtual void set_global_2114dc(std::int32_t v) = 0;
+
+  // --- used by path, trigger, conversation ---
+  virtual void f3ff40(std::int32_t v) = 0;
+  virtual void f3ff6e(std::int32_t v) = 0;
+  virtual void f24b72(std::uint32_t sprite, std::uint32_t slot, std::span<std::uint8_t> path_data) = 0;  // path_data: record +0x1c onward
+  virtual std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t id) = 0;                            // 0xa6885; +0x10 enabled, +5 changed, +8 type, +0x18 counter
+  virtual void start_conversation(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d, std::int8_t e) = 0;  // 0x9cd76
 };
 
 // 0xa32ca: react. Picks target sprites by mode (record byte +0x2c: 1 the acting character, 3 whole away team and the room,
 // 6 one named object, 7 a random away-team member), then stuns/kills/moves/beams them. Returns 0 or kStopHere.
 std::uint32_t execute_react(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> react);
+
+// 0xa49bb beam down, 0xa5047 planet (does nothing but stop), 0xa50a6 encounter (not implemented in the original: returns 0),
+// 0xa4a86 trigger, 0xa4cd4 conversation, 0xa45f0 path.
+std::uint32_t execute_beam_down(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
+std::uint32_t execute_planet(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
+std::uint32_t execute_encounter(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
+std::uint32_t execute_trigger(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
+std::uint32_t execute_conversation(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> r);
+std::uint32_t execute_path(ResultHost& host, const ConditionContext& ctx, std::span<std::uint8_t> r);
 
 // 0xa40ec: screen. Changes the world's sector/screen, brings the away team along, edits screen advice data. Changes the record (+0x16/+0x17).
 std::uint32_t execute_screen(ResultHost& host, const ConditionContext& ctx, std::span<std::uint8_t> screen);

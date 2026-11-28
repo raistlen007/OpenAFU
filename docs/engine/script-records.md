@@ -130,3 +130,16 @@ the leader, waits 0x61 clock ticks and refreshes their sprites. It then edits th
 record is not constant. Verified on 800 scenarios (`tools/verify/screen_vectors.py`) including world bytes, record
 bytes and the startup data after the run. The original leaves some bytes of a locally built startup structure
 uninitialised; the port zeroes them and the emulator test pre-zeroes the stack.
+
+## Small executors (original 0xa49bb, 0xa5047, 0xa50a6, 0xa4a86, 0xa4cd4, 0xa45f0)
+
+`src/game/script/small.cpp`, verified together on 1,500 scenarios (`tools/verify/small_vectors.py`).
+* Beam down: i16 +0x14 == 0 clears world +0x30/+0x34/+0x38 to -1; otherwise +0x34 = i16 +0x14, +0x30 = i16 +0x26, +0x38 = 0.
+* Planet: only the stop flag. Encounter: logs "not implemented" and returns 0 (never stops).
+* Trigger: finds a trigger by id (i32 +0x14); sets its enabled byte (+0x10) from byte +0x18, resets its counter (+0x18) when
+  enabling a type-1 trigger, and marks it changed (+5). The original's "byte != -1" test is a zero-extended compare and
+  is always true.
+* Conversation: starts conversation (world = i16 +0x14 or the current sector, i16 +0x16, +0x18, +0x1a, byte +0x1c).
+* Path: calls 0x3ff40 / 0x3ff6e for each of four byte pairs, then hands the path data (record +0x1c, 0x10 bytes per
+  slot, up to 6) to 0x24b72 for the object's own sprite. The original never initialises its slot counter (stack
+  garbage); the port starts at 0.

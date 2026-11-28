@@ -40,6 +40,7 @@ struct Host : ResultHost {
   std::vector<std::uint8_t> world = std::vector<std::uint8_t>(0xb0, 0);
   std::int32_t leader = 0, clk = 0, g2114dc = 0;
   std::vector<std::pair<std::int32_t, std::array<std::uint8_t, 36>>> infos;
+  std::array<std::uint8_t, 0x20> trig{}; bool has_trig = false;
   std::map<std::uint32_t, int> spr;  // sprite handle -> object index; stays valid after the sprite is disposed
   template <class... A> void T(const char* fmt, A... a) { char b[400]; std::snprintf(b, sizeof b, fmt, a...); trace += b; trace += "|"; }
   static std::int32_t id(const Object& o) { return rd_i32(o.m, obj::kId); }
@@ -145,6 +146,13 @@ struct Host : ResultHost {
   void fad435(std::span<std::uint8_t> i) override { T("fad435(%s)", hex(i).c_str()); }
   void fad6d4(std::span<std::uint8_t> i) override { T("fad6d4(%s)", hex(i).c_str()); }
   void set_global_2114dc(std::int32_t v) override { g2114dc = v; }
+
+  // small-executor services
+  void f3ff40(std::int32_t v) override { T("f3ff40(%d)", v); }
+  void f3ff6e(std::int32_t v) override { T("f3ff6e(%d)", v); }
+  void f24b72(std::uint32_t sp, std::uint32_t slot, std::span<std::uint8_t> d) override { T("f24b72(%d,%d,%s)", (int)sp, (int)slot, hex(d.first(16)).c_str()); }
+  std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t i) override { T("trigger_find(%d)", i); return has_trig ? &trig : nullptr; }
+  void start_conversation(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d, std::int8_t e) override { T("conv(%d,%d,%d,%d,%d)", a, b, c, d, (int)e); }
 };
 
 std::vector<std::uint8_t> unhex(const std::string& s) {
@@ -354,6 +362,32 @@ int run_screen(const std::string& path) {
   std::printf("screen vectors: %d cases, %d mismatches\n", n, bad);
   return bad || n == 0;
 }
+
+int run_small(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h; h.has_trig = kv["trig"] == "1";
+    auto t = unsparse(kv["t"], 0x20); std::copy(t.begin(), t.end(), h.trig.begin());
+    auto w = unsparse(kv["w"], 0x40); std::copy(w.begin(), w.end(), h.world.begin());
+    TObj ob; ob.o.m = unsparse(kv["obj"], 0x108); h.objs.push_back(std::move(ob));
+    auto rec = unsparse(kv["rec"], 0x90);
+    ConditionContext ctx{&h.objs[0].o, -1, 1};
+    const std::string k = kv["kind"];
+    std::uint32_t r = k == "beam" ? execute_beam_down(h, ctx, rec) : k == "planet" ? execute_planet(h, ctx, rec) : k == "enc" ? execute_encounter(h, ctx, rec)
+                    : k == "trig" ? execute_trigger(h, ctx, rec) : k == "conv" ? execute_conversation(h, ctx, rec) : execute_path(h, ctx, rec);
+    bool ok = r == std::stoul(kv["ret"], nullptr, 16) && (h.trace.empty() ? "|" : h.trace) == kv["trace"] &&
+              sparse_of(std::span<const std::uint8_t>(h.world.data(), 0x40)) == kv["wafter"] && sparse_of(rec) == kv["recafter"] &&
+              sparse_of(h.trig) == kv["tafter"];
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("SMALL MISMATCH case %d (%s): ret=%x want %s\n  got  %s\n  want %s\n", n, k.c_str(), r, kv["ret"].c_str(), h.trace.c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("small vectors: %d cases, %d mismatches\n", n, bad);
+  return bad || n == 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -363,5 +397,6 @@ int main(int argc, char** argv) {
   bad += run_react(dir + "/react.txt");
   bad += run_command(dir + "/command.txt");
   bad += run_screen(dir + "/screen.txt");
+  bad += run_small(dir + "/small.txt");
   return bad ? 1 : 0;
 }
