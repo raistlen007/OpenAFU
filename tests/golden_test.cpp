@@ -15,6 +15,7 @@
 #include "afu/file_io.h"
 #include "afu/palette.h"
 #include "afu/sprite.h"
+#include "afu/bitmaps.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -152,6 +153,45 @@ int main() {
     std::printf("sprites: %d files, %d pictures, %d compared, structure problems %d, decode failures %d, differ from third-party extractor %d (informational)\n", files, images, compared, bad_struct, bad_decode, mismatch);
     std::printf("sprites vs original machine code: %d pictures checked, %d mismatches\n", orig_checked, orig_bad);
     failed += bad_struct + bad_decode + orig_bad;
+  }
+  // ---- Bitmaps: .mrg collections, cursor.dat, .fon fonts (reference from tools/verify/make_golden_bitmaps.py) ----
+  {
+    std::map<std::string, std::map<unsigned, std::string>> ref;  // file -> index -> "WxH hash"
+    std::ifstream bm(gold / "bitmaps.tsv");
+    while (bm && std::getline(bm, line)) {
+      std::istringstream ls(line);
+      std::string name, a, b, c;
+      std::getline(ls, name, '\t'); std::getline(ls, a, '\t'); std::getline(ls, b, '\t'); std::getline(ls, c, '\t');
+      ref[name][static_cast<unsigned>(std::stoul(a))] = b + " " + c;
+    }
+    int files = 0, items = 0, bad = 0;
+    auto check = [&](const std::string& name, unsigned idx, unsigned w, unsigned h, const std::vector<std::uint8_t>& px) {
+      ++items;
+      auto f = ref.find(name);
+      auto r = f == ref.end() ? decltype(f->second.end()){} : f->second.find(idx);
+      std::string got = std::to_string(w) + "x" + std::to_string(h) + " " + sha::sha256_hex(px.data(), px.size());
+      if (f == ref.end() || r == f->second.end() || r->second != got) { if (bad < 20) std::printf("BITMAP MISMATCH %s #%u\n", name.c_str(), idx); ++bad; }
+    };
+    for (const auto& entry : fs::directory_iterator(game)) {
+      std::string ext = entry.path().extension().string(), name = entry.path().filename().string();
+      for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      for (auto& ch : name) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      if (ext != ".mrg" && ext != ".fon" && name != "cursor.dat") continue;
+      auto bytes = afu::read_file(entry.path());
+      if (!bytes) continue;
+      ++files;
+      if (ext == ".fon") {
+        auto f = afu::parse_font(*bytes);
+        if (!f) { std::printf("FONT PARSE FAIL %s\n", name.c_str()); ++bad; continue; }
+        for (std::size_t i = 0; i < f->glyphs.size(); ++i) check(name, f->first + static_cast<unsigned>(i), f->glyphs[i].width, f->height, f->glyphs[i].pixels);
+      } else {
+        auto v = ext == ".mrg" ? afu::parse_mrg(*bytes) : afu::parse_cursors(*bytes);
+        if (!v) { std::printf("BITMAP PARSE FAIL %s\n", name.c_str()); ++bad; continue; }
+        for (std::size_t i = 0; i < v->size(); ++i) check(name, static_cast<unsigned>(i), (*v)[i].width, (*v)[i].height, (*v)[i].pixels);
+      }
+    }
+    std::printf("bitmaps: %d files, %d items, %d bad\n", files, items, bad);
+    failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);
   return failed ? 1 : 0;
