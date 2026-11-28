@@ -23,6 +23,7 @@
 #include "afu/textures.h"
 #include "afu/records.h"
 #include "afu/worldfiles.h"
+#include "maps_text.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -345,6 +346,25 @@ int main() {
       }
     }
     std::printf("screen lists: %d worlds, %d records compared with original loader output, %d bad\n", worlds, recs, bad);
+    failed += bad;
+  }
+  // ---- Text maps: phaser.map, icon.map, movie.map on the real files (reference: tools/verify/maps_vectors.py) ----
+  {
+    std::ifstream mm(gold / "maps.txt");
+    int n = 0, bad = 0;
+    std::string kind, fname, fl;
+    while (mm && std::getline(mm, line)) {
+      if (line.rfind("file ", 0) != 0) continue;
+      std::istringstream ls(line);
+      std::string tag;
+      ls >> tag >> kind >> fl >> fname;
+      std::string out_line;
+      std::getline(mm, out_line);
+      auto data = afu::read_file(game / fname);
+      ++n;
+      if (!data || mapstext::run(kind, std::stoi(fl) == 0x7e, *data) != out_line.substr(4)) { std::printf("TEXT MAP MISMATCH %s\n", fname.c_str()); ++bad; }
+    }
+    std::printf("text maps: %d real files compared with original loader output, %d bad\n", n, bad);
     failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);

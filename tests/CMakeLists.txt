@@ -10,3 +10,7 @@ set_tests_properties(golden PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(afu-script-tests script_tests.cpp)
 target_link_libraries(afu-script-tests PRIVATE afu-game)
 add_test(NAME script COMMAND afu-script-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
+
+add_executable(afu-format-tests format_tests.cpp)
+target_link_libraries(afu-format-tests PRIVATE afu-formats)
+add_test(NAME formats COMMAND afu-format-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
