@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
+#include <vector>
 #include <span>
 #include <sstream>
 #include <string>
@@ -20,6 +22,7 @@
 #include "afu/bitmaps.h"
 #include "afu/textures.h"
 #include "afu/records.h"
+#include "afu/worldfiles.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -291,6 +294,57 @@ int main() {
       }
     }
     std::printf("script records: %d object files, %d records, %d compared with original parser output, %d bad\n", files, recs, compared, bad);
+    failed += bad;
+  }
+  // ---- Screen lists: w_XXscrn/strt/obj.bst through the loader at 0xa0da4 (reference: tools/verify/screenlist_golden.py) ----
+  {
+    std::ifstream sm(gold / "screenlist.txt");
+    std::map<std::string, fs::path> by_name;
+    for (const auto& entry : fs::directory_iterator(game)) {
+      std::string n = entry.path().filename().string();
+      for (auto& ch : n) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      by_name[n] = entry.path();
+    }
+    afu::FileLoader loader = [&](const std::string& n) -> std::optional<std::vector<std::uint8_t>> {
+      auto it = by_name.find(n);
+      if (it == by_name.end()) return std::nullopt;
+      return afu::read_file(it->second);
+    };
+    int worlds = 0, recs = 0, bad = 0;
+    std::optional<afu::ScreenList> cur;
+    std::size_t next_rec = 0;
+    auto put = [](std::string& h, std::uint64_t v, int bytes) { for (int i = 0; i < bytes; ++i) { char b[3]; std::snprintf(b, 3, "%02x", static_cast<unsigned>((v >> (8 * i)) & 0xff)); h += b; } };
+    while (sm && std::getline(sm, line)) {
+      std::istringstream ls(line);
+      std::string tag;
+      ls >> tag;
+      if (tag == "world") {
+        int w; ls >> w; ++worlds;
+        std::string err;
+        cur = afu::load_screen_list(w, loader, &err);
+        next_rec = 0;
+        if (!cur) { std::printf("SCREEN LIST FAIL world %d: %s\n", w, err.c_str()); ++bad; }
+      } else if (tag == "rec" && cur) {
+        std::string want; ls >> want;
+        if (next_rec >= cur->screens.size()) { ++bad; continue; }
+        const auto& e = cur->screens[next_rec++];
+        std::string h;
+        put(h, static_cast<std::uint32_t>(e.id), 4); put(h, static_cast<std::uint32_t>(e.object_count), 4);
+        put(h, e.f08, 4); put(h, static_cast<std::uint32_t>(e.f0c), 4); put(h, e.f10, 4);
+        put(h, static_cast<std::uint32_t>(e.f14), 4); put(h, static_cast<std::uint32_t>(e.f18), 4);
+        put(h, static_cast<std::uint32_t>(e.f1c), 4); put(h, static_cast<std::uint32_t>(e.f20), 4);
+        put(h, e.f24, 2); put(h, e.f26, 2); put(h, e.f28, 1); put(h, e.f29, 1); put(h, e.f2a, 1); put(h, 0, 1);
+        for (std::int32_t o : e.objects) put(h, static_cast<std::uint32_t>(o), 4);
+        put(h, 0, 4);  // the original allocates 4 spare bytes after the last id
+        ++recs;
+        if (h != want) { if (bad < 20) std::printf("SCREEN RECORD MISMATCH id %d\n", e.id); ++bad; }
+      } else if (tag == "advicesize" && cur) {
+        std::size_t n; ls >> n;
+        if (cur->advice.size() != n) { std::printf("ADVICE SIZE MISMATCH\n"); ++bad; }
+        if (next_rec != cur->screens.size()) { std::printf("SCREEN COUNT MISMATCH\n"); ++bad; }
+      }
+    }
+    std::printf("screen lists: %d worlds, %d records compared with original loader output, %d bad\n", worlds, recs, bad);
     failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);
