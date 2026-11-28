@@ -1,5 +1,6 @@
 // Differential tests for the script interpreter: each vector is a synthetic scenario that was run through the
 // ORIGINAL game routine in an emulator (tools/verify/*_vectors.py); our port must give identical results.
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,6 +29,14 @@ struct Host : ResultHost {
   bool flag0 = false; std::int32_t w8 = 0;
   std::vector<int> tc;
   std::int32_t g350 = 0, g354 = 0;
+  // react scenario state
+  std::vector<int> away, room;
+  std::int32_t sector = 0;
+  std::vector<std::uint32_t> rand_q;
+  std::vector<std::int32_t> r275_q, ad7_q;
+  std::vector<std::uint8_t> p9_q;
+  std::vector<std::pair<std::uint32_t, std::int32_t>> a7_q;
+  std::map<std::uint32_t, int> spr;  // sprite handle -> object index; stays valid after the sprite is disposed
   template <class... A> void T(const char* fmt, A... a) { char b[400]; std::snprintf(b, sizeof b, fmt, a...); trace += b; trace += "|"; }
   static std::int32_t id(const Object& o) { return rd_i32(o.m, obj::kId); }
   const TObj& owner(const Object& o) { for (auto& t : objs) if (&t.o == &o) return t; std::abort(); }
@@ -47,7 +56,7 @@ struct Host : ResultHost {
   bool world_flag0() override { return flag0; }
   std::int32_t world_field8() override { return w8; }
   std::int32_t now() override { return 1000; }
-  void f3fa61(int k, std::int32_t x, std::int32_t y, std::int32_t& c4, std::int16_t& v) override { T("f3fa61(%d,%d,%d)", k, x, y); c4 = 0x55; v = 7; }
+  void f3fa61(int k, std::int32_t x, std::int32_t y, std::int32_t& c4, std::int32_t& v) override { T("f3fa61(%d,%d,%d)", k, x, y); c4 = 0x55; v = 7; }
   void f24749(std::uint32_t s, std::int32_t v) override { T("f24749(%d,%d)", (int)s, v); }
   void sprite_move(std::uint32_t s, std::int32_t x, std::int32_t y) override { T("move(%d,%d,%d)", (int)s, x, y); }
   void f124b8(std::uint32_t s, std::int32_t v) override { T("f124b8(%d,%d)", (int)s, v); }
@@ -78,6 +87,46 @@ struct Host : ResultHost {
   }
   void faaf8e(std::int32_t who, Object& o) override { T("faaf8e(%d,%d)", who, id(o)); }
   void fabe6a(Object& o) override { T("fabe6a(%d)", id(o)); }
+
+  // react services
+  template <class T0> static T0 take(std::vector<T0>& q, T0 dflt) { if (q.empty()) return dflt; T0 v = q.front(); q.erase(q.begin()); return v; }
+  Object* object_from_sprite(std::uint32_t h) override { auto i = spr.find(h); return i == spr.end() ? nullptr : &objs[i->second].o; }
+  std::vector<Object*> away_team() override { std::vector<Object*> v; for (int i : away) v.push_back(&objs[i].o); return v; }
+  std::vector<Object*> room_objects() override { std::vector<Object*> v; for (int i : room) v.push_back(&objs[i].o); return v; }
+  std::int32_t current_sector() override { return sector; }
+  std::uint32_t rand_b1b57() override { return take(rand_q, 0u); }
+  std::int32_t f275d0(std::uint32_t s) override { T("f275d0(%d)", (int)s); return take(r275_q, 0); }
+  void damage(Object& o, std::int32_t slot, std::int8_t amt) override {
+    T("fab389(%d,%d,%d)", id(o), slot, (int)amt);
+    std::uint8_t v = take(p9_q, std::uint8_t(0));
+    if (o.phaser) (*o.phaser)[9] = v;
+  }
+  void fab55e(Object* self, Object& t) override { T("fab55e(%d,%d)", self ? id(*self) : -999, id(t)); }
+  void fa5415(Object& o) override { T("fa5415(%d)", id(o)); }
+  void fa52f8(Object& o, int f) override { T("fa52f8(%d,%d)", id(o), f); }
+  void fa7eac(Object& o) override {
+    T("fa7eac(%d)", id(o));
+    auto v = take(a7_q, std::pair<std::uint32_t, std::int32_t>(0, 0));
+    std::memcpy(&o.m[0xe8], &v.first, 4); std::memcpy(&o.m[0xec], &v.second, 4);
+    for (std::size_t k = 0; k < objs.size(); ++k) if (&objs[k].o == &o) spr[v.first] = static_cast<int>(k);
+  }
+  std::int32_t fad7e4(std::int32_t i) override { T("fad7e4(%d)", i); return take(ad7_q, -1); }
+  void fad1a8(std::int32_t i) override { T("fad1a8(%d)", i); }
+  void fad301(Object& o, std::int32_t sc) override { T("fad301(%d,%d)", id(o), sc); }
+  void f62be4(const std::vector<std::uint32_t>& sp, int a, int b) override {
+    std::string l; for (auto h : sp) l += (l.empty() ? "" : ";") + std::to_string(h);
+    T("f62be4(%s,%d,%d,%d,%d)", l.c_str(), (int)sp.size(), a, 0, b);
+  }
+  void f23940(int a, int b) override { T("f23940(%d,%d)", a, b); }
+  void f3f7b5(std::int32_t sc, std::int32_t e, std::int32_t i, std::int32_t& x, std::int32_t& y) override {
+    T("f3f7b5(%d,%d,%d)", sc, e, i); x = 100 + sc * 7 + e * 3 + i; y = 50 + sc * 5 + e * 11 + i * 2;
+  }
+  void remove_from_away_team(Object& o) override { T("rem(%d)", id(o)); }
+  void remove_from_room(Object& o) override { T("rem(%d)", id(o)); }
+  void remove_from_list_a4(Object& o) override { T("rem(%d)", id(o)); }
+  void remove_from_list_74(Object& o) override { T("rem74(%d)", id(o)); }
+  void dispose_sprite(std::uint32_t h) override { T("f240f2(%d)", (int)h); T("free(%d)", 819); }
+  [[noreturn]] void fatal(const char* m) override { std::fprintf(stderr, "fatal: %s\n", m); std::abort(); }
 };
 
 std::vector<std::uint8_t> unhex(const std::string& s) {
@@ -183,11 +232,59 @@ int run_alter(const std::string& path) {
   std::printf("alter vectors: %d cases, %d mismatches\n", n, bad);
   return bad || n == 0;
 }
+
+int run_react(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) { std::printf("cannot open %s\n", path.c_str()); return 1; }
+  std::string line; int n = 0, bad = 0;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    auto kv = fields(line);
+    Host h;
+    h.screen = std::stoi(kv["screen"]); h.sector = std::stoi(kv["sector"]);
+    auto rec = unsparse(kv["rec"], 0x87);
+    auto objs = split(kv["objs"], ';'), phs = split(kv["ph"], ';'), after = split(kv["after"], ';'), phafter = split(kv["phafter"], ';');
+    std::vector<std::vector<std::uint8_t>> before, phbefore;
+    for (std::size_t k = 0; k < objs.size(); ++k) {
+      TObj ob; ob.o.m = unsparse(objs[k], 0x108); before.push_back(ob.o.m);
+      if (phs[k] != "-") { auto b = unsparse(phs[k].substr(1), 16); std::array<std::uint8_t, 16> a; std::copy(b.begin(), b.end(), a.begin()); ob.o.phaser = a; }
+      { std::uint32_t hd; std::memcpy(&hd, &ob.o.m[0xe8], 4); if (hd) h.spr[hd] = static_cast<int>(h.objs.size()); }
+      h.objs.push_back(std::move(ob));
+    }
+    if (kv["away"] != "-") for (auto& s : split(kv["away"], ',')) h.away.push_back(std::stoi(s));
+    if (kv["room"] != "-") for (auto& s : split(kv["room"], ',')) h.room.push_back(std::stoi(s));
+    if (kv["rand"] != "-") for (auto& s : split(kv["rand"], ',')) h.rand_q.push_back(static_cast<std::uint32_t>(std::stoul(s)));
+    for (auto& s : split(kv["r275"], ',')) if (!s.empty()) h.r275_q.push_back(std::stoi(s));
+    for (auto& s : split(kv["p9"], ',')) if (!s.empty()) h.p9_q.push_back(static_cast<std::uint8_t>(std::stoi(s)));
+    for (auto& s : split(kv["ad7"], ',')) if (!s.empty()) h.ad7_q.push_back(std::stoi(s));
+    for (auto& s : split(kv["a7"], ',')) if (!s.empty()) { auto f = split(s, ':'); h.a7_q.push_back({static_cast<std::uint32_t>(std::stoul(f[0])), std::stoi(f[1])}); }
+    ConditionContext ctx{&h.objs[std::stoi(kv["self"])].o, -1, std::stoi(kv["who"])};
+    std::uint32_t r = execute_react(h, ctx, rec);
+    bool ok = r == std::stoul(kv["ret"], nullptr, 16) && (h.trace.empty() ? "|" : h.trace) == kv["trace"];
+    for (std::size_t k = 0; k < objs.size() && ok; ++k) {
+      std::string d;
+      for (std::size_t i = 0; i < 0x108; ++i) if (h.objs[k].o.m[i] != before[k][i]) { char b[16]; std::snprintf(b, sizeof b, "%zx:%02x", i, h.objs[k].o.m[i]); d += (d.empty() ? "" : ","); d += b; }
+      if (d.empty()) d = "-";
+      std::string pd = "-";
+      if (h.objs[k].o.phaser) {
+        pd.clear();
+        for (std::size_t i = 0; i < 16; ++i) if ((*h.objs[k].o.phaser)[i]) { char b[16]; std::snprintf(b, sizeof b, "%zx:%02x", i, (*h.objs[k].o.phaser)[i]); pd += (pd.empty() ? "" : ","); pd += b; }
+        if (pd.empty()) pd = "-";
+      }
+      if (d != after[k] || pd != phafter[k]) { ok = false; if (bad < 10) std::printf("  object %zu diff: got %s / %s want %s / %s\n", k, d.c_str(), pd.c_str(), after[k].c_str(), phafter[k].c_str()); }
+    }
+    ++n;
+    if (!ok) { if (bad < 10) std::printf("REACT MISMATCH case %d: ret=%x want %s\n  got  %s\n  want %s\n", n, r, kv["ret"].c_str(), h.trace.c_str(), kv["trace"].c_str()); ++bad; }
+  }
+  std::printf("react vectors: %d cases, %d mismatches\n", n, bad);
+  return bad || n == 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
   std::string dir = argc > 1 ? argv[1] : "tests/vectors";
   int bad = run_condition(dir + "/condition.txt");
   bad += run_alter(dir + "/alter.txt");
+  bad += run_react(dir + "/react.txt");
   return bad ? 1 : 0;
 }

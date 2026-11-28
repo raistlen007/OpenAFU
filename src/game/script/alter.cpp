@@ -28,7 +28,7 @@ std::uint32_t execute_alter(ResultHost& host, const ConditionContext& ctx, std::
     if (sprite() != 0 && sprite_kind() == 1) {
       if (!host.world_flag0()) {
         std::int32_t c4 = rd_i32(t, 0xc4);
-        std::int16_t v = 0;
+        std::int32_t v = 0;
         host.f3fa61(2, rd_i32(t, 0x10), rd_i32(t, 0x14), c4, v);
         wr_i32(t, 0xc4, c4);
         host.f24749(sprite(), v);

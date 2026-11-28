@@ -20,7 +20,7 @@ class ResultHost : public ConditionHost {
   virtual bool world_flag0() = 0;                 // byte at world +0
   virtual std::int32_t world_field8() = 0;        // i32 at world +8 (speaker used when "who" is not a character)
   virtual std::int32_t now() = 0;                 // game clock (0x159554)
-  virtual void f3fa61(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int16_t& out_value) = 0;
+  virtual void f3fa61(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int32_t& out_value) = 0;
   virtual void f24749(std::uint32_t sprite, std::int32_t value) = 0;
   virtual void sprite_move(std::uint32_t sprite, std::int32_t x, std::int32_t y) = 0;  // 0x2421e
   virtual void f124b8(std::uint32_t sprite, std::int32_t value) = 0;                    // sets sprite +0x10 (priority?)
@@ -50,7 +50,36 @@ class ResultHost : public ConditionHost {
   virtual void talk(std::int32_t world, Object& self, std::int32_t speaker, const char* text, std::int32_t a, std::int32_t b, std::int32_t c) = 0;  // 0xafd5f
   virtual void faaf8e(std::int32_t who, Object& o) = 0;
   virtual void fabe6a(Object& o) = 0;             // called after every alter (marks the object changed)
+
+  // --- used by react (0xa32ca) ---
+  virtual Object* object_from_sprite(std::uint32_t sprite) = 0;         // 0x20cec
+  virtual std::vector<Object*> away_team() = 0;                          // list at world +0x7c
+  virtual std::vector<Object*> room_objects() = 0;                       // list at world +0x78
+  virtual std::int32_t current_sector() = 0;                             // world +0x24
+  virtual std::uint32_t rand_b1b57() = 0;                                // 0xb1b57 (0..0x7fff)
+  virtual std::int32_t f275d0(std::uint32_t sprite) = 0;
+  virtual void damage(Object& o, std::int32_t slot, std::int8_t amount) = 0;  // 0xab389: may change the phaser bytes
+  virtual void fab55e(Object* self, Object& target) = 0;
+  virtual void fa5415(Object& o) = 0;
+  virtual void fa52f8(Object& o, int flag) = 0;
+  virtual void fa7eac(Object& o) = 0;                                    // creates the object's sprite (may change +0xe8 / +0xec)
+  virtual std::int32_t fad7e4(std::int32_t id) = 0;
+  virtual void fad1a8(std::int32_t id) = 0;
+  virtual void fad301(Object& o, std::int32_t screen) = 0;
+  virtual void f62be4(const std::vector<std::uint32_t>& sprites, int a, int b) = 0;  // group beam effect; a: 0/1, b: quick flag
+  virtual void f23940(int a, int b) = 0;
+  virtual void f3f7b5(std::int32_t screen, std::int32_t entrance, std::int32_t index, std::int32_t& x, std::int32_t& y) = 0;
+  virtual void remove_from_away_team(Object& o) = 0;                     // 0x2b76f on world +0x7c
+  virtual void remove_from_room(Object& o) = 0;                          // 0x2b76f on world +0x78
+  virtual void remove_from_list_a4(Object& o) = 0;                       // 0x2b76f on world +0xa4
+  virtual void remove_from_list_74(Object& o) = 0;                       // 0x2b4fa on world +0x74
+  virtual void dispose_sprite(std::uint32_t sprite) = 0;                 // 0x240f2 then 0x279d0
+  [[noreturn]] virtual void fatal(const char* message) = 0;              // "No entrance ID" / "Interworld beaming now supported yet"
 };
+
+// 0xa32ca: react. Picks target sprites by mode (record byte +0x2c: 1 the acting character, 3 whole away team and the room,
+// 6 one named object, 7 a random away-team member), then stuns/kills/moves/beams them. Returns 0 or kStopHere.
+std::uint32_t execute_react(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> react);
 
 // 0xa28e6. Returns 0, 2 (no object to alter) or kStopHere.
 std::uint32_t execute_alter(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> alter);

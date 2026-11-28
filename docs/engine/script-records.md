@@ -94,3 +94,22 @@ entry counters. Engine services go through `ResultHost`; services whose purpose 
 original address in their name. Verified on 1,200 synthetic scenarios against the original routine
 (`tools/verify/alter_vectors.py`, `tests/vectors/alter.txt`): return value, every service call with its
 arguments in order, and every changed object byte are identical.
+
+## React (original 0xa32ca)
+
+`src/game/script/react.cpp`. Record byte +0x2c selects the targets: 1 the acting character, 3 the whole away team
+plus everything in the room whose screen byte equals the current screen, 6 the object named at +0x14 (creates its
+sprite first if it has none), 7 one random away-team member (`(rand >> 8) % count`); any other value finds nobody
+and the executor returns 0. Targets are sprite handles of objects whose sprite kind (+0xec) is 1; every target
+object gets bit 2 of +0x104 set. With +0x2e == 0, byte +0x2d picks the action: 0 stun (damage = threshold -
+taken + 1), 1 kill (damage = threshold), 2 move to (+0x20, +0x24) on the current screen, 3 beam (destination
+world i16 +0x18, screen i16 +0x1a, entrance i16 +0x1c; world 0 beams off the ship and removes the object from
+every list). With +0x2e != 0 it is the command form: 0x7f revives a stunned object, anything else applies that
+signed damage. Byte +0x2f asks for the "who did it" message; +0x0c is the stop-here flag, honoured only when
+at least one target was found. The two fatal errors (no entrance id, interworld beaming) go through
+`ResultHost::fatal`.
+
+Verified on 1,500 synthetic scenarios (`tools/verify/react_vectors.py`, `tests/vectors/react.txt`): return value,
+all 25 engine-service calls with arguments in order, object bytes and phaser bytes identical. Not reproduced:
+the original reads a null pointer when a named or acting object cannot be found, and overruns its 8-entry target
+array with more than 8 targets; the port skips the first and uses a vector for the second.
