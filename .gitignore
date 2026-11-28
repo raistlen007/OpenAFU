@@ -1,0 +1,18 @@
+build/
+out/
+.vs/
+.vscode/
+*.user
+CMakeUserPresets.json
+# Never commit game data or study material
+*.OVL
+*.VAC
+*.MAC
+*.RAC
+*.SPR
+*.BST
+*.FVF
+*.bin
+*.cue
+Study/
+Extracted/
