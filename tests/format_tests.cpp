@@ -9,6 +9,7 @@
 
 #include "maps_text.h"
 #include "phaser_text.h"
+#include "afu/options.h"
 
 static std::vector<std::uint8_t> from_hex(const std::string& h) {
   std::vector<std::uint8_t> v;
@@ -51,5 +52,21 @@ int main(int argc, char** argv) {
     if (got != out_line.substr(4)) { if (pbad < 10) std::printf("MISMATCH phaser case %d\n  want %s\n  got  %s\n", pcases, out_line.substr(4).c_str(), got.c_str()); ++pbad; }
   }
   std::printf("phaser files: %d cases, %d mismatches\n", pcases, pbad);
-  return bad || pbad ? 1 : 0;
+
+  // options.dat: a hand-built file in the layout the original routines read and write, round trip, and the refusals.
+  int obad = 0;
+  {
+    std::vector<std::uint8_t> f = {0x14, 0x23, 0x32, 0x41, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 3, 0, 0, 0, 4, 0, 0, 0};
+    for (int i = 0; i < 16; ++i) f.insert(f.end(), {static_cast<std::uint8_t>(i + 10), 0, 0, 0});
+    f.insert(f.end(), {0x14, 0x23, 0x32, 0x41});
+    auto o = afu::parse_options(f);
+    if (!o || o->g211488 != 1 || o->g168384 != -1 || o->g21148c != 3 || o->g211484 != 4 || o->g211404[0] != 10 || o->g211404[15] != 25) { std::puts("OPTIONS PARSE"); ++obad; }
+    else if (afu::serialize_options(*o) != f) { std::puts("OPTIONS ROUND TRIP"); ++obad; }
+    auto bad_tail = f; bad_tail.back() = 0;
+    auto bad_head = f; bad_head[0] = 0;
+    auto shorter = f; shorter.pop_back();
+    if (afu::parse_options(bad_tail) || afu::parse_options(bad_head) || afu::parse_options(shorter)) { std::puts("OPTIONS REFUSALS"); ++obad; }
+  }
+  std::printf("options.dat: %d problems\n", obad);
+  return bad || pbad || obad ? 1 : 0;
 }
