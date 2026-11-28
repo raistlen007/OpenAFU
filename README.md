@@ -19,7 +19,7 @@ OpenAFU contains no game data. You need your own copy of the game; point the eng
 | `src/formats` | `afu-formats`: loaders for the game's files. No SDL, usable by tools. |
 | `src/game` | `afu-game`: deterministic game logic and script interpreter. |
 | `src/platform` | `afu-platform`: SDL3 video, audio, input. |
-| `tests` | Tests, including comparisons with reference output. |
+| `tests` | Unit tests, plus golden tests that compare with the original files (skipped without them). |
 | `docs` | File format and engine notes. |
 
 ## Building
