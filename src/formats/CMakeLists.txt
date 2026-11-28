@@ -1,2 +1,2 @@
-add_library(afu-formats STATIC file_io.cpp palette.cpp background.cpp audio.cpp)
+add_library(afu-formats STATIC file_io.cpp palette.cpp background.cpp audio.cpp sprite.cpp)
 target_include_directories(afu-formats PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

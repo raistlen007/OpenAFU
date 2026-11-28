@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 
@@ -13,6 +14,7 @@
 #include "afu/background.h"
 #include "afu/file_io.h"
 #include "afu/palette.h"
+#include "afu/sprite.h"
 #include "sha256.h"
 
 namespace fs = std::filesystem;
@@ -67,6 +69,89 @@ int main() {
       if (failed < 20) std::printf("MISMATCH %s %s\n", kind.c_str(), name.c_str());
       ++failed;
     }
+  }
+
+  // ---- Sprites: structure of every sprite file, and picture hashes where reference exists ----
+  {
+    std::map<std::string, std::map<std::uint32_t, std::string>> ref;  // file -> offset -> hash
+    std::ifstream sm(gold / "sprites.tsv");
+    while (sm && std::getline(sm, line)) {
+      std::istringstream ls(line);
+      std::string name, a, b, c;
+      std::getline(ls, name, '\t'); std::getline(ls, a, '\t');
+      std::getline(ls, b, '\t'); std::getline(ls, c, '\t');
+      if (a == "ok" || a == "error") continue;
+      ref[name][static_cast<std::uint32_t>(std::stoul(a))] = c;
+    }
+    // Authoritative reference: index-pixel hashes produced by running the original machine code
+    // (decoder at 0x333ad in STTNG.OVL) in an emulator. See docs/formats/sprites.md.
+    std::map<std::string, std::map<std::uint32_t, std::string>> orig;
+    {
+      std::ifstream om(gold / "sprites_pixels.tsv");
+      while (om && std::getline(om, line)) {
+        std::istringstream ls(line);
+        std::string name, a, b, c;
+        std::getline(ls, name, '\t'); std::getline(ls, a, '\t'); std::getline(ls, b, '\t'); std::getline(ls, c, '\t');
+        orig[name][static_cast<std::uint32_t>(std::stoul(a))] = c;
+      }
+    }
+    int orig_checked = 0, orig_bad = 0;
+    auto local = afu::read_file(game / "bridge.rm");
+    auto local_pal = local ? afu::parse_half_palette(*local) : std::nullopt;
+    int files = 0, images = 0, compared = 0, bad_struct = 0, bad_decode = 0, mismatch = 0;
+    for (const auto& entry : fs::directory_iterator(game)) {
+      std::string ext = entry.path().extension().string();
+      for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      if (ext != ".spr" && ext != ".spt") continue;
+      auto bytes = afu::read_file(entry.path());
+      if (!bytes) continue;
+      ++files;
+      auto spr = afu::parse_sprite(*bytes);
+      if (!spr) { std::printf("NOT A SPRITE %s\n", entry.path().filename().string().c_str()); ++bad_struct; continue; }
+      for (const auto& b : spr->blocks)
+        if (!b.well_formed) { if (bad_struct < 20) std::printf("ODD BLOCK %s %s\n", entry.path().filename().string().c_str(), b.name.c_str()); ++bad_struct; }
+      for (std::uint32_t off : spr->list_offsets) {
+        bool found = false;
+        for (const auto& b : spr->blocks) if (b.offset == off) found = true;
+        if (!found) { if (bad_struct < 20) std::printf("LIST TARGET %s %u\n", entry.path().filename().string().c_str(), off); ++bad_struct; }
+      }
+      afu::FullPalette pal{};
+      if (spr->palette) pal = *spr->palette;
+      else if (local_pal) pal = afu::combine_palettes(*local_pal, *global);
+      auto it = ref.find(entry.path().filename().string());
+      for (const auto& b : spr->blocks) {
+        if (b.name != "COMP" && b.name != "SCOM") continue;
+        ++images;
+        auto img = afu::decode_sprite_image(*bytes, b.offset);
+        if (!img) { if (bad_decode < 20) std::printf("DECODE FAIL %s @%u\n", entry.path().filename().string().c_str(), b.offset); ++bad_decode; continue; }
+        if (auto oi = orig.find(entry.path().filename().string()); oi != orig.end())
+          if (auto ob = oi->second.find(b.offset); ob != oi->second.end()) {
+            ++orig_checked;
+            if (sha::sha256_hex(img->pixels.data(), img->pixels.size()) != ob->second) {
+              if (orig_bad < 20) std::printf("PICTURE != ORIGINAL CODE %s @%u\n", entry.path().filename().string().c_str(), b.offset);
+              ++orig_bad;
+            }
+          }
+        if (it == ref.end()) continue;
+        auto r = it->second.find(b.offset);
+        if (r == it->second.end()) continue;
+        std::vector<std::uint8_t> rgba;
+        rgba.reserve(img->pixels.size() * 4);
+        for (std::uint8_t px : img->pixels) {
+          if (px == img->blank()) { rgba.insert(rgba.end(), {0, 0, 0, 0}); continue; }
+          const afu::Rgb& c = pal[px];
+          rgba.insert(rgba.end(), {c.r, c.g, c.b, 255});
+        }
+        ++compared;
+        if (sha::sha256_hex(rgba.data(), rgba.size()) != r->second) {
+          if (mismatch < 3) std::printf("(info) differs from third-party extractor %s @%u type %u enc %u %ux%u\n", entry.path().filename().string().c_str(), b.offset, img->type, img->encoding, img->width, img->height);
+          ++mismatch;
+        }
+      }
+    }
+    std::printf("sprites: %d files, %d pictures, %d compared, structure problems %d, decode failures %d, differ from third-party extractor %d (informational)\n", files, images, compared, bad_struct, bad_decode, mismatch);
+    std::printf("sprites vs original machine code: %d pictures checked, %d mismatches\n", orig_checked, orig_bad);
+    failed += bad_struct + bad_decode + orig_bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);
   return failed ? 1 : 0;
