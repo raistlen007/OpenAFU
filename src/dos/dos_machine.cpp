@@ -132,7 +132,7 @@ void DosMachine::boot() {
   if (!fs::exists(ini, ec)) {
     std::ofstream out(ini, std::ios::binary);
     out << "; Star Trek: The Next Generation, IBM Version.\r\n"
-           "Audio=None\r\nPort=0x220\r\nIRQ=0x5\r\nDMA=0x1\r\nVideo=HI16\r\nSound=OFF\r\nMusic=OFF\r\n"
+           "Audio=None\r\nPort=0x220\r\nIRQ=0x5\r\nDMA=0x1\r\nVideo=HI15\r\nSound=OFF\r\nMusic=OFF\r\n"
            "Voices=OFF\r\nMovies=ON\r\nAdvice=0x0\r\nVolMusic=0x7fff\r\nVolSound=0x7fff\r\nDialogs=ON\r\n"
            "Scale=ON\r\nDPixel=OFF\r\nPath=.\r\nCD=.\r\nUniVESA=OFF\r\n";
   }
