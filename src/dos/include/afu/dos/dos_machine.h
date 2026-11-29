@@ -40,9 +40,10 @@ class DosMachine : public machine::Host {
   bool finished() const { return !stop_reason_.empty(); }
   const std::string& stop_reason() const { return stop_reason_; }
 
-  // Picture: 640x480 palette indices and 256 RGB colours (8 bits per channel).
+  // Picture in the current video mode as 0xFFRRGGBB pixels. The game runs in 640x480 with
+  // 256 colours; its films may switch to a high-colour mode (15, 16 or 24 bits per pixel).
   static constexpr int kWidth = 640, kHeight = 480;
-  void frame(std::vector<uint8_t>& pixels, std::array<uint32_t, 256>& palette_rgb);
+  void frame(std::vector<uint32_t>& rgb, int& width, int& height);
 
   // Input. Mouse position in 640x480 pixels; buttons: bit0 left, bit1 right.
   void mouse(int x, int y, int buttons);
@@ -78,6 +79,7 @@ class DosMachine : public machine::Host {
   void set_carry(bool on);
   uint32_t vector_handler(int n) const;
   void bank_switch(uint32_t bank);
+  void reload_segments();
   bool deliver(uint32_t handler);
   bool call_mouse_handler(uint32_t events);
 
@@ -104,6 +106,9 @@ class DosMachine : public machine::Host {
   uint8_t dac_index_ = 0, dac_component_ = 0, dac_read_index_ = 0, dac_read_component_ = 0;
   std::array<std::array<uint8_t, 3>, 256> palette_{};
   bool retrace_ = false;
+  int dac_bits_ = 6;
+  int mode_ = 0x101;  // current video mode (VESA number, or 0x13 / 0x03 for the old BIOS modes)
+  void set_mode(int mode);
   // Mouse
   int mouse_x_ = 320 * 8, mouse_y_ = 240 * 8, mouse_buttons_ = 0;
   int mouse_max_x_ = 639, mouse_max_y_ = 479;

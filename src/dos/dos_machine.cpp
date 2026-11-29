@@ -35,6 +35,20 @@ constexpr uint32_t kLfbPhysical = 0xe0000000;  // what VESA reports as the frame
 
 constexpr uint32_t kCF = CF;
 
+// The VESA modes OpenAFU offers. The game uses 101h (640x480, 256 colours); its films can
+// use the high-colour modes, chosen by the "Video=" line of sttng.ini.
+struct VideoMode { int number, width, height, bits; };
+constexpr VideoMode kModes[] = {
+    {0x100, 640, 400, 8},  {0x101, 640, 480, 8},  {0x103, 800, 600, 8},  {0x105, 1024, 768, 8},
+    {0x10d, 320, 200, 15}, {0x10e, 320, 200, 16}, {0x10f, 320, 200, 24},
+    {0x110, 640, 480, 15}, {0x111, 640, 480, 16}, {0x112, 640, 480, 24},
+};
+const VideoMode* find_mode(int number) {
+  for (const auto& m : kModes) if (m.number == number) return &m;
+  return nullptr;
+}
+int bytes_per_pixel(int bits) { return (bits + 7) / 8; }
+
 std::string lower(std::string s) {
   for (auto& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
   return s;
@@ -107,6 +121,19 @@ void DosMachine::boot() {
   cpu_.r[EAX] = 0;
   cpu_.eip = program_.entry;
   fs::create_directories(config_.write_folder);
+
+  // Without a settings file the game writes its own defaults, which turn the movies off
+  // (normally the original SETUP.EXE would have written a file with them on). Start from
+  // the same defaults with movies on. Sound stays off until OpenAFU provides it.
+  const fs::path ini = config_.write_folder / "sttng.ini";
+  std::error_code ec;
+  if (!fs::exists(ini, ec)) {
+    std::ofstream out(ini, std::ios::binary);
+    out << "; Star Trek: The Next Generation, IBM Version.\r\n"
+           "Audio=None\r\nPort=0x220\r\nIRQ=0x5\r\nDMA=0x1\r\nVideo=HI16\r\nSound=OFF\r\nMusic=OFF\r\n"
+           "Voices=OFF\r\nMovies=ON\r\nAdvice=0x0\r\nVolMusic=0x7fff\r\nVolSound=0x7fff\r\nDialogs=ON\r\n"
+           "Scale=ON\r\nDPixel=OFF\r\nPath=.\r\nCD=.\r\nUniVESA=OFF\r\n";
+  }
 }
 
 void DosMachine::stop(const std::string& why) {
@@ -159,16 +186,56 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
 
 // ---------------------------------------------------------------- picture and input
 
-void DosMachine::frame(std::vector<uint8_t>& pixels, std::array<uint32_t, 256>& rgb) {
+void DosMachine::frame(std::vector<uint32_t>& rgb, int& width, int& height) {
   std::vector<uint8_t> window(0x10000);
   mem_.read(kWindow, window.data(), window.size());
-  mem_.write(kFrame + bank_ * 0x10000, window.data(), window.size());
-  pixels.resize(kWidth * kHeight);
-  mem_.read(kFrame, pixels.data(), pixels.size());
-  for (int i = 0; i < 256; ++i) {
-    auto c = [&](int k) { uint32_t v = palette_[i][k] & 63; return (v << 2) | (v >> 4); };
-    rgb[i] = 0xff000000u | c(0) << 16 | c(1) << 8 | c(2);
+  const bool mode13 = mode_ == 0x13;
+  if (!mode13) mem_.write(kFrame + bank_ * 0x10000, window.data(), window.size());
+  const VideoMode* vm = find_mode(mode_);
+  VideoMode m = mode13 ? VideoMode{0x13, 320, 200, 8} : vm ? *vm : VideoMode{0x101, 640, 480, 8};
+  width = m.width;
+  height = m.height;
+  const int bpp = bytes_per_pixel(m.bits);
+  std::vector<uint8_t> src(size_t(m.width) * m.height * bpp);
+  mem_.read(mode13 ? kWindow : kFrame, src.data(), src.size());
+  rgb.resize(size_t(m.width) * m.height);
+  auto expand5 = [](uint32_t v) { return (v << 3) | (v >> 2); };
+  auto expand6 = [](uint32_t v) { return (v << 2) | (v >> 4); };
+  if (m.bits == 8) {
+    uint32_t pal[256];
+    for (int i = 0; i < 256; ++i) {
+      auto c = [&](int k) { uint32_t v = palette_[i][k]; return dac_bits_ == 8 ? v : expand6(v & 63); };
+      pal[i] = 0xff000000u | c(0) << 16 | c(1) << 8 | c(2);
+    }
+    for (size_t i = 0; i < rgb.size(); ++i) rgb[i] = pal[src[i]];
+  } else if (m.bits == 15 || m.bits == 16) {
+    for (size_t i = 0; i < rgb.size(); ++i) {
+      uint32_t v = src[2 * i] | src[2 * i + 1] << 8;
+      uint32_t r, g, b;
+      if (m.bits == 15) { r = expand5((v >> 10) & 31); g = expand5((v >> 5) & 31); }
+      else { r = expand5((v >> 11) & 31); g = expand6((v >> 5) & 63); }
+      b = expand5(v & 31);
+      rgb[i] = 0xff000000u | r << 16 | g << 8 | b;
+    }
+  } else {
+    for (size_t i = 0; i < rgb.size(); ++i)
+      rgb[i] = 0xff000000u | uint32_t(src[3 * i + 2]) << 16 | uint32_t(src[3 * i + 1]) << 8 | src[3 * i];
   }
+}
+
+// Switch video mode. Like a real video card, a mode switch clears the picture unless
+// bit 15 of the mode number asks to keep it.
+void DosMachine::set_mode(int mode) {
+  const bool keep = (mode & 0x8000) != 0;
+  mode &= 0x1ff;
+  if (mode != 0x13 && mode != 0x03 && !find_mode(mode)) return;
+  mode_ = mode;
+  if (!keep) {
+    std::vector<uint8_t> zero(0x10000, 0);
+    for (uint32_t off = 0; off < 0x200000; off += 0x10000) mem_.write(kFrame + off, zero.data(), zero.size());
+    mem_.write(kWindow, zero.data(), zero.size());
+  }
+  bank_ = 0;
 }
 
 void DosMachine::mouse(int x, int y, int buttons) {
@@ -262,6 +329,11 @@ uint16_t DosMachine::new_selector(uint32_t base, uint32_t limit) {
                         0x93, uint8_t(0xc0 | ((limit >> 16) & 15)), uint8_t(base >> 24)};
   mem_.write(kGdt + 8 * k, d, 8);
   return uint16_t(k * 8);
+}
+
+// After a descriptor changes, segment registers that use it must see the new base.
+void DosMachine::reload_segments() {
+  for (int s = 0; s < 6; ++s) cpu_.load_segment(s, cpu_.seg[s].selector);
 }
 
 void DosMachine::bank_switch(uint32_t bank) {
@@ -431,12 +503,78 @@ void DosMachine::int21(Cpu& c) {
 void DosMachine::int31(Cpu& c) {
   const uint32_t a = c.r[EAX] & 0xffff, bx = c.r[EBX], cx = c.r[ECX];
   switch (a) {
-    case 0x0006: c.r[ECX] = 0; c.r[EDX] = 0; set_carry(false); return;  // segment base: flat
     case 0x0400: c.r[EAX] = 0x0500; c.r[EBX] = 0x0101; c.r[ECX] = 0x0400; c.r[EDX] = 0x0f00; set_carry(false); return;
-    case 0x0000: case 0x000a: c.r[EAX] = 0x10; set_carry(false); return;  // descriptors: hand out the flat data one
-    case 0x0101: case 0x0001: case 0x000b: case 0x000c: case 0x000d: set_carry(false); return;
+    // Descriptors live in the GDT at kGdt (the CPU reads segment bases from there).
+    case 0x0000: {  // allocate CX descriptors (consecutive); first selector in AX
+      const int n = std::max<int>(1, int(cx & 0xffff));
+      if (next_descriptor_ + n > 512) { c.r[EAX] = 0x8011; set_carry(true); return; }
+      uint16_t first = 0;
+      for (int i = 0; i < n; ++i) { uint16_t sel = new_selector(0, 0); if (i == 0) first = sel; }
+      c.r[EAX] = (c.r[EAX] & 0xffff0000u) | first;
+      set_carry(false);
+      return;
+    }
+    case 0x0003: c.r[EAX] = (c.r[EAX] & 0xffff0000u) | 8; set_carry(false); return;  // selector increment
+    case 0x0006: {  // get segment base -> CX:DX
+      const uint32_t d = kGdt + (bx & 0xfff8);
+      const uint32_t base = mem_.read8(d + 2) | mem_.read8(d + 3) << 8 | mem_.read8(d + 4) << 16 | uint32_t(mem_.read8(d + 7)) << 24;
+      c.r[ECX] = base >> 16; c.r[EDX] = base & 0xffff;
+      set_carry(false);
+      return;
+    }
+    case 0x0007: {  // set segment base CX:DX
+      const uint32_t d = kGdt + (bx & 0xfff8), base = ((cx & 0xffff) << 16) | (c.r[EDX] & 0xffff);
+      mem_.write8(d + 2, uint8_t(base)); mem_.write8(d + 3, uint8_t(base >> 8));
+      mem_.write8(d + 4, uint8_t(base >> 16)); mem_.write8(d + 7, uint8_t(base >> 24));
+      reload_segments();
+      set_carry(false);
+      return;
+    }
+    case 0x0008: {  // set segment limit CX:DX (page granular above 1 MB)
+      const uint32_t d = kGdt + (bx & 0xfff8);
+      uint32_t limit = ((cx & 0xffff) << 16) | (c.r[EDX] & 0xffff);
+      uint8_t flags = mem_.read8(d + 6) & 0x70;
+      if (limit > 0xfffff) { limit >>= 12; flags |= 0x80; }
+      mem_.write8(d, uint8_t(limit)); mem_.write8(d + 1, uint8_t(limit >> 8));
+      mem_.write8(d + 6, uint8_t(flags | ((limit >> 16) & 15)));
+      set_carry(false);
+      return;
+    }
+    case 0x0009: {  // set access rights: CL = type byte, CH bits 4-7 = granularity/size flags
+      const uint32_t d = kGdt + (bx & 0xfff8);
+      mem_.write8(d + 5, uint8_t(cx));
+      mem_.write8(d + 6, uint8_t((mem_.read8(d + 6) & 0x0f) | ((cx >> 8) & 0xf0)));
+      set_carry(false);
+      return;
+    }
+    case 0x000a: {  // create a data alias of a (code) descriptor
+      uint8_t desc[8];
+      mem_.read(kGdt + (bx & 0xfff8), desc, 8);
+      desc[5] = 0x93;
+      uint16_t sel = new_selector(0, 0);
+      mem_.write(kGdt + sel, desc, 8);
+      c.r[EAX] = (c.r[EAX] & 0xffff0000u) | sel;
+      set_carry(false);
+      return;
+    }
+    case 0x000b: {  // copy a descriptor to ES:EDI
+      uint8_t desc[8];
+      mem_.read(kGdt + (bx & 0xfff8), desc, 8);
+      mem_.write(c.seg[ES].base + c.r[EDI], desc, 8);
+      set_carry(false);
+      return;
+    }
+    case 0x000c: {  // set a descriptor from ES:EDI
+      uint8_t desc[8];
+      mem_.read(c.seg[ES].base + c.r[EDI], desc, 8);
+      mem_.write(kGdt + (bx & 0xfff8), desc, 8);
+      reload_segments();
+      set_carry(false);
+      return;
+    }
+    case 0x0101: case 0x0001: case 0x000d: set_carry(false); return;
     case 0x0900: case 0x0901: case 0x0902: c.r[EAX] = 0x0901; return;  // interrupt state: "were enabled"
-    case 0x0600: case 0x0601: case 0x0602: case 0x0603: case 0x0007: case 0x0008: case 0x0009:
+    case 0x0600: case 0x0601: case 0x0602: case 0x0603:
     case 0x0201: case 0x0203: case 0x0301:
       set_carry(false);
       return;
@@ -493,36 +631,45 @@ void DosMachine::real_mode_int(Cpu& c, uint32_t regs) {
     std::memcpy(blk + 16, &list_seg, 2);
     blk[18] = 64;  // 64 x 64 KB of video memory
     mem_.write(buffer, blk, sizeof blk);
-    const uint16_t modes[] = {0x100, 0x101, 0x103, 0x105, 0xffff};
-    mem_.write(list, modes, sizeof modes);
+    std::vector<uint16_t> modes;
+    for (const auto& m : kModes) modes.push_back(uint16_t(m.number));
+    modes.push_back(0xffff);
+    mem_.write(list, modes.data(), modes.size() * 2);
     mem_.write32(regs + 0x1c, (rax & 0xffff0000u) | 0x4f);
   } else if (vec == 0x10 && (rax & 0xffff) == 0x4f01) {  // VBE mode information
-    const int mode = rcx & 0xffff;
-    int w = 0, h = 0;
-    if (mode == 0x100) { w = 640; h = 400; } else if (mode == 0x101) { w = 640; h = 480; }
-    else if (mode == 0x103) { w = 800; h = 600; } else if (mode == 0x105) { w = 1024; h = 768; }
+    const VideoMode* vm = find_mode(int(rcx & 0x1ff));
     uint32_t v = 0x14f;
-    if (w) {
+    if (vm) {
+      const int bpp = bytes_per_pixel(vm->bits);
       uint8_t blk[256] = {};
       auto put16 = [&](int o, uint16_t x) { std::memcpy(blk + o, &x, 2); };
-      put16(0, 0x9b);           // mode attributes: supported, colour, graphics
-      blk[2] = 7; blk[3] = 7;   // window A/B attributes
-      put16(4, 64); put16(6, 64);  // granularity and size in KB
-      put16(8, 0xa000);         // window A segment
-      put16(14, 0xa000);        // (window function pointer segment)
-      put16(16, uint16_t(w));   // bytes per scan line
-      put16(18, uint16_t(w)); put16(20, uint16_t(h));
-      blk[22] = 8; blk[23] = 16; blk[24] = 1; blk[25] = 8; blk[26] = 1; blk[27] = 4;  // char size, planes, bpp, banks, model
-      blk[28] = 0; blk[29] = 1;  // bank size, image pages
+      put16(0, 0x9b);                // mode attributes: supported, colour, graphics, (bit 7: linear buffer)
+      blk[2] = 7; blk[3] = 7;        // window A/B attributes
+      put16(4, 64); put16(6, 64);    // granularity and size in KB
+      put16(8, 0xa000);              // window A segment
+      put16(14, 0xa000);             // (window function pointer segment)
+      put16(16, uint16_t(vm->width * bpp));  // bytes per scan line
+      put16(18, uint16_t(vm->width)); put16(20, uint16_t(vm->height));
+      blk[22] = 8; blk[23] = 16;     // character cell
+      blk[24] = 1;                   // planes
+      blk[25] = uint8_t(vm->bits);
+      blk[26] = 1;                   // banks
+      blk[27] = vm->bits == 8 ? 4 : 6;  // memory model: packed pixel or direct colour
+      blk[28] = 0; blk[29] = 1;      // bank size, image pages
+      if (vm->bits == 15) { blk[31] = 5; blk[32] = 10; blk[33] = 5; blk[34] = 5; blk[35] = 5; blk[36] = 0; }
+      if (vm->bits == 16) { blk[31] = 5; blk[32] = 11; blk[33] = 6; blk[34] = 5; blk[35] = 5; blk[36] = 0; }
+      if (vm->bits == 24) { blk[31] = 8; blk[32] = 16; blk[33] = 8; blk[34] = 8; blk[35] = 8; blk[36] = 0; }
       const uint32_t lfb = kLfbPhysical;
       std::memcpy(blk + 0x28, &lfb, 4);
       mem_.write(buffer, blk, sizeof blk);
       v = 0x4f;
     }
     mem_.write32(regs + 0x1c, (rax & 0xffff0000u) | v);
-  } else if (vec == 0x10 && (rax & 0xffff) == 0x4f02) {  // set VBE mode
+  } else if (vec == 0x10 && (rax & 0xffff) == 0x4f02) {  // set VBE mode (number in BX)
+    set_mode(int(mem_.read32(regs + 0x10) & 0xffff));
     mem_.write32(regs + 0x1c, (rax & 0xffff0000u) | 0x4f);
-  } else if (vec == 0x10 && ((rax >> 8) & 0xff) == 0) {  // set legacy video mode (text mode at exit)
+  } else if (vec == 0x10 && ((rax >> 8) & 0xff) == 0) {  // set an old BIOS mode (13h graphics, 03h text)
+    set_mode(int(rax & 0x7f) | int(rax & 0x80) << 8);
   } else {
     ok = false;
   }
@@ -538,6 +685,11 @@ void DosMachine::int10(Cpu& c) {
     if (((bx >> 8) & 0xff) == 0) bank_switch(dx & 0xffff);
     else c.r[EDX] = (dx & 0xffff0000u) | bank_;
   }
+  if (ax == 0x4f02) set_mode(int(bx & 0xffff));
+  if (ax == 0x4f08) {  // DAC palette width: 6 bits (VGA) or 8 bits per colour component
+    if ((bx & 0xff) == 0) dac_bits_ = ((bx >> 8) & 0xff) >= 8 ? 8 : 6;
+    c.r[EBX] = (bx & 0xffff00ffu) | uint32_t(dac_bits_) << 8;
+  }
   switch (ax) {
     case 0x4f02: case 0x4f05: case 0x4f06: case 0x4f07: case 0x4f08: case 0x4f09: case 0x4f0a:
       c.r[EAX] = 0x4f;
@@ -546,7 +698,8 @@ void DosMachine::int10(Cpu& c) {
   }
   switch (ax >> 8) {
     case 0x0f: c.r[EAX] = 0x5003; return;  // current mode: 80-column text
-    case 0x00: case 0x01: case 0x02: return;
+    case 0x00: set_mode(int(c.r[EAX] & 0x7f) | int(c.r[EAX] & 0x80) << 8); return;
+    case 0x01: case 0x02: return;
     default: break;
   }
   char buf[96];
@@ -597,7 +750,7 @@ void DosMachine::port_out(Cpu&, uint16_t port, int, uint32_t value) {
     case 0x3c8: dac_index_ = uint8_t(value); dac_component_ = 0; return;
     case 0x3c7: dac_read_index_ = uint8_t(value); dac_read_component_ = 0; return;
     case 0x3c9:
-      palette_[dac_index_][dac_component_] = uint8_t(value & 63);
+      palette_[dac_index_][dac_component_] = uint8_t(dac_bits_ == 8 ? value : value & 63);
       if (++dac_component_ == 3) { dac_component_ = 0; ++dac_index_; }
       return;
     case 0x43: pit_low_byte_next_ = true; return;  // PIT mode: the next two writes to 40h are the divisor

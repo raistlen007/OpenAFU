@@ -143,6 +143,7 @@ void Cpu::execute_fpu(uint8_t op) {
           case 0: { Real v = f.st(i); f.push(v); return; }
           case 1: { Real t = f.st(0); f.st(0) = f.st(i); f.st(i) = t; return; }
           case 2: return;  // FNOP
+          case 3: f.st(i) = f.st(0); f.pop(); return;  // FSTP1: undocumented alias of FSTP ST(i), used after FPTAN
           case 4:
             switch (i) {
               case 0: f.st(0) = -f.st(0); return;
@@ -222,6 +223,7 @@ void Cpu::execute_fpu(uint8_t op) {
         break;
       case 0xdd:
         switch (sub) {
+          case 1: { Real t = f.st(0); f.st(0) = f.st(i); f.st(i) = t; return; }  // FXCH4 (undocumented alias)
           case 0: f.empty |= uint8_t(1u << ((f.top + i) & 7)); return;  // FFREE
           case 2: f.st(i) = f.st(0); return;
           case 3: f.st(i) = f.st(0); f.pop(); return;
@@ -232,6 +234,9 @@ void Cpu::execute_fpu(uint8_t op) {
         break;
       case 0xdf:
         if (sub == 4 && i == 0) { set_reg(EAX, 2, f.status_word()); return; }  // FNSTSW AX
+        if (sub == 0) { f.empty |= uint8_t(1u << ((f.top + i) & 7)); f.pop(); return; }  // FFREEP
+        if (sub == 1) { Real t = f.st(0); f.st(0) = f.st(i); f.st(i) = t; return; }     // FXCH7 (alias)
+        if (sub == 2 || sub == 3) { f.st(i) = f.st(0); f.pop(); return; }               // FSTP8/9 (aliases)
         break;
     }
   }

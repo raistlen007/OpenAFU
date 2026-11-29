@@ -33,6 +33,13 @@ class Memory {
   }
   bool mapped(uint32_t address) const { return pages_[address >> kPageBits] != nullptr; }
 
+  // Visit every mapped page in address order (for snapshots).
+  template <typename Fn>
+  void for_each_page(Fn fn) const {
+    for (size_t i = 0; i < pages_.size(); ++i)
+      if (pages_[i]) fn(uint32_t(i << kPageBits), static_cast<const uint8_t*>(pages_[i].get()));
+  }
+
   uint8_t read8(uint32_t a) const { return *page(a, false); }
   uint16_t read16(uint32_t a) const {
     if ((a & (kPageSize - 1)) <= kPageSize - 2) { uint16_t v; std::memcpy(&v, page(a, false), 2); return v; }

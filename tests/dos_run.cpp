@@ -3,7 +3,8 @@
 // PPM image. Used to check the machine on a computer without a display.
 //   afu-dos-run STTNG.OVL write-folder seconds out.ppm data-folder...
 // Environment: AFU_EVENTS="ms:m:x:y:buttons,ms:k:scancode,ms:shot,..." injects mouse moves/clicks,
-// key scan codes and extra pictures (out.ppm.<ms>.ppm) at the given game times.
+// key scan codes, extra pictures (out.ppm.<ms>.ppm) and machine snapshots ("ms:n", out.ppm.<ms>.snap)
+// at the given game times.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -26,12 +27,47 @@ int main(int argc, char** argv) {
   afu::dos::DosMachine m(cfg);
   m.boot();
   auto save = [&](const std::string& path) {
-    std::vector<uint8_t> px;
-    std::array<uint32_t, 256> pal;
-    m.frame(px, pal);
+    std::vector<uint32_t> px;
+    int w = 0, h = 0;
+    m.frame(px, w, h);
     std::FILE* f = std::fopen(path.c_str(), "wb");
-    std::fprintf(f, "P6\n640 480\n255\n");
-    for (uint8_t p : px) { uint32_t c = pal[p]; uint8_t rgb[3] = {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)}; std::fwrite(rgb, 1, 3, f); }
+    std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (uint32_t c : px) { uint8_t rgb[3] = {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)}; std::fwrite(rgb, 1, 3, f); }
+    std::fclose(f);
+  };
+  // Machine snapshot for the lockstep check (format AFURAW02, read by tests/machine_lockstep.cpp):
+  // "AFURAW02", u32 runs; per run u32 address, u32 size, u8 has_data, data if has_data (else zero);
+  // u32 eax ebx ecx edx esi edi ebp esp eip eflags cs ds es fs gs ss, gdt base, gdt limit;
+  // u16 fpu control, status word, tag word; 8 x 10 bytes physical x87 registers 0..7.
+  auto snapshot = [&](const std::string& path) {
+    using namespace afu::machine;
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::fwrite("AFURAW02", 1, 8, f);
+    struct Run { uint32_t addr, size; bool data; std::vector<const uint8_t*> pages; };
+    std::vector<Run> runs;
+    m.memory().for_each_page([&](uint32_t a, const uint8_t* p) {
+      bool data = false;
+      for (uint32_t i = 0; i < Memory::kPageSize && !data; ++i) data = p[i] != 0;
+      if (!runs.empty() && runs.back().addr + runs.back().size == a && runs.back().data == data) {
+        runs.back().size += Memory::kPageSize;
+        runs.back().pages.push_back(p);
+      } else runs.push_back({a, Memory::kPageSize, data, {p}});
+    });
+    uint32_t n = uint32_t(runs.size());
+    std::fwrite(&n, 4, 1, f);
+    for (const Run& r : runs) {
+      std::fwrite(&r.addr, 4, 1, f); std::fwrite(&r.size, 4, 1, f);
+      uint8_t d = r.data; std::fwrite(&d, 1, 1, f);
+      if (r.data) for (const uint8_t* p : r.pages) std::fwrite(p, 1, Memory::kPageSize, f);
+    }
+    Cpu& c = m.cpu();
+    uint32_t regs[18] = {c.r[EAX], c.r[EBX], c.r[ECX], c.r[EDX], c.r[ESI], c.r[EDI], c.r[EBP], c.r[ESP], c.eip, c.eflags,
+                         c.seg[CS].selector, c.seg[DS].selector, c.seg[ES].selector, c.seg[FS].selector, c.seg[GS].selector,
+                         c.seg[SS].selector, c.gdt_base, c.gdt_limit};
+    std::fwrite(regs, 4, 18, f);
+    uint16_t fw[3] = {c.fpu.control, c.fpu.status_word(), c.fpu.tag_word()};
+    std::fwrite(fw, 2, 3, f);
+    for (int i = 0; i < 8; ++i) { uint8_t b[10]; Fpu::to_ext(c.fpu.st_regs[i], b); std::fwrite(b, 1, 10, f); }
     std::fclose(f);
   };
   struct Ev { double ms; char kind; int a, b, c; };
@@ -56,6 +92,7 @@ int main(int argc, char** argv) {
     if (ev.kind == 'm') m.mouse(ev.a, ev.b, ev.c);
     else if (ev.kind == 'k') m.key(uint8_t(ev.a));
     else if (ev.kind == 's') save(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".ppm");
+    else if (ev.kind == 'n') snapshot(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".snap");
   }
   if (!m.finished() && seconds * 1000 > m.game_time_ms()) m.run(seconds * 1000 - m.game_time_ms(), ipms);
   double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

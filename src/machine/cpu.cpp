@@ -813,6 +813,53 @@ void Cpu::execute_0f() {
     case 0xa2:  // CPUID: answer like a plain 486 (the game does not need more)
       r[EAX] = 0; r[EBX] = 0x756e6547; r[EDX] = 0x49656e69; r[ECX] = 0x6c65746e;
       return;
+    case 0x02: case 0x03: {  // LAR / LSL: access rights or limit of a descriptor, ZF=1 if valid
+      ModRM m = decode_modrm();
+      uint16_t sel = uint16_t(get_rm(m, 2));
+      uint32_t d = gdt_base + (sel & ~7u);
+      bool valid = (sel & ~7u) != 0 && (sel | 7u) <= gdt_limit && (mem.read8(d + 5) & 0x80);
+      set_flag(ZF, valid);
+      if (valid) {
+        uint32_t lo = mem.read32(d), hi = mem.read32(d + 4);
+        if (op == 0x02) set_reg(m.reg, osz, hi & 0x00f0ff00u);
+        else {
+          uint32_t limit = (lo & 0xffff) | (hi & 0x000f0000u);
+          if (hi & 0x00800000u) limit = (limit << 12) | 0xfff;
+          set_reg(m.reg, osz, limit);
+        }
+      }
+      return;
+    }
+    case 0xb2: case 0xb4: case 0xb5: {  // LSS / LFS / LGS: load a far pointer
+      ModRM m = decode_modrm();
+      if (m.is_reg) raise("far pointer load from a register");
+      uint32_t off = read_mem(m.address, osz);
+      uint16_t sel = mem.read16(m.address + osz);
+      load_segment(op == 0xb2 ? SS : op == 0xb4 ? FS : GS, sel);
+      set_reg(m.reg, osz, off);
+      return;
+    }
+    case 0x01: {  // group 7: only SMSW (machine status word: protected mode on)
+      ModRM m = decode_modrm();
+      if (m.reg != 4) raise("unsupported system instruction 0f 01");
+      if (m.is_reg) set_reg(m.rm, osz, 0x0011); else mem.write16(m.address, 0x0011);
+      return;
+    }
+    case 0x00: {  // group 6: SLDT (no local descriptor table: 0), VERR / VERW
+      ModRM m = decode_modrm();
+      if (m.reg == 0) { if (m.is_reg) set_reg(m.rm, osz, 0); else mem.write16(m.address, 0); return; }
+      if (m.reg != 4 && m.reg != 5) raise("unsupported system instruction 0f 00");
+      uint16_t sel = uint16_t(get_rm(m, 2));
+      uint32_t d = gdt_base + (sel & ~7u);
+      bool ok = (sel & ~7u) != 0 && (sel | 7u) <= gdt_limit;
+      if (ok) {
+        uint8_t type = mem.read8(d + 5);
+        bool code = type & 8;
+        ok = (type & 0x80) && (type & 0x10) && (m.reg == 4 ? (!code || (type & 2)) : (!code && (type & 2)));
+      }
+      set_flag(ZF, ok);
+      return;
+    }
     case 0x31: r[EAX] = uint32_t(instructions); r[EDX] = uint32_t(instructions >> 32); return;  // RDTSC
     case 0xa3: case 0xab: case 0xb3: case 0xbb: case 0xba: {  // BT / BTS / BTR / BTC
       ModRM m = decode_modrm();

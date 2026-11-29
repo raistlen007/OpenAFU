@@ -220,9 +220,8 @@ int main(int, char**) {
   }
   SDL_HideCursor();  // the game draws its own pointer
 
-  std::vector<uint8_t> pixels;
-  std::array<uint32_t, 256> palette{};
   std::vector<uint32_t> rgb(kW * kH);
+  int tex_w = kW, tex_h = kH;
   bool running = true, fullscreen = false;
   int buttons = 0;
   float mx = kW / 2, my = kH / 2;
@@ -293,9 +292,16 @@ int main(int, char**) {
       running = false;
     }
 
-    machine.frame(pixels, palette);
-    for (size_t i = 0; i < rgb.size(); ++i) rgb[i] = palette[pixels[i]];
-    SDL_UpdateTexture(texture, nullptr, rgb.data(), kW * 4);
+    int fw = kW, fh = kH;
+    machine.frame(rgb, fw, fh);
+    if (fw != tex_w || fh != tex_h) {  // the films can use another video mode
+      SDL_DestroyTexture(texture);
+      texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, fw, fh);
+      SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+      tex_w = fw;
+      tex_h = fh;
+    }
+    SDL_UpdateTexture(texture, nullptr, rgb.data(), fw * 4);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);

@@ -9,6 +9,7 @@
 //
 // Snapshot (AFURAW01): "AFURAW01", u32 region count, per region u32 address, u32 size, bytes;
 //   then u32 eax ebx ecx edx esi edi ebp esp eip eflags cs ds es fs gs ss, u32 gdt base, limit.
+// AFURAW02 (written by tests/dos_run.cpp) adds a has-data byte per region and the x87 state.
 // Trace record: u32 eip eax ecx edx ebx esp ebp esi edi eflags flags
 //   flags bit0: registers were set by the reference tool's host (INT/IN) -> copy them
 //   flags bit1: a timer interrupt was injected before this record -> do the same here
@@ -60,7 +61,8 @@ int main(int argc, char** argv) {
   auto snap = read_file(argv[1]);
   auto trace = read_file(argv[2]);
   uint32_t timer = uint32_t(std::strtoul(argv[3], nullptr, 16));
-  if (snap.size() < 12 || std::memcmp(snap.data(), "AFURAW01", 8) != 0) { std::fprintf(stderr, "bad snapshot\n"); return 2; }
+  const bool v2 = snap.size() >= 12 && std::memcmp(snap.data(), "AFURAW02", 8) == 0;
+  if (!v2 && (snap.size() < 12 || std::memcmp(snap.data(), "AFURAW01", 8) != 0)) { std::fprintf(stderr, "bad snapshot\n"); return 2; }
 
   Memory mem;
   TestHost host;
@@ -69,9 +71,10 @@ int main(int argc, char** argv) {
   uint32_t regions = u32(&snap[p]); p += 4;
   for (uint32_t i = 0; i < regions; ++i) {
     uint32_t a = u32(&snap[p]), s = u32(&snap[p + 4]); p += 8;
+    bool data = true;
+    if (v2) data = snap[p++] != 0;
     mem.map(a, s);
-    mem.write(a, &snap[p], s);
-    p += s;
+    if (data) { mem.write(a, &snap[p], s); p += s; }
   }
   const uint32_t* R = reinterpret_cast<const uint32_t*>(&snap[p]);
   cpu.gdt_base = R[16]; cpu.gdt_limit = R[17];
@@ -80,6 +83,13 @@ int main(int argc, char** argv) {
   cpu.r[EAX] = R[0]; cpu.r[EBX] = R[1]; cpu.r[ECX] = R[2]; cpu.r[EDX] = R[3];
   cpu.r[ESI] = R[4]; cpu.r[EDI] = R[5]; cpu.r[EBP] = R[6]; cpu.r[ESP] = R[7];
   cpu.eip = R[8]; cpu.eflags = R[9];
+  if (v2) {  // x87 state follows the registers
+    size_t q = p + 18 * 4;
+    uint16_t cw, sw, tw;
+    std::memcpy(&cw, &snap[q], 2); std::memcpy(&sw, &snap[q + 2], 2); std::memcpy(&tw, &snap[q + 4], 2);
+    cpu.fpu.control = cw; cpu.fpu.set_status_word(sw); cpu.fpu.set_tag_word(tw);
+    for (int i = 0; i < 8; ++i) cpu.fpu.st_regs[i] = Fpu::from_ext(&snap[q + 6 + 10 * i]);
+  }
 
   const size_t n = trace.size() / 44;
   const uint32_t* T = reinterpret_cast<const uint32_t*>(trace.data());
