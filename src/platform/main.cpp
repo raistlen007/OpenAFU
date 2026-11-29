@@ -15,6 +15,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -32,7 +33,10 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kW = afu::dos::DosMachine::kWidth, kH = afu::dos::DosMachine::kHeight;
-constexpr uint32_t kInstructionsPerMs = 40000;  // faster than the 486/Pentium the game was made for; it waits on its timer anyway
+// Emulated processor speed in instructions per game millisecond. The game was made for a
+// 486 DX2-66 (roughly 25-30 million instructions a second); 30,000 is a little faster and
+// leaves the host computer room to spare. openafu.ini can change it with "cpu=".
+uint32_t g_instructions_per_ms = 30000;
 
 // UTF-8 text <-> paths (folder names may contain any characters).
 fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
@@ -185,6 +189,7 @@ int main(int, char**) {
       if (line.rfind("game=", 0) == 0) game_root = from_utf8(line.substr(5));
       else if (line.rfind("program=", 0) == 0) program = from_utf8(line.substr(8));
       else if (line.rfind("data=", 0) == 0) folders.push_back(from_utf8(line.substr(5)));
+      else if (line.rfind("cpu=", 0) == 0) g_instructions_per_ms = uint32_t(std::clamp(std::atoi(line.c_str() + 4), 5000, 500000));
     }
   }
   std::error_code ec;
@@ -263,6 +268,7 @@ int main(int, char**) {
   if (audio) SDL_ResumeAudioStreamDevice(audio);
   else log_line(std::string("no sound: ") + SDL_GetError());
   std::vector<int16_t> sound;
+  double audio_level = 120.0;  // smoothed amount of sound queued, in milliseconds
   std::vector<uint32_t> rgb(kW * kH);
   int tex_w = kW, tex_h = kH;
   bool running = true, fullscreen = false;
@@ -318,7 +324,7 @@ int main(int, char**) {
     const uint64_t frame_start = SDL_GetTicksNS();
     while (machine.game_time_ms() < game_target && !machine.finished()) {
       try {
-        machine.run(1.0, kInstructionsPerMs);
+        machine.run(1.0, g_instructions_per_ms);
       } catch (const std::exception& e) {
         fail(window, std::string("OpenAFU stopped because of an internal error: ") + e.what());
         running = false;
@@ -352,11 +358,13 @@ int main(int, char**) {
           audio_spec.freq = rate;
           SDL_SetAudioStreamFormat(audio, &audio_spec, nullptr);
         }
-        // Keep about 80 ms queued: play very slightly faster when the queue grows and slower
-        // when it shrinks (at most 5%), instead of running dry (which pops) or dropping sound.
+        // Keep about 120 ms queued. The amount queued is smoothed over about a second and the
+        // playback speed is nudged by at most 1%: enough to follow small differences between
+        // game time and real time, too little to hear. Never drop sound below half a second.
         const double queued_ms = SDL_GetAudioStreamQueued(audio) / (rate * 4.0) * 1000.0;
         if (queued_ms < 500) SDL_PutAudioStreamData(audio, sound.data(), int(sound.size() * sizeof(int16_t)));
-        const double ratio = std::clamp(1.0 + (queued_ms - 80.0) / 1000.0, 0.95, 1.05);
+        audio_level = audio_level * 0.98 + queued_ms * 0.02;
+        const double ratio = std::clamp(1.0 + (audio_level - 120.0) / 120.0 * 0.01, 0.99, 1.01);
         SDL_SetAudioStreamFrequencyRatio(audio, float(ratio));
       }
     }
