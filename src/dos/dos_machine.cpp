@@ -24,7 +24,7 @@ constexpr uint32_t kShift = 0x7ff0000;
 constexpr uint32_t kLowMemory = 0xa0000;      // conventional memory: vector table, BIOS data, DOS blocks
 constexpr uint32_t kWindow = 0xa0000;         // the 64 KB VGA/VESA window
 constexpr uint32_t kIretStub = 0x3000;        // "IRETD": the original handler of every interrupt
-constexpr uint32_t kMouseReturn = 0x3010;     // "POPAD; POPFD; RET": return path of the mouse callback
+constexpr uint32_t kMouseReturn = 0x3010;     // "POPAD; IRETD": return path of the mouse callback
 constexpr uint32_t kExitAddress = 0x700000;   // the program returns here when main() returns
 constexpr uint32_t kGdt = 0x710000;           // descriptor table (selectors 08 code, 10 data, then DPMI's)
 constexpr uint32_t kHeap = 0x1000000;         // DPMI memory blocks are handed out from here
@@ -104,7 +104,7 @@ void DosMachine::boot() {
   program_ = load_le(file, mem_, kShift);
 
   mem_.write8(kIretStub, 0xcf);
-  const uint8_t mouse_return[] = {0x61, 0x9d, 0xc3};
+  const uint8_t mouse_return[] = {0x61, 0xcf};  // POPAD; IRETD
   mem_.write(kMouseReturn, mouse_return, sizeof mouse_return);
 
   // Flat code and data descriptors (base 0, 4 GB).
@@ -124,16 +124,16 @@ void DosMachine::boot() {
   cpu_.eip = program_.entry;
   fs::create_directories(config_.write_folder);
 
-  // Without a settings file the game writes its own defaults, which turn the movies off
-  // (normally the original SETUP.EXE would have written a file with them on). Start from
-  // the same defaults with movies on. Sound stays off until OpenAFU provides it.
+  // Without a settings file the game writes its own defaults, which turn sound and movies
+  // off (normally the original SETUP.EXE would have written the file). Start with what
+  // OpenAFU provides: a Sound Blaster 16 at 220h/IRQ 5/DMA 1, films in 15-bit colour.
   const fs::path ini = config_.write_folder / "sttng.ini";
   std::error_code ec;
   if (!fs::exists(ini, ec)) {
     std::ofstream out(ini, std::ios::binary);
     out << "; Star Trek: The Next Generation, IBM Version.\r\n"
-           "Audio=None\r\nPort=0x220\r\nIRQ=0x5\r\nDMA=0x1\r\nVideo=HI15\r\nSound=OFF\r\nMusic=OFF\r\n"
-           "Voices=OFF\r\nMovies=ON\r\nAdvice=0x0\r\nVolMusic=0x7fff\r\nVolSound=0x7fff\r\nDialogs=ON\r\n"
+           "Audio=SB16\r\nPort=0x220\r\nIRQ=0x5\r\nDMA=0x1\r\nVideo=HI15\r\nSound=ON\r\nMusic=ON\r\n"
+           "Voices=ON\r\nMovies=ON\r\nAdvice=0x0\r\nVolMusic=0x7fff\r\nVolSound=0x7fff\r\nDialogs=ON\r\n"
            "Scale=ON\r\nDPixel=OFF\r\nPath=.\r\nCD=.\r\nUniVESA=OFF\r\n";
   }
 }
@@ -153,16 +153,16 @@ void DosMachine::stop(const std::string& why) {
 
 // ---------------------------------------------------------------- main loop
 
-bool DosMachine::deliver(uint32_t handler) {
-  if (!handler) return true;  // nobody listens: the interrupt is simply lost
-  return cpu_.external_interrupt(handler);
+bool DosMachine::deliver(FarPtr handler) {
+  if (!handler.offset) return true;  // nobody listens: the interrupt is simply lost
+  return cpu_.external_interrupt(handler.offset, handler.selector);
 }
 
-uint32_t DosMachine::vector_handler(int n) const {
+DosMachine::FarPtr DosMachine::vector_handler(int n) const {
   auto it = vectors_.find(n);
   if (it != vectors_.end()) return it->second;
   it = vectors_.find(0x100 + n);
-  return it != vectors_.end() ? it->second : 0;
+  return it != vectors_.end() ? it->second : FarPtr{0, 0x08};
 }
 
 void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
@@ -178,6 +178,9 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
     if (!key_pending_ && !keys_.empty()) { key_port_ = keys_.front(); keys_.pop_front(); key_pending_ = true; }
     if (key_pending_ && deliver(vector_handler(9))) key_pending_ = false;
     if (!mouse_events_.empty() && call_mouse_handler(mouse_events_.front())) mouse_events_.pop_front();
+    sb_.advance(1.0);
+    if (sb_.take_irq()) sb_irq_pending_ = true;
+    if (sb_irq_pending_ && !(pic_mask_ & (1 << sb_.irq())) && deliver(vector_handler(8 + sb_.irq()))) sb_irq_pending_ = false;
 
     Stop s = cpu_.run(instructions_per_ms);
     if (s == Stop::Fault) stop("the game stopped: " + cpu_.fault);
@@ -260,19 +263,22 @@ void DosMachine::mouse(int x, int y, int buttons) {
 // Call the game's mouse handler as the mouse driver does: AX = events, BX = buttons,
 // CX/DX = position. It returns with RETF; the return stub restores all registers.
 bool DosMachine::call_mouse_handler(uint32_t events) {
-  if (!mouse_handler_ || !(mouse_mask_ & events)) return true;
+  if (!mouse_handler_.offset || !(mouse_mask_ & events)) return true;
   if (!(cpu_.eflags & IF)) return false;
   Cpu& c = cpu_;
-  const uint32_t saved[12] = {kMouseReturn, 0x08, c.r[EDI], c.r[ESI], c.r[EBP], c.r[ESP],
-                              c.r[EBX], c.r[EDX], c.r[ECX], c.r[EAX], c.eflags, c.eip};
-  for (int i = 11; i >= 0; --i) c.push32(saved[i]);
+  // Stack, top first: the far return to the stub, the registers for POPAD, then EIP/CS/EFLAGS
+  // for the stub's IRETD (the game may have been interrupted in another code segment).
+  const uint32_t saved[13] = {kMouseReturn, 0x08, c.r[EDI], c.r[ESI], c.r[EBP], c.r[ESP], c.r[EBX], c.r[EDX],
+                              c.r[ECX], c.r[EAX], c.eip, c.seg[CS].selector, c.eflags};
+  for (int i = 12; i >= 0; --i) c.push32(saved[i]);
   c.r[EAX] = events;
   c.r[EBX] = uint32_t(mouse_buttons_);
   c.r[ECX] = uint32_t(mouse_x_);
   c.r[EDX] = uint32_t(mouse_y_);
   c.r[ESI] = c.r[EDI] = 0;
   c.eflags &= ~IF;
-  c.eip = mouse_handler_;
+  c.load_segment(CS, mouse_handler_.selector);
+  c.eip = mouse_handler_.offset;
   return true;
 }
 
@@ -426,8 +432,13 @@ void DosMachine::int21(Cpu& c) {
   if ((ax & 0xffff) == 0x4400) { c.r[EDX] = bx < 3 ? 0x80 : 0; set_carry(false); return; }  // device info
   switch (ah) {
     case 0x30: c.r[EAX] = 5; return;  // DOS version 5.0
-    case 0x35: c.r[EBX] = vectors_.count(al) ? vectors_[al] : kIretStub; c.load_segment(ES, 0x08); return;
-    case 0x25: vectors_[al] = dx; return;
+    case 0x35: {  // get vector -> ES:EBX
+      FarPtr v = vectors_.count(al) ? vectors_[al] : FarPtr{kIretStub, 0x08};
+      c.r[EBX] = v.offset;
+      c.load_segment(ES, v.selector);
+      return;
+    }
+    case 0x25: vectors_[al] = {dx, c.seg[DS].selector}; return;  // set vector DS:EDX
     case 0x3c: {  // create
       fs::path p = write_path(read_string(dx));
       std::FILE* f = std::fopen(p.string().c_str(), "w+b");
@@ -638,8 +649,13 @@ void DosMachine::int31(Cpu& c) {
     case 0x0201: case 0x0203: case 0x0301:
       set_carry(false);
       return;
-    case 0x0204: c.r[ECX] = 0x08; c.r[EDX] = vectors_.count(0x100 + (bx & 0xff)) ? vectors_[0x100 + (bx & 0xff)] : kIretStub; set_carry(false); return;
-    case 0x0205: vectors_[0x100 + (bx & 0xff)] = c.r[EDX]; set_carry(false); return;
+    case 0x0204: {  // get protected-mode vector -> CX:EDX
+      FarPtr v = vectors_.count(0x100 + (bx & 0xff)) ? vectors_[0x100 + (bx & 0xff)] : FarPtr{kIretStub, 0x08};
+      c.r[ECX] = v.selector; c.r[EDX] = v.offset;
+      set_carry(false);
+      return;
+    }
+    case 0x0205: vectors_[0x100 + (bx & 0xff)] = {c.r[EDX], uint16_t(cx)}; set_carry(false); return;  // CX:EDX
     case 0x0200: c.r[ECX] = 0; c.r[EDX] = 0; set_carry(false); return;
     case 0x0501: {  // allocate memory block BX:CX bytes -> address BX:CX, handle SI:DI
       uint32_t size = ((bx & 0xffff) << 16) | (cx & 0xffff);
@@ -825,15 +841,19 @@ void DosMachine::int33(Cpu& c) {
     }
     case 0x07: mouse_max_x_ = int(dx); return;
     case 0x08: mouse_max_y_ = int(dx); return;
-    case 0x0c: mouse_handler_ = c.r[EDX]; mouse_mask_ = cx; return;
+    case 0x0c: mouse_handler_ = {c.r[EDX], c.seg[ES].selector}; mouse_mask_ = cx; return;  // ES:EDX
     default: return;  // show/hide cursor, sensitivity, driver info: nothing to do
   }
 }
 
 // ---------------------------------------------------------------- ports
 
-uint32_t DosMachine::port_in(Cpu&, uint16_t port, int) {
+uint32_t DosMachine::port_in(Cpu& c, uint16_t port, int) {
+  if (config_.log_calls && port != 0x3da && port != 0x3c9 && port != 0x60)
+    std::fprintf(stderr, "in  %03x eip=%08x\n", port, c.eip);
+  if (sb_.handles(port)) return sb_.in(port);
   switch (port) {
+    case 0x21: return pic_mask_;
     case 0x3da: retrace_ = !retrace_; return retrace_ ? 8 : 0;  // vertical retrace, toggling
     case 0x60: return key_port_;
     case 0x3c9: {
@@ -845,8 +865,12 @@ uint32_t DosMachine::port_in(Cpu&, uint16_t port, int) {
   }
 }
 
-void DosMachine::port_out(Cpu&, uint16_t port, int, uint32_t value) {
+void DosMachine::port_out(Cpu& c, uint16_t port, int, uint32_t value) {
+  if (config_.log_calls && port != 0x3c8 && port != 0x3c9)
+    std::fprintf(stderr, "out %03x %02x eip=%08x\n", port, value & 0xff, c.eip);
+  if (sb_.handles(port)) { sb_.out(port, uint8_t(value)); return; }
   switch (port) {
+    case 0x21: pic_mask_ = uint8_t(value); return;
     case 0x3c8: dac_index_ = uint8_t(value); dac_component_ = 0; return;
     case 0x3c7: dac_read_index_ = uint8_t(value); dac_read_component_ = 0; return;
     case 0x3c9:
@@ -875,7 +899,7 @@ struct Reader {
   template <typename T> T get() { T v{}; i.read(reinterpret_cast<char*>(&v), sizeof v); if (!i) throw std::runtime_error("state file is damaged"); return v; }
   std::string str() { uint32_t n = get<uint32_t>(); std::string s(n, '\0'); i.read(s.data(), n); return s; }
 };
-constexpr uint32_t kStateMagic = 0x31534641;  // "AFS1"
+constexpr uint32_t kStateMagic = 0x32534641;  // "AFS2"
 }  // namespace
 
 void DosMachine::save_state(const fs::path& file) const {
@@ -911,13 +935,13 @@ void DosMachine::save_state(const fs::path& file) const {
   w.put(uint32_t(blocks_.size())); for (auto [a, n] : blocks_) { w.put(a); w.put(n); }
   w.put(uint32_t(free_.size())); for (auto [a, n] : free_) { w.put(a); w.put(n); }
   w.put(dos_mem_next_); w.put(int32_t(next_descriptor_));
-  w.put(uint32_t(vectors_.size())); for (auto [n, h] : vectors_) { w.put(int32_t(n)); w.put(h); }
+  w.put(uint32_t(vectors_.size())); for (auto [n, h] : vectors_) { w.put(int32_t(n)); w.put(h.offset); w.put(h.selector); }
   // video
   w.put(bank_); w.put(dac_index_); w.put(dac_component_); w.put(dac_read_index_); w.put(dac_read_component_);
   w.put(palette_); w.put(uint8_t(retrace_)); w.put(int32_t(dac_bits_)); w.put(int32_t(mode_));
   // mouse
   w.put(int32_t(mouse_x_)); w.put(int32_t(mouse_y_)); w.put(int32_t(mouse_buttons_));
-  w.put(int32_t(mouse_max_x_)); w.put(int32_t(mouse_max_y_)); w.put(mouse_handler_); w.put(mouse_mask_);
+  w.put(int32_t(mouse_max_x_)); w.put(int32_t(mouse_max_y_)); w.put(mouse_handler_.offset); w.put(mouse_handler_.selector); w.put(mouse_mask_);
   // timer, keyboard, console
   w.put(pit_divisor_); w.put(uint8_t(pit_low_byte_next_)); w.put(pit_latch_);
   w.put(time_ms_); w.put(next_tick_ms_); w.put(uint8_t(timer_pending_)); w.put(ticks_delivered_);
@@ -964,12 +988,12 @@ void DosMachine::load_state(const fs::path& file) {
   blocks_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { uint32_t a = r.get<uint32_t>(); blocks_[a] = r.get<uint32_t>(); }
   free_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { uint32_t a = r.get<uint32_t>(); free_[a] = r.get<uint32_t>(); }
   dos_mem_next_ = r.get<uint32_t>(); next_descriptor_ = r.get<int32_t>();
-  vectors_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { int v = r.get<int32_t>(); vectors_[v] = r.get<uint32_t>(); }
+  vectors_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { int v = r.get<int32_t>(); FarPtr f; f.offset = r.get<uint32_t>(); f.selector = r.get<uint16_t>(); vectors_[v] = f; }
   bank_ = r.get<uint32_t>(); dac_index_ = r.get<uint8_t>(); dac_component_ = r.get<uint8_t>();
   dac_read_index_ = r.get<uint8_t>(); dac_read_component_ = r.get<uint8_t>();
   palette_ = r.get<decltype(palette_)>(); retrace_ = r.get<uint8_t>(); dac_bits_ = r.get<int32_t>(); mode_ = r.get<int32_t>();
   mouse_x_ = r.get<int32_t>(); mouse_y_ = r.get<int32_t>(); mouse_buttons_ = r.get<int32_t>();
-  mouse_max_x_ = r.get<int32_t>(); mouse_max_y_ = r.get<int32_t>(); mouse_handler_ = r.get<uint32_t>(); mouse_mask_ = r.get<uint32_t>();
+  mouse_max_x_ = r.get<int32_t>(); mouse_max_y_ = r.get<int32_t>(); mouse_handler_.offset = r.get<uint32_t>(); mouse_handler_.selector = r.get<uint16_t>(); mouse_mask_ = r.get<uint32_t>();
   pit_divisor_ = r.get<uint32_t>(); pit_low_byte_next_ = r.get<uint8_t>(); pit_latch_ = r.get<uint16_t>();
   time_ms_ = r.get<double>(); next_tick_ms_ = r.get<double>(); timer_pending_ = r.get<uint8_t>(); ticks_delivered_ = r.get<uint64_t>();
   key_port_ = r.get<uint8_t>(); key_pending_ = r.get<uint8_t>();

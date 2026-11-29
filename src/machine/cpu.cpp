@@ -60,7 +60,10 @@ bool Cpu::step() {
     ++instructions;
     return true;
   } catch (const PageFault& f) {
-    fault = std::string("page fault at ") + std::to_string(f.address) + (f.write ? " (write)" : " (read)");
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "page fault at %08x (%s) by the instruction at %04x:%08x", f.address,
+                  f.write ? "write" : "read", seg[CS].selector, start_eip_);
+    fault = buf;
   } catch (const CpuError& e) {
     fault = e.what();
   }
@@ -74,12 +77,13 @@ void Cpu::raise(const std::string& what) {
   throw CpuError(what + buf);
 }
 
-bool Cpu::external_interrupt(uint32_t handler) {
+bool Cpu::external_interrupt(uint32_t handler, uint16_t code_selector) {
   if (!flag(IF)) return false;
   push32(eflags);
   push32(seg[CS].selector);
   push32(eip);
   eflags &= ~(IF | TF);  // an interrupt gate turns interrupts off until IRETD
+  load_segment(CS, code_selector);
   eip = handler;
   return true;
 }

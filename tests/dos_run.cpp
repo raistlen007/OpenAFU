@@ -117,6 +117,22 @@ int main(int argc, char** argv) {
   std::printf("timer divisor %u (%.1f Hz), %llu timer interrupts delivered\n", m.timer_divisor(),
               1193182.0 / m.timer_divisor(), (unsigned long long)m.timer_ticks());
   save(argv[4]);
+  // Sound (AFU_WAV=file): everything the game played, as a WAV file at the last rate used.
+  if (const char* wav = std::getenv("AFU_WAV")) {
+    std::vector<int16_t> s;
+    int rate = 22050;
+    m.audio(s, rate);
+    std::FILE* f = std::fopen(wav, "wb");
+    uint32_t data = uint32_t(s.size() * 2), riff = 36 + data, fmt = 16, byte_rate = uint32_t(rate) * 4;
+    uint16_t pcm = 1, ch = 2, align = 4, bits = 16;
+    uint32_t r = uint32_t(rate);
+    std::fwrite("RIFF", 1, 4, f); std::fwrite(&riff, 4, 1, f); std::fwrite("WAVEfmt ", 1, 8, f);
+    std::fwrite(&fmt, 4, 1, f); std::fwrite(&pcm, 2, 1, f); std::fwrite(&ch, 2, 1, f); std::fwrite(&r, 4, 1, f);
+    std::fwrite(&byte_rate, 4, 1, f); std::fwrite(&align, 2, 1, f); std::fwrite(&bits, 2, 1, f);
+    std::fwrite("data", 1, 4, f); std::fwrite(&data, 4, 1, f); std::fwrite(s.data(), 2, s.size(), f);
+    std::fclose(f);
+    std::printf("sound: %zu samples at %d Hz\n", s.size() / 2, rate);
+  }
   done = true;
   if (watch.joinable()) watch.join();
   return 0;

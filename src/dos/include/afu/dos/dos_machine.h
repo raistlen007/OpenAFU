@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "afu/dos/le_loader.h"
+#include "afu/dos/sound_blaster.h"
 #include "afu/machine/cpu.h"
 
 namespace afu::dos {
@@ -44,6 +45,9 @@ class DosMachine : public machine::Host {
   // 256 colours; its films may switch to a high-colour mode (15, 16 or 24 bits per pixel).
   static constexpr int kWidth = 640, kHeight = 480;
   void frame(std::vector<uint32_t>& rgb, int& width, int& height);
+
+  // Sound played since the last call: stereo 16-bit samples at `rate` per second.
+  void audio(std::vector<int16_t>& stereo, int& rate) { sb_.drain(stereo, rate); }
 
   // Input. Mouse position in 640x480 pixels; buttons: bit0 left, bit1 right.
   void mouse(int x, int y, int buttons);
@@ -87,10 +91,12 @@ class DosMachine : public machine::Host {
   std::filesystem::path write_path(const std::string& dos_name) const;
   uint16_t new_selector(uint32_t base, uint32_t limit);
   void set_carry(bool on);
-  uint32_t vector_handler(int n) const;
+  // An interrupt or callback handler: selector and offset (the sound driver has its own code segment).
+  struct FarPtr { uint32_t offset = 0; uint16_t selector = 0x08; };
+  FarPtr vector_handler(int n) const;
   void bank_switch(uint32_t bank);
   void reload_segments();
-  bool deliver(uint32_t handler);
+  bool deliver(FarPtr handler);
   bool call_mouse_handler(uint32_t events);
 
   Config config_;
@@ -100,6 +106,10 @@ class DosMachine : public machine::Host {
   std::string stop_reason_;
   std::string console_;
   LastCall last_call_;
+  // Sound Blaster 16 at 220h, IRQ 5, DMA 1 for 8- and 16-bit sound (what the game's sttng.ini names)
+  SoundBlaster sb_{mem_, 0x220, 5, 1, 1};
+  bool sb_irq_pending_ = false;
+  uint8_t pic_mask_ = 0xb8;  // interrupt controller mask (port 21h): BIOS default, timer/keyboard/cascade on
   uint64_t ticks_delivered_ = 0;
 
   // DOS
@@ -114,7 +124,7 @@ class DosMachine : public machine::Host {
   bool heap_free(uint32_t address);
   uint32_t dos_mem_next_ = 0x4000;
   int next_descriptor_ = 3;
-  std::map<int, uint32_t> vectors_;  // protected-mode interrupt handlers set by the game
+  std::map<int, FarPtr> vectors_;  // interrupt handlers set by the game: n via DOS, 0x100+n via DPMI
   // Video
   uint32_t bank_ = 0;
   uint8_t dac_index_ = 0, dac_component_ = 0, dac_read_index_ = 0, dac_read_component_ = 0;
@@ -126,7 +136,8 @@ class DosMachine : public machine::Host {
   // Mouse
   int mouse_x_ = 320 * 8, mouse_y_ = 240 * 8, mouse_buttons_ = 0;
   int mouse_max_x_ = 639, mouse_max_y_ = 479;
-  uint32_t mouse_handler_ = 0, mouse_mask_ = 0;
+  FarPtr mouse_handler_;
+  uint32_t mouse_mask_ = 0;
   int press_count_[2] = {}, release_count_[2] = {};
   int press_x_[2] = {}, press_y_[2] = {}, release_x_[2] = {}, release_y_[2] = {};
   std::deque<uint32_t> mouse_events_;

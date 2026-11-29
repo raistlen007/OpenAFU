@@ -156,7 +156,7 @@ void fail(SDL_Window* w, const std::string& msg) {
 }  // namespace
 
 int main(int, char**) {
-  if (!SDL_Init(SDL_INIT_VIDEO)) {
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return 1;
   }
@@ -256,6 +256,13 @@ int main(int, char**) {
     }
   });
 
+  // Sound: the emulated Sound Blaster's output goes to the default playback device. SDL
+  // converts from the card's current rate. If audio cannot be opened the game runs silently.
+  SDL_AudioSpec audio_spec{SDL_AUDIO_S16, 2, 22050};
+  SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &audio_spec, nullptr, nullptr);
+  if (audio) SDL_ResumeAudioStreamDevice(audio);
+  else log_line(std::string("no sound: ") + SDL_GetError());
+  std::vector<int16_t> sound;
   std::vector<uint32_t> rgb(kW * kH);
   int tex_w = kW, tex_h = kH;
   bool running = true, fullscreen = false;
@@ -336,6 +343,20 @@ int main(int, char**) {
       running = false;
     }
 
+    {
+      int rate = audio_spec.freq;
+      sound.clear();
+      machine.audio(sound, rate);
+      if (audio && !sound.empty()) {
+        if (rate != audio_spec.freq) {
+          audio_spec.freq = rate;
+          SDL_SetAudioStreamFormat(audio, &audio_spec, nullptr);
+        }
+        // Keep at most a quarter of a second queued, so sound stays in step with the picture.
+        if (SDL_GetAudioStreamQueued(audio) < rate * 4 / 4)
+          SDL_PutAudioStreamData(audio, sound.data(), int(sound.size() * sizeof(int16_t)));
+      }
+    }
     int fw = kW, fh = kH;
     machine.frame(rgb, fw, fh);
     if (fw != tex_w || fh != tex_h) {  // the films can use another video mode
@@ -353,6 +374,7 @@ int main(int, char**) {
   }
   quitting = true;
   watchdog.join();
+  if (audio) SDL_DestroyAudioStream(audio);
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);

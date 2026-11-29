@@ -72,9 +72,10 @@ class Cpu {
   void push32(uint32_t v) { r[ESP] -= 4; mem.write32(seg[SS].base + r[ESP], v); }
   uint32_t pop32() { uint32_t v = mem.read32(seg[SS].base + r[ESP]); r[ESP] += 4; return v; }
 
-  // Raise an interrupt as hardware would (timer, keyboard, mouse callback); the handler
-  // address is a flat offset in the code segment. Returns false when interrupts are off.
-  bool external_interrupt(uint32_t handler);
+  // Raise an interrupt as hardware would (timer, keyboard, sound card): push EFLAGS, CS and
+  // EIP, switch to the handler's code segment and turn interrupts off until IRETD.
+  // Returns false when interrupts are off.
+  bool external_interrupt(uint32_t handler, uint16_t code_selector = 0x08);
 
   // After a fault: what happened.
   std::string fault;
