@@ -3,13 +3,18 @@
 // (see docs/engine/machine.md) and shows it in a normal, resizable window.
 // F11 or Alt+Enter switches to borderless fullscreen and back (never exclusive fullscreen).
 //
-// Where the game is: the folder chosen the first time (saved in openafu.ini next to the
-// program, in the user's settings folder). OpenAFU looks for STTNG.OVL in that folder and
-// its subfolders, and reads game files from all of them. It never changes them: the settings
-// file and saved games go to the user's settings folder.
+// OpenAFU is portable: everything it writes stays next to the program.
+//   openafu.ini   where the game is. Either "game=<folder>" (STTNG.OVL and the game files are
+//                 looked for in that folder and its subfolders), or explicit lines
+//                 "program=<path of STTNG.OVL>" and one or more "data=<folder>" (searched in
+//                 that order). If there is no usable openafu.ini, OpenAFU asks for the folder.
+//   save/         the game's own settings file (sttng.ini) and saved games. The original
+//                 game files are never changed.
+//   openafu.log   what happened: folders used, speed, and why the game stopped.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -29,11 +34,15 @@ constexpr uint32_t kInstructionsPerMs = 60000;  // a fast Pentium; the game wait
 fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
 
-fs::path settings_folder() {
-  char* p = SDL_GetPrefPath("OpenAFU", "OpenAFU");
-  fs::path f = p ? from_utf8(p) : fs::current_path();
-  SDL_free(p);
-  return f;
+fs::path program_folder() {
+  const char* p = SDL_GetBasePath();  // owned by SDL
+  return p ? from_utf8(p) : fs::current_path();
+}
+
+std::ofstream g_log;
+void log_line(const std::string& s) {
+  if (g_log) { g_log << s << std::endl; }
+  SDL_Log("%s", s.c_str());
 }
 
 // Collect the game folder and its subfolders (two levels), and find STTNG.OVL among them.
@@ -42,11 +51,14 @@ bool find_game(const fs::path& root, fs::path& program, std::vector<fs::path>& f
   program.clear();
   std::error_code ec;
   std::vector<fs::path> all{root};
+  std::vector<fs::path> sub;
   for (auto it = fs::recursive_directory_iterator(root, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
     if (ec) break;
-    if (it.depth() >= 2) it.disable_recursion_pending();
-    if (it->is_directory(ec)) all.push_back(it->path());
+    if (it.depth() >= 1) it.disable_recursion_pending();
+    if (it->is_directory(ec)) sub.push_back(it->path());
   }
+  std::sort(sub.begin(), sub.end());
+  all.insert(all.end(), sub.begin(), sub.end());
   for (const auto& d : all) {
     for (const auto& e : fs::directory_iterator(d, ec)) {
       std::string n = e.path().filename().string();
@@ -131,6 +143,7 @@ void SDLCALL folder_chosen(void* user, const char* const* list, int) {
 }
 
 void fail(SDL_Window* w, const std::string& msg) {
+  log_line("error: " + msg);
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", msg.c_str(), w);
 }
 
@@ -153,18 +166,28 @@ int main(int, char**) {
   SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH);
   SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
-  // Find the game: remembered folder, else ask once.
-  const fs::path settings = settings_folder();
-  const fs::path ini = settings / "openafu.ini";
-  fs::path game_root;
+  const fs::path base = program_folder();
+  g_log.open(base / "openafu.log");
+  const fs::path ini = base / "openafu.ini";
+  fs::path game_root, program;
+  std::vector<fs::path> folders;
   {
     std::ifstream in(ini);
     std::string line;
-    while (std::getline(in, line)) if (line.rfind("game=", 0) == 0) game_root = from_utf8(line.substr(5));
+    while (std::getline(in, line)) {
+      while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+      if (line.rfind("game=", 0) == 0) game_root = from_utf8(line.substr(5));
+      else if (line.rfind("program=", 0) == 0) program = from_utf8(line.substr(8));
+      else if (line.rfind("data=", 0) == 0) folders.push_back(from_utf8(line.substr(5)));
+    }
   }
-  fs::path program;
-  std::vector<fs::path> folders;
-  while (game_root.empty() || !find_game(game_root, program, folders)) {
+  std::error_code ec;
+  const bool explicit_setup = !program.empty() && fs::is_regular_file(program, ec) && !folders.empty();
+  if (!explicit_setup) {
+    program.clear();
+    folders.clear();
+  }
+  while (!explicit_setup && (game_root.empty() || !find_game(game_root, program, folders))) {
     if (!game_root.empty()) fail(window, "STTNG.OVL was not found in that folder or its subfolders. Please choose the folder of your copy of the game.");
     FolderChoice choice;
     SDL_ShowOpenFolderDialog(folder_chosen, &choice, window, nullptr, false);
@@ -176,15 +199,17 @@ int main(int, char**) {
     if (choice.path.empty()) { SDL_Quit(); return 0; }
     game_root = from_utf8(choice.path);
   }
-  {
+  if (!explicit_setup) {
     std::ofstream out(ini);
     out << "game=" << to_utf8(game_root) << "\n";
   }
+  log_line("program: " + to_utf8(program));
+  for (const auto& f : folders) log_line("data folder: " + to_utf8(f));
 
   afu::dos::Config cfg;
   cfg.program = program;
   cfg.data_folders = folders;
-  cfg.write_folder = settings / "game";
+  cfg.write_folder = base / "save";
   afu::dos::DosMachine machine(cfg);
   try {
     machine.boot();
@@ -201,7 +226,8 @@ int main(int, char**) {
   bool running = true, fullscreen = false;
   int buttons = 0;
   float mx = kW / 2, my = kH / 2;
-  uint64_t last = SDL_GetTicks();
+  uint64_t last = SDL_GetTicks(), report_time = last, report_instr = 0;
+  double game_target = 0;
 
   while (running) {
     SDL_Event e;
@@ -240,12 +266,30 @@ int main(int, char**) {
       }
     }
 
+    // Catch up with real time, one game millisecond at a time, but never spend more than
+    // 30 ms of real time per picture: on a slow computer the game then runs slower
+    // instead of the window freezing.
     const uint64_t now = SDL_GetTicks();
-    const double elapsed = double(std::min<uint64_t>(now - last, 100));
+    game_target += double(std::min<uint64_t>(now - last, 100));
     last = now;
-    machine.run(elapsed, kInstructionsPerMs);
+    const uint64_t frame_start = SDL_GetTicksNS();
+    while (machine.game_time_ms() < game_target && !machine.finished()) {
+      machine.run(1.0, kInstructionsPerMs);
+      if (SDL_GetTicksNS() - frame_start > 30'000'000) { game_target = machine.game_time_ms(); break; }
+    }
+    if (now - report_time >= 10000) {
+      const double secs = double(now - report_time) / 1000.0;
+      char buf[160];
+      std::snprintf(buf, sizeof buf, "speed: %.1f M instructions/s, game time %.1f s, timer %.1f Hz",
+                    double(machine.cpu().instructions - report_instr) / secs / 1e6, machine.game_time_ms() / 1000.0,
+                    1193182.0 / machine.timer_divisor());
+      log_line(buf);
+      report_time = now;
+      report_instr = machine.cpu().instructions;
+    }
     if (machine.finished()) {
-      if (machine.stop_reason().rfind("the game ended", 0) != 0) fail(window, machine.stop_reason());
+      log_line("stopped: " + machine.stop_reason());
+      if (machine.stop_reason() != "the game ended (exit code 0)") fail(window, machine.stop_reason());
       running = false;
     }
 

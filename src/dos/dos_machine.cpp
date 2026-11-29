@@ -110,7 +110,15 @@ void DosMachine::boot() {
 }
 
 void DosMachine::stop(const std::string& why) {
-  if (stop_reason_.empty()) stop_reason_ = why;
+  if (stop_reason_.empty()) {
+    stop_reason_ = why;
+    // Add the game's last message (for example "Fatal error. Could not find resource file").
+    std::string text = console_;
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) text.pop_back();
+    auto nl = text.find_last_of('\n');
+    std::string last = nl == std::string::npos ? text : text.substr(nl + 1);
+    if (!last.empty() && last.find("Copyright") == std::string::npos) stop_reason_ += ". Game message: " + last;
+  }
   cpu_.request_stop();
 }
 
@@ -137,7 +145,7 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
       next_tick_ms_ += tick_ms;
       if (next_tick_ms_ < time_ms_) next_tick_ms_ = time_ms_ + tick_ms;
     }
-    if (timer_pending_ && deliver(vector_handler(8))) timer_pending_ = false;
+    if (timer_pending_ && deliver(vector_handler(8))) { timer_pending_ = false; ++ticks_delivered_; }
     if (!key_pending_ && !keys_.empty()) { key_port_ = keys_.front(); keys_.pop_front(); key_pending_ = true; }
     if (key_pending_ && deliver(vector_handler(9))) key_pending_ = false;
     if (!mouse_events_.empty() && call_mouse_handler(mouse_events_.front())) mouse_events_.pop_front();
@@ -351,7 +359,7 @@ void DosMachine::int21(Cpu& c) {
     case 0x40: {  // write
       std::vector<uint8_t> buf(cx);
       mem_.read(ds + dx, buf.data(), cx);
-      if (bx == 1 || bx == 2) std::fwrite(buf.data(), 1, cx, stdout);
+      if (bx == 1 || bx == 2) { console_.append(buf.begin(), buf.end()); std::fwrite(buf.data(), 1, cx, stdout); }
       else if (auto it = files_.find(int(bx & 0xffff)); it != files_.end()) std::fwrite(buf.data(), 1, cx, it->second.f);
       c.r[EAX] = cx;
       set_carry(false);

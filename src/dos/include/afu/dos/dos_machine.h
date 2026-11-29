@@ -49,6 +49,13 @@ class DosMachine : public machine::Host {
   // PC keyboard scan code (set 1); add 0x80 for key release. Extended keys: send 0xE0 first.
   void key(uint8_t scancode);
 
+  // Text the game printed (its banner and its error messages).
+  const std::string& console_text() const { return console_; }
+  // Timer: current PIT divisor and timer interrupts delivered so far.
+  uint32_t timer_divisor() const { return pit_divisor_; }
+  uint64_t timer_ticks() const { return ticks_delivered_; }
+  double game_time_ms() const { return time_ms_; }
+
   machine::Cpu& cpu() { return cpu_; }
   machine::Memory& memory() { return mem_; }
 
@@ -79,6 +86,8 @@ class DosMachine : public machine::Host {
   machine::Cpu cpu_;
   LoadedProgram program_;
   std::string stop_reason_;
+  std::string console_;
+  uint64_t ticks_delivered_ = 0;
 
   // DOS
   struct OpenFile { std::FILE* f; std::filesystem::path path; };
