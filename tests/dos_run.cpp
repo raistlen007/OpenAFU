@@ -110,6 +110,16 @@ int main(int argc, char** argv) {
     else if (ev.kind == 'v') m.save_state(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".state");
     else if (ev.kind == 'n') snapshot(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".snap");
   }
+  // Profile (AFU_PROFILE=out.txt): after the events, run 1 ms at a time and record where the
+  // processor is at the end of each millisecond (code selector and offset).
+  if (const char* prof = std::getenv("AFU_PROFILE")) {
+    std::FILE* pf = std::fopen(prof, "w");
+    while (!m.finished() && m.game_time_ms() < seconds * 1000) {
+      m.run(1.0, ipms);
+      std::fprintf(pf, "%04x %08x\n", m.cpu().seg[afu::machine::CS].selector, m.cpu().eip);
+    }
+    std::fclose(pf);
+  }
   if (!m.finished() && seconds * 1000 > m.game_time_ms()) m.run(seconds * 1000 - m.game_time_ms(), ipms);
   double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   std::printf("game time %.1f s, wall time %.1f s, %.1f M instructions/s, %s\n", seconds, wall,

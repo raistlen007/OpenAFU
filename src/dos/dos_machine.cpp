@@ -179,11 +179,17 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
     if (!key_pending_ && !keys_.empty()) { key_port_ = keys_.front(); keys_.pop_front(); key_pending_ = true; }
     if (key_pending_ && deliver(vector_handler(9))) key_pending_ = false;
     if (!mouse_events_.empty() && call_mouse_handler(mouse_events_.front())) mouse_events_.pop_front();
-    sb_.advance(1.0);
-    if (sb_.take_irq()) sb_irq_pending_ = true;
     if (sb_irq_pending_ && !(pic_mask_ & (1 << sb_.irq())) && deliver(vector_handler(8 + sb_.irq()))) sb_irq_pending_ = false;
 
-    Stop s = cpu_.run(instructions_per_ms);
+    // The game runs this millisecond in four parts, and the sound card plays a quarter
+    // millisecond after each: on a real card playback moves on while the driver keeps
+    // writing just ahead of it, so the card must not play ahead of what the driver wrote.
+    Stop s = Stop::Budget;
+    for (int part = 0; part < 4 && s == Stop::Budget; ++part) {
+      s = cpu_.run(instructions_per_ms / 4);
+      sb_.advance(0.25);
+      if (sb_.take_irq()) sb_irq_pending_ = true;
+    }
     if (s == Stop::Fault) stop("the game stopped: " + cpu_.fault);
     if (cpu_.eip == kExitAddress) stop("the game ended");
     time_ms_ += 1.0;

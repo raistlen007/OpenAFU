@@ -268,7 +268,7 @@ int main(int, char**) {
   if (audio) SDL_ResumeAudioStreamDevice(audio);
   else log_line(std::string("no sound: ") + SDL_GetError());
   std::vector<int16_t> sound;
-  double audio_level = 120.0;  // smoothed amount of sound queued, in milliseconds
+  double last_sound_ms = -1e9;  // game time when the game last produced sound
   std::vector<uint32_t> rgb(kW * kH);
   int tex_w = kW, tex_h = kH;
   bool running = true, fullscreen = false;
@@ -315,12 +315,20 @@ int main(int, char**) {
       }
     }
 
-    // Catch up with real time, one game millisecond at a time, but never spend more than
-    // 30 ms of real time per picture: on a slow computer the game then runs slower
-    // instead of the window freezing.
+    // How far to run the game. While the game is making sound, the sound card sets the pace:
+    // run just enough to keep about 100 ms of sound queued, so playback never runs dry or
+    // needs correcting (correcting clicks). Otherwise follow the real-time clock.
+    // Never spend more than 30 ms of real time per picture.
     const uint64_t now = SDL_GetTicks();
-    game_target += double(std::min<uint64_t>(now - last, 100));
+    const double elapsed = double(std::min<uint64_t>(now - last, 100));
     last = now;
+    const bool audio_paced = audio && machine.game_time_ms() - last_sound_ms < 500.0;
+    if (audio_paced) {
+      const double queued_ms = SDL_GetAudioStreamQueued(audio) / (audio_spec.freq * 4.0) * 1000.0;
+      game_target = machine.game_time_ms() + std::clamp(100.0 - queued_ms, 0.0, 50.0);
+    } else {
+      game_target = std::max(game_target, machine.game_time_ms()) + elapsed;
+    }
     const uint64_t frame_start = SDL_GetTicksNS();
     while (machine.game_time_ms() < game_target && !machine.finished()) {
       try {
@@ -358,14 +366,10 @@ int main(int, char**) {
           audio_spec.freq = rate;
           SDL_SetAudioStreamFormat(audio, &audio_spec, nullptr);
         }
-        // Keep about 120 ms queued. The amount queued is smoothed over about a second and the
-        // playback speed is nudged by at most 1%: enough to follow small differences between
-        // game time and real time, too little to hear. Never drop sound below half a second.
-        const double queued_ms = SDL_GetAudioStreamQueued(audio) / (rate * 4.0) * 1000.0;
-        if (queued_ms < 500) SDL_PutAudioStreamData(audio, sound.data(), int(sound.size() * sizeof(int16_t)));
-        audio_level = audio_level * 0.98 + queued_ms * 0.02;
-        const double ratio = std::clamp(1.0 + (audio_level - 120.0) / 120.0 * 0.01, 0.99, 1.01);
-        SDL_SetAudioStreamFrequencyRatio(audio, float(ratio));
+        // Safety limit only: with sound-card pacing the queue stays near 100 ms.
+        if (SDL_GetAudioStreamQueued(audio) < rate * 4)
+          SDL_PutAudioStreamData(audio, sound.data(), int(sound.size() * sizeof(int16_t)));
+        last_sound_ms = machine.game_time_ms();
       }
     }
     int fw = kW, fh = kH;
