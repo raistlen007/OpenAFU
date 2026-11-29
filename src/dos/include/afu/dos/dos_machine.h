@@ -38,6 +38,9 @@ class DosMachine : public machine::Host {
   // instructions per millisecond and delivering timer interrupts on time.
   void run(double milliseconds, uint32_t instructions_per_ms);
 
+  // Skip emulating the game's waiting loops (on by default; off for exact timing studies).
+  void set_skip_waiting(bool on) { skip_waiting_ = on; }
+
   bool finished() const { return !stop_reason_.empty(); }
   const std::string& stop_reason() const { return stop_reason_; }
 
@@ -106,6 +109,7 @@ class DosMachine : public machine::Host {
   std::string stop_reason_;
   std::string console_;
   LastCall last_call_;
+  bool skip_waiting_ = true;
   // Sound Blaster 16 at 220h, IRQ 5, DMA 1 for 8- and 16-bit sound (what the game's sttng.ini names)
   SoundBlaster sb_{mem_, 0x220, 5, 1, 1};
   bool sb_irq_pending_ = false;

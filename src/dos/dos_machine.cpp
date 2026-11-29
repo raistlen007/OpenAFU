@@ -32,6 +32,8 @@ constexpr uint32_t kHeapSize = 0x3000000;
 constexpr uint32_t kVideoMemory = 0x4100000;  // "physical" video memory as seen through DPMI 0800h
 constexpr uint32_t kFrame = kVideoMemory + 0x100000;  // the 640x480 picture (linear frame buffer)
 constexpr uint32_t kLfbPhysical = 0xe0000000;  // what VESA reports as the frame buffer address
+constexpr uint32_t kGameClock = 0x159554;     // the game's clock, counted up by its timer interrupt
+constexpr uint32_t kWaitingReads = 8;         // clock reads within one tick that mean "waiting"
 
 constexpr uint32_t kCF = CF;
 
@@ -122,6 +124,7 @@ void DosMachine::boot() {
   mem_.write32(cpu_.r[ESP], kExitAddress);
   cpu_.r[EAX] = 0;
   cpu_.eip = program_.entry;
+  cpu_.watch_address = kShift + kGameClock;
   fs::create_directories(config_.write_folder);
 
   // Without a settings file the game writes its own defaults, which turn sound and movies
@@ -156,7 +159,9 @@ void DosMachine::stop(const std::string& why) {
 
 bool DosMachine::deliver(FarPtr handler) {
   if (!handler.offset) return true;  // nobody listens: the interrupt is simply lost
-  return cpu_.external_interrupt(handler.offset, handler.selector);
+  if (!cpu_.external_interrupt(handler.offset, handler.selector)) return false;
+  cpu_.watch_hits = 0;  // an interrupt handler has work to do: stop skipping
+  return true;
 }
 
 DosMachine::FarPtr DosMachine::vector_handler(int n) const {
@@ -175,7 +180,7 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
       next_tick_ms_ += tick_ms;
       if (next_tick_ms_ < time_ms_) next_tick_ms_ = time_ms_ + tick_ms;
     }
-    if (timer_pending_ && deliver(vector_handler(8))) { timer_pending_ = false; ++ticks_delivered_; }
+    if (timer_pending_ && deliver(vector_handler(8))) { timer_pending_ = false; ++ticks_delivered_; cpu_.watch_hits = 0; }
     if (!key_pending_ && !keys_.empty()) { key_port_ = keys_.front(); keys_.pop_front(); key_pending_ = true; }
     if (key_pending_ && deliver(vector_handler(9))) key_pending_ = false;
     if (!mouse_events_.empty() && call_mouse_handler(mouse_events_.front())) mouse_events_.pop_front();
@@ -184,9 +189,13 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
     // The game runs this millisecond in four parts, and the sound card plays a quarter
     // millisecond after each: on a real card playback moves on while the driver keeps
     // writing just ahead of it, so the card must not play ahead of what the driver wrote.
+    // Waiting: once the game has read its clock several times since the last timer tick,
+    // it is only waiting for the next tick, so the rest of this millisecond is skipped.
+    // Game behaviour is the same (the clock cannot change before the tick); only the time
+    // spent emulating the waiting loop is saved.
     Stop s = Stop::Budget;
     for (int part = 0; part < 4 && s == Stop::Budget; ++part) {
-      s = cpu_.run(instructions_per_ms / 4);
+      if (!(skip_waiting_ && cpu_.watch_hits >= kWaitingReads)) s = cpu_.run(instructions_per_ms / 4);
       sb_.advance(0.25);
       if (sb_.take_irq()) sb_irq_pending_ = true;
     }
@@ -284,6 +293,7 @@ bool DosMachine::call_mouse_handler(uint32_t events) {
   c.r[EDX] = uint32_t(mouse_y_);
   c.r[ESI] = c.r[EDI] = 0;
   c.eflags &= ~IF;
+  c.watch_hits = 0;
   c.load_segment(CS, mouse_handler_.selector);
   c.eip = mouse_handler_.offset;
   return true;
@@ -1006,6 +1016,7 @@ void DosMachine::load_state(const fs::path& file) {
   key_port_ = r.get<uint8_t>(); key_pending_ = r.get<uint8_t>();
   console_ = r.str();
   bank_switch(bank_);  // the window is an alias of the frame buffer, not separate memory
+  cpu_.watch_address = kShift + kGameClock;
   mouse_events_.clear();
   keys_.clear();
   fs::create_directories(config_.write_folder);

@@ -149,6 +149,7 @@ Cpu::ModRM Cpu::decode_modrm() {
       if (index != 4) a += r[index] << scale;
     } else if (m.rm == 5 && m.mod == 0) {
       a = fetch32();
+      if (a == watch_address) ++watch_hits;  // absolute address: see Cpu::watch_address
     } else {
       a = r[m.rm];
       if (m.rm == EBP) def = SS;
@@ -613,6 +614,7 @@ void Cpu::execute() {
     case 0xa0: case 0xa1: {
       int size = (op & 1) ? osz : 1;
       uint32_t off = addr_size_ == 4 ? fetch32() : fetch16();
+      if (off == watch_address) ++watch_hits;
       set_reg(EAX, size, read_mem(seg_base(DS) + off, size));
       return;
     }

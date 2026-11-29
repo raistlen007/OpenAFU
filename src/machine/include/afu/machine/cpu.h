@@ -77,6 +77,11 @@ class Cpu {
   // Returns false when interrupts are off.
   bool external_interrupt(uint32_t handler, uint16_t code_selector = 0x08);
 
+  // Counts instructions that name `watch_address` directly ([disp32] or moffs). The host
+  // uses this to notice a game polling its clock, i.e. waiting (see DosMachine::run).
+  uint32_t watch_address = 0xffffffffu;
+  uint32_t watch_hits = 0;
+
   // After a fault: what happened.
   std::string fault;
   uint64_t instructions = 0;

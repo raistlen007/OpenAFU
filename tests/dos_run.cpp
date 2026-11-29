@@ -28,6 +28,7 @@ int main(int argc, char** argv) {
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;
   afu::dos::DosMachine m(cfg);
   if (const char* st = std::getenv("AFU_LOAD")) m.load_state(st); else m.boot();
+  if (std::getenv("AFU_NOSKIP")) m.set_skip_waiting(false);
   auto save = [&](const std::string& path) {
     std::vector<uint32_t> px;
     int w = 0, h = 0;
