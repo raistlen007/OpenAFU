@@ -96,11 +96,11 @@ void DosMachine::boot() {
   std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
   mem_.map(0, kLowMemory);
-  mem_.map(kWindow, 0x10000);
   mem_.map(kExitAddress, 0x1000);
   mem_.map(kGdt, 0x1000);
   mem_.map(kHeap, kHeapSize);
   mem_.map(0x4000000, 0x1000000);  // DOS memory blocks above 1 MB and the video memory
+  bank_switch(0);
   program_ = load_le(file, mem_, kShift);
 
   mem_.write8(kIretStub, 0xcf);
@@ -189,17 +189,14 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
 // ---------------------------------------------------------------- picture and input
 
 void DosMachine::frame(std::vector<uint32_t>& rgb, int& width, int& height) {
-  std::vector<uint8_t> window(0x10000);
-  mem_.read(kWindow, window.data(), window.size());
   const bool mode13 = mode_ == 0x13;
-  if (!mode13) mem_.write(kFrame + bank_ * 0x10000, window.data(), window.size());
   const VideoMode* vm = find_mode(mode_);
   VideoMode m = mode13 ? VideoMode{0x13, 320, 200, 8} : vm ? *vm : VideoMode{0x101, 640, 480, 8};
   width = m.width;
   height = m.height;
   const int bpp = bytes_per_pixel(m.bits);
   std::vector<uint8_t> src(size_t(m.width) * m.height * bpp);
-  mem_.read(mode13 ? kWindow : kFrame, src.data(), src.size());
+  mem_.read(kFrame, src.data(), src.size());  // in mode 13h the window shows the start of the frame buffer too
   rgb.resize(size_t(m.width) * m.height);
   auto expand5 = [](uint32_t v) { return (v << 3) | (v >> 2); };
   auto expand6 = [](uint32_t v) { return (v << 2) | (v >> 4); };
@@ -235,9 +232,8 @@ void DosMachine::set_mode(int mode) {
   if (!keep) {
     std::vector<uint8_t> zero(0x10000, 0);
     for (uint32_t off = 0; off < 0x200000; off += 0x10000) mem_.write(kFrame + off, zero.data(), zero.size());
-    mem_.write(kWindow, zero.data(), zero.size());
   }
-  bank_ = 0;
+  bank_switch(0);
 }
 
 void DosMachine::mouse(int x, int y, int buttons) {
@@ -293,6 +289,27 @@ std::string DosMachine::read_string(uint32_t address) const {
     s += ch;
   }
   return s;
+}
+
+// Where a file the game creates goes: the same relative path (".\\savegame\\savegame.0"),
+// in lower case, inside the write folder. Parent folders are created as needed.
+fs::path DosMachine::write_path(const std::string& dos_name) const {
+  std::string n = dos_name;
+  std::replace(n.begin(), n.end(), '\\', '/');
+  if (n.size() > 1 && n[1] == ':') n = n.substr(2);
+  fs::path p = config_.write_folder;
+  size_t start = 0;
+  while (start <= n.size()) {
+    size_t slash = n.find('/', start);
+    std::string part = n.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+    start = slash == std::string::npos ? n.size() + 1 : slash + 1;
+    if (part.empty() || part == ".") continue;
+    if (part == "..") { if (p != config_.write_folder) p = p.parent_path(); continue; }
+    p /= lower(part);
+  }
+  std::error_code ec;
+  fs::create_directories(p.parent_path(), ec);
+  return p;
 }
 
 // Find a file the game names, in the write folder first, then the data folders.
@@ -370,13 +387,12 @@ void DosMachine::reload_segments() {
   for (int s = 0; s < 6; ++s) cpu_.load_segment(s, cpu_.seg[s].selector);
 }
 
+// The 64 KB window at A0000h shows one 64 KB bank of the frame buffer. It is the same
+// memory (an alias), so drawing through the window and through the linear frame buffer
+// always agree, as on a real video card.
 void DosMachine::bank_switch(uint32_t bank) {
-  std::vector<uint8_t> window(0x10000);
-  mem_.read(kWindow, window.data(), window.size());
-  mem_.write(kFrame + bank_ * 0x10000, window.data(), window.size());
-  bank_ = bank & 0xff;  // 640x480 needs 5 banks; anything larger would be a game bug
-  mem_.read(kFrame + bank_ * 0x10000, window.data(), window.size());
-  mem_.write(kWindow, window.data(), window.size());
+  bank_ = bank & 0x3f;  // the frame buffer area holds 64 banks (4 MB)
+  mem_.alias(kWindow, kFrame + bank_ * 0x10000, 0x10000);
 }
 
 // ---------------------------------------------------------------- interrupts
@@ -413,7 +429,7 @@ void DosMachine::int21(Cpu& c) {
     case 0x35: c.r[EBX] = vectors_.count(al) ? vectors_[al] : kIretStub; c.load_segment(ES, 0x08); return;
     case 0x25: vectors_[al] = dx; return;
     case 0x3c: {  // create
-      fs::path p = config_.write_folder / lower(fs::path(read_string(dx)).filename().string());
+      fs::path p = write_path(read_string(dx));
       std::FILE* f = std::fopen(p.string().c_str(), "w+b");
       if (!f) { c.r[EAX] = 5; set_carry(true); return; }
       int h = free_handle();
@@ -424,7 +440,7 @@ void DosMachine::int21(Cpu& c) {
     }
     case 0x41: {  // delete (only ever in the write folder)
       std::error_code ec;
-      fs::remove(config_.write_folder / lower(fs::path(read_string(dx)).filename().string()), ec);
+      fs::remove(write_path(read_string(dx)), ec);
       set_carry(false);
       return;
     }
@@ -433,8 +449,9 @@ void DosMachine::int21(Cpu& c) {
       fs::path p = find_file(name);
       if (p.empty()) { c.r[EAX] = 2; set_carry(true); return; }
       const bool write = (al & 3) != 0;
-      if (write && p.parent_path() != config_.write_folder) {  // never change the original game files
-        fs::path q = config_.write_folder / lower(p.filename().string());
+      const fs::path in_write = write_path(name);
+      if (write && p != in_write) {  // never change the original game files: work on a copy
+        fs::path q = in_write;
         std::error_code ec;
         fs::copy_file(p, q, fs::copy_options::overwrite_existing, ec);
         p = q;
@@ -484,6 +501,14 @@ void DosMachine::int21(Cpu& c) {
       return;
     }
     case 0x4c: stop("the game ended (exit code " + std::to_string(al) + ")"); return;
+    case 0x39: {  // make directory (in the write folder)
+      std::error_code ec;
+      fs::create_directories(write_path(read_string(dx) + "/x").parent_path(), ec);
+      set_carry(false);
+      return;
+    }
+    case 0x3a: set_carry(false); return;  // remove directory: keep it
+    case 0x3b: set_carry(false); return;  // change directory: the game always uses relative names from its folder
     case 0x19: c.r[EAX] = 2; return;  // current drive C:
     case 0x47: mem_.write8(ds + c.r[ESI], 0); set_carry(false); return;  // current directory: root
     case 0x1a: dta_ = dx; set_carry(false); return;
@@ -859,7 +884,9 @@ void DosMachine::save_state(const fs::path& file) const {
   w.put(kStateMagic);
   // memory: runs of pages, zero pages are not stored
   std::vector<std::pair<uint32_t, const uint8_t*>> pages;
-  mem_.for_each_page([&](uint32_t a, const uint8_t* p) { pages.emplace_back(a, p); });
+  mem_.for_each_page([&](uint32_t a, const uint8_t* p) {
+    if (a < kWindow || a >= kWindow + 0x10000) pages.emplace_back(a, p);  // the window is re-made on load
+  });
   w.put(uint32_t(pages.size()));
   for (auto& [a, p] : pages) {
     bool data = false;
@@ -947,6 +974,7 @@ void DosMachine::load_state(const fs::path& file) {
   time_ms_ = r.get<double>(); next_tick_ms_ = r.get<double>(); timer_pending_ = r.get<uint8_t>(); ticks_delivered_ = r.get<uint64_t>();
   key_port_ = r.get<uint8_t>(); key_pending_ = r.get<uint8_t>();
   console_ = r.str();
+  bank_switch(bank_);  // the window is an alias of the frame buffer, not separate memory
   mouse_events_.clear();
   keys_.clear();
   fs::create_directories(config_.write_folder);

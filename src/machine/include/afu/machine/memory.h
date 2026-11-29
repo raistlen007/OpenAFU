@@ -22,22 +22,33 @@ class Memory {
   static constexpr uint32_t kPageBits = 12;
   static constexpr uint32_t kPageSize = 1u << kPageBits;
 
-  Memory() : pages_(1u << (32 - kPageBits)) {}
+  Memory() : pages_(1u << (32 - kPageBits), nullptr) {}
 
   // Make [address, address+size) usable (zero-filled). Already mapped pages are kept.
   void map(uint32_t address, uint32_t size) {
     for (uint64_t a = address & ~(kPageSize - 1); a < uint64_t(address) + size; a += kPageSize) {
       auto& p = pages_[a >> kPageBits];
-      if (!p) p = std::make_unique<uint8_t[]>(kPageSize);  // zero-filled
+      if (!p) { owned_.push_back(std::make_unique<uint8_t[]>(kPageSize)); p = owned_.back().get(); }  // zero-filled
     }
   }
   bool mapped(uint32_t address) const { return pages_[address >> kPageBits] != nullptr; }
+
+  // Make [address, address+size) show the same memory as [source, source+size), the way a
+  // video card's 64 KB window shows one bank of its frame buffer. Both must be page aligned
+  // and the source must be mapped.
+  void alias(uint32_t address, uint32_t source, uint32_t size) {
+    for (uint32_t k = 0; k < size; k += kPageSize) {
+      uint8_t* src = pages_[(source + k) >> kPageBits];
+      if (!src) throw PageFault{source + k, false};
+      pages_[(address + k) >> kPageBits] = src;
+    }
+  }
 
   // Visit every mapped page in address order (for snapshots).
   template <typename Fn>
   void for_each_page(Fn fn) const {
     for (size_t i = 0; i < pages_.size(); ++i)
-      if (pages_[i]) fn(uint32_t(i << kPageBits), static_cast<const uint8_t*>(pages_[i].get()));
+      if (pages_[i]) fn(uint32_t(i << kPageBits), static_cast<const uint8_t*>(pages_[i]));
   }
 
   uint8_t read8(uint32_t a) const { return *page(a, false); }
@@ -80,11 +91,12 @@ class Memory {
 
  private:
   uint8_t* page(uint32_t a, bool write) const {
-    uint8_t* p = pages_[a >> kPageBits].get();
+    uint8_t* p = pages_[a >> kPageBits];
     if (!p) throw PageFault{a, write};
     return p + (a & (kPageSize - 1));
   }
-  std::vector<std::unique_ptr<uint8_t[]>> pages_;
+  std::vector<uint8_t*> pages_;                    // page table: null = not mapped
+  std::vector<std::unique_ptr<uint8_t[]>> owned_;  // the page storage
 };
 
 }  // namespace afu::machine

@@ -84,6 +84,7 @@ class DosMachine : public machine::Host {
 
   std::string read_string(uint32_t address) const;
   std::filesystem::path find_file(const std::string& dos_name) const;
+  std::filesystem::path write_path(const std::string& dos_name) const;
   uint16_t new_selector(uint32_t base, uint32_t limit);
   void set_carry(bool on);
   uint32_t vector_handler(int n) const;
