@@ -644,6 +644,26 @@ void DosMachine::int31(Cpu& c) {
       set_carry(false);
       return;
     }
+    case 0x0500: {  // free memory information (48-byte structure at ES:EDI)
+      uint32_t largest = 0, total = 0;
+      for (const auto& [a, n] : free_) { largest = std::max(largest, n); total += n; }
+      uint32_t info[12];
+      for (auto& v : info) v = 0xffffffffu;
+      info[0] = largest; info[1] = largest / 4096; info[2] = largest / 4096;
+      info[4] = total / 4096; info[5] = kHeapSize / 4096; info[6] = total / 4096; info[8] = 0;
+      mem_.write(c.seg[ES].base + c.r[EDI], info, sizeof info);
+      set_carry(false);
+      return;
+    }
+    case 0x0002: {  // selector for a real-mode segment (BX)
+      const uint32_t base = (bx & 0xffff) << 4;
+      c.r[EAX] = (c.r[EAX] & 0xffff0000u) | new_selector(base, 0xffff);
+      set_carry(false);
+      return;
+    }
+    case 0x0702: case 0x0703: case 0x0801: case 0x0004: case 0x0005:  // paging hints, unmap, (un)lock selector
+      set_carry(false);
+      return;
     case 0x0800: {  // map physical memory (the video frame buffer)
       uint32_t phys = ((bx & 0xffff) << 16) | (cx & 0xffff);
       uint32_t lin = phys < 0x1000000 ? kVideoMemory + phys : kFrame;
