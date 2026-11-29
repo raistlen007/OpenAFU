@@ -34,6 +34,7 @@ constexpr uint32_t kFrame = kVideoMemory + 0x100000;  // the 640x480 picture (li
 constexpr uint32_t kLfbPhysical = 0xe0000000;  // what VESA reports as the frame buffer address
 constexpr uint32_t kGameClock = 0x159554;     // the game's clock, counted up by its timer interrupt
 constexpr uint32_t kWaitingReads = 8;         // clock reads within one tick that mean "waiting"
+constexpr uint32_t kWaitingGap = 20000;       // ... with at most this many instructions between reads
 
 constexpr uint32_t kCF = CF;
 
@@ -125,6 +126,7 @@ void DosMachine::boot() {
   cpu_.r[EAX] = 0;
   cpu_.eip = program_.entry;
   cpu_.watch_address = kShift + kGameClock;
+  cpu_.watch_max_gap = kWaitingGap;
   fs::create_directories(config_.write_folder);
 
   // Without a settings file the game writes its own defaults, which turn sound and movies
@@ -189,8 +191,8 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
     // The game runs this millisecond in four parts, and the sound card plays a quarter
     // millisecond after each: on a real card playback moves on while the driver keeps
     // writing just ahead of it, so the card must not play ahead of what the driver wrote.
-    // Waiting: once the game has read its clock several times since the last timer tick,
-    // it is only waiting for the next tick, so the rest of this millisecond is skipped.
+    // Waiting: once the game has read its clock several times since the last timer tick, in
+    // a tight loop (few instructions between the reads), it is only waiting for the next tick, so the rest of this millisecond is skipped.
     // Game behaviour is the same (the clock cannot change before the tick); only the time
     // spent emulating the waiting loop is saved.
     Stop s = Stop::Budget;
@@ -917,7 +919,8 @@ struct Reader {
   template <typename T> T get() { T v{}; i.read(reinterpret_cast<char*>(&v), sizeof v); if (!i) throw std::runtime_error("state file is damaged"); return v; }
   std::string str() { uint32_t n = get<uint32_t>(); std::string s(n, '\0'); i.read(s.data(), n); return s; }
 };
-constexpr uint32_t kStateMagic = 0x32534641;  // "AFS2"
+constexpr uint32_t kStateMagic = 0x33534641;     // "AFS3": AFS2 + sound card and interrupt mask
+constexpr uint32_t kStateMagicOld = 0x32534641;  // "AFS2" (no sound card: loads silent)
 }  // namespace
 
 void DosMachine::save_state(const fs::path& file) const {
@@ -965,13 +968,15 @@ void DosMachine::save_state(const fs::path& file) const {
   w.put(time_ms_); w.put(next_tick_ms_); w.put(uint8_t(timer_pending_)); w.put(ticks_delivered_);
   w.put(key_port_); w.put(uint8_t(key_pending_));
   w.str(console_);
+  w.str(sb_.state()); w.put(uint8_t(sb_irq_pending_)); w.put(pic_mask_);
 }
 
 void DosMachine::load_state(const fs::path& file) {
   std::ifstream i(file, std::ios::binary);
   if (!i) throw std::runtime_error("cannot open " + file.string());
   Reader r{i};
-  if (r.get<uint32_t>() != kStateMagic) throw std::runtime_error("not an OpenAFU state file");
+  const uint32_t magic = r.get<uint32_t>();
+  if (magic != kStateMagic && magic != kStateMagicOld) throw std::runtime_error("not an OpenAFU state file");
   const uint32_t pages = r.get<uint32_t>();
   std::vector<uint8_t> buf(Memory::kPageSize);
   for (uint32_t k = 0; k < pages; ++k) {
@@ -1016,8 +1021,14 @@ void DosMachine::load_state(const fs::path& file) {
   time_ms_ = r.get<double>(); next_tick_ms_ = r.get<double>(); timer_pending_ = r.get<uint8_t>(); ticks_delivered_ = r.get<uint64_t>();
   key_port_ = r.get<uint8_t>(); key_pending_ = r.get<uint8_t>();
   console_ = r.str();
+  if (magic == kStateMagic) {
+    sb_.set_state(r.str());
+    sb_irq_pending_ = r.get<uint8_t>() != 0;
+    pic_mask_ = r.get<uint8_t>();
+  }
   bank_switch(bank_);  // the window is an alias of the frame buffer, not separate memory
   cpu_.watch_address = kShift + kGameClock;
+  cpu_.watch_max_gap = kWaitingGap;
   mouse_events_.clear();
   keys_.clear();
   fs::create_directories(config_.write_folder);

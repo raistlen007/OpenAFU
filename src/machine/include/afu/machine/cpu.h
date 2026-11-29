@@ -79,8 +79,11 @@ class Cpu {
 
   // Counts instructions that name `watch_address` directly ([disp32] or moffs). The host
   // uses this to notice a game polling its clock, i.e. waiting (see DosMachine::run).
+  // Only reads close together count: if more than `watch_max_gap` instructions ran since the
+  // previous read, the game was doing real work in between, and counting starts again.
   uint32_t watch_address = 0xffffffffu;
   uint32_t watch_hits = 0;
+  uint64_t watch_max_gap = ~uint64_t(0);
 
   // After a fault: what happened.
   std::string fault;
@@ -89,6 +92,14 @@ class Cpu {
   uint32_t undefined_flags = 0;
 
  private:
+  uint64_t batch_done_ = 0;   // instructions done in the current run() batch
+  uint64_t watch_last_ = 0;   // instruction count at the previous read of watch_address
+  void watch_hit() {
+    const uint64_t now = instructions + batch_done_;
+    if (now - watch_last_ > watch_max_gap) watch_hits = 1; else ++watch_hits;
+    watch_last_ = now;
+  }
+
   void execute();
   void execute_0f();
   void execute_fpu(uint8_t op);

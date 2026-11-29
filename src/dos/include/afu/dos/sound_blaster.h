@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <string>
 #include <vector>
 
 #include "afu/machine/memory.h"
@@ -35,6 +36,10 @@ class SoundBlaster {
 
   // Samples played so far (stereo, 16-bit), and their rate. Empties the queue.
   void drain(std::vector<int16_t>& stereo, int& rate);
+
+  // The card's state as bytes, for the machine's state files.
+  std::string state() const;
+  void set_state(const std::string& bytes);
 
  private:
   struct DmaChannel {

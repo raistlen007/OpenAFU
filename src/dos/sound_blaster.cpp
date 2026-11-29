@@ -267,4 +267,40 @@ void SoundBlaster::drain(std::vector<int16_t>& stereo, int& rate) {
   rate = rate_;
 }
 
+// ---------------------------------------------------------------- state
+
+namespace {
+template <typename T> void put(std::string& s, const T& v) { s.append(reinterpret_cast<const char*>(&v), sizeof v); }
+template <typename T> void get(const std::string& s, size_t& at, T& v) {
+  if (at + sizeof v > s.size()) return;
+  std::memcpy(&v, s.data() + at, sizeof v);
+  at += sizeof v;
+}
+}  // namespace
+
+std::string SoundBlaster::state() const {
+  std::string s;
+  put(s, uint32_t(out_queue_.size())); for (uint8_t b : out_queue_) put(s, b);
+  put(s, uint32_t(cmd_.size())); for (uint8_t b : cmd_) put(s, b);
+  put(s, reset_high_); put(s, test_reg_);
+  put(s, playing_); put(s, paused_); put(s, wide_); put(s, autoinit_); put(s, stereo_); put(s, signed_); put(s, speaker_);
+  put(s, block_length_); put(s, left_in_block_); put(s, dsp48_length_); put(s, rate_); put(s, frames_due_);
+  put(s, irq_pending_); put(s, irq_status_); put(s, mixer_index_); put(s, mixer_);
+  put(s, dma_); put(s, flipflop_lo_); put(s, flipflop_hi_);
+  return s;
+}
+
+void SoundBlaster::set_state(const std::string& s) {
+  size_t at = 0;
+  uint32_t n = 0;
+  get(s, at, n); out_queue_.clear(); for (; n; --n) { uint8_t b = 0; get(s, at, b); out_queue_.push_back(b); }
+  get(s, at, n); cmd_.clear(); for (; n; --n) { uint8_t b = 0; get(s, at, b); cmd_.push_back(b); }
+  get(s, at, reset_high_); get(s, at, test_reg_);
+  get(s, at, playing_); get(s, at, paused_); get(s, at, wide_); get(s, at, autoinit_); get(s, at, stereo_); get(s, at, signed_); get(s, at, speaker_);
+  get(s, at, block_length_); get(s, at, left_in_block_); get(s, at, dsp48_length_); get(s, at, rate_); get(s, at, frames_due_);
+  get(s, at, irq_pending_); get(s, at, irq_status_); get(s, at, mixer_index_); get(s, at, mixer_);
+  get(s, at, dma_); get(s, at, flipflop_lo_); get(s, at, flipflop_hi_);
+  output_.clear();
+}
+
 }  // namespace afu::dos

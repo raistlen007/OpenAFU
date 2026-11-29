@@ -2,6 +2,8 @@
 // OpenAFU's window: runs the original game program from the player's own copy of the game
 // (see docs/engine/machine.md) and shows it in a normal, resizable window.
 // F11 or Alt+Enter switches to borderless fullscreen and back (never exclusive fullscreen).
+// F12 saves a snapshot of the running game (save/snapshot.state) for finding problems; one
+// is also saved when the window is closed (save/last.state).
 //
 // OpenAFU is portable: everything it writes stays next to the program.
 //   openafu.ini   where the game is. Either "game=<folder>" (STTNG.OVL and the game files are
@@ -10,7 +12,8 @@
 //                 that order). If there is no usable openafu.ini, OpenAFU asks for the folder.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
 //                 game files are never changed.
-//   openafu.log   what happened: folders used, speed, and why the game stopped.
+//   openafu.log   what happened: folders used, speed, and why the game stopped. The log of
+//                 the run before is kept as openafu-previous.log.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -177,6 +180,10 @@ int main(int, char**) {
   SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
   const fs::path base = program_folder();
+  {
+    std::error_code ec;  // keep the previous run's log
+    fs::rename(base / "openafu.log", base / "openafu-previous.log", ec);
+  }
   g_log.open(base / "openafu.log");
   const fs::path ini = base / "openafu.ini";
   fs::path game_root, program;
@@ -277,15 +284,38 @@ int main(int, char**) {
   uint64_t last = SDL_GetTicks(), report_time = last, report_instr = 0;
   double game_target = 0;
 
+  // A snapshot for finding problems: where the game is, and the whole machine.
+  auto snapshot = [&](const char* name, const char* why) {
+    const auto& c = machine.cpu();
+    const auto lc = machine.last_call();
+    char buf[256];
+    std::snprintf(buf, sizeof buf, "%s: eip %08x, eax %08x ecx %08x esi %08x edi %08x; last call int %02x ax=%04x at %08x; game time %.1f s",
+                  why, c.eip, c.r[0], c.r[1], c.r[6], c.r[7], lc.vector, lc.ax, lc.eip, machine.game_time_ms() / 1000.0);
+    log_line(buf);
+    try {
+      machine.save_state(cfg.write_folder / name);
+      log_line(std::string("saved the machine state to save/") + name);
+    } catch (const std::exception& e) {
+      log_line(std::string("could not save the state: ") + e.what());
+    }
+  };
+
   while (running) {
     heartbeat = SDL_GetTicks();
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       switch (e.type) {
-        case SDL_EVENT_QUIT: running = false; break;
+        case SDL_EVENT_QUIT:
+          if (!machine.finished()) snapshot("last.state", "window closed");
+          running = false;
+          break;
         case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
           const bool down = e.type == SDL_EVENT_KEY_DOWN;
           const bool toggle = e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT));
+          if (e.key.scancode == SDL_SCANCODE_F12) {
+            if (down && !e.key.repeat) snapshot("snapshot.state", "F12 snapshot");
+            break;
+          }
           if (toggle) {
             if (down && !e.key.repeat) {
               fullscreen = !fullscreen;
