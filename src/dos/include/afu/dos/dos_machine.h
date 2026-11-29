@@ -25,6 +25,7 @@ struct Config {
   std::vector<std::filesystem::path> data_folders;   // searched in order for game files
   std::filesystem::path write_folder;                // sttng.ini, saved games
   bool log_calls = false;                            // print every DOS/DPMI/BIOS call
+  bool log_files = false;                            // print every file the game opens
 };
 
 class DosMachine : public machine::Host {

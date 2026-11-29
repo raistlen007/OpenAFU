@@ -24,6 +24,7 @@ int main(int argc, char** argv) {
   cfg.write_folder = argv[2];
   for (int i = 5; i < argc; ++i) cfg.data_folders.emplace_back(argv[i]);
   cfg.log_calls = std::getenv("AFU_LOG") != nullptr;
+  cfg.log_files = std::getenv("AFU_FILES") != nullptr;
   const double seconds = std::atof(argv[3]);
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;
   afu::dos::DosMachine m(cfg);
@@ -101,6 +102,8 @@ int main(int argc, char** argv) {
     });
   }
   auto t0 = std::chrono::steady_clock::now();
+  std::vector<int16_t> sound_so_far;  // drained by "ms:a" events, which report the sound produced
+  double last_a = m.game_time_ms();
   for (const Ev& ev : evs) {
     if (ev.ms < m.game_time_ms()) continue;  // event before the loaded state
     if (ev.ms > m.game_time_ms()) m.run(ev.ms - m.game_time_ms(), ipms);
@@ -109,6 +112,19 @@ int main(int argc, char** argv) {
     else if (ev.kind == 'k') m.key(uint8_t(ev.a));
     else if (ev.kind == 's') save(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".ppm");
     else if (ev.kind == 'v') m.save_state(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".state");
+    else if (ev.kind == 'a') {
+      std::vector<int16_t> part;
+      int rate = 22050;
+      m.audio(part, rate);
+      std::fprintf(stderr, "%9.0f sound: %.0f ms of sound in %.0f ms of game time (rate %d)\n", ev.ms,
+                   part.size() / 2 * 1000.0 / rate, ev.ms - last_a, rate);
+      last_a = ev.ms;
+      sound_so_far.insert(sound_so_far.end(), part.begin(), part.end());
+    }
+    else if (ev.kind == 'r') {  // "ms:r:address": print a dword of the game's memory (original address)
+      const uint32_t a = uint32_t(ev.a) + 0x7ff0000;
+      std::fprintf(stderr, "%9.0f [%08x] = %u\n", ev.ms, uint32_t(ev.a), m.memory().read32(a));
+    }
     else if (ev.kind == 'n') snapshot(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".snap");
   }
   // Profile (AFU_PROFILE=out.txt): after the events, run 1 ms at a time and record where the
@@ -130,7 +146,7 @@ int main(int argc, char** argv) {
   save(argv[4]);
   // Sound (AFU_WAV=file): everything the game played, as a WAV file at the last rate used.
   if (const char* wav = std::getenv("AFU_WAV")) {
-    std::vector<int16_t> s;
+    std::vector<int16_t> s = sound_so_far;
     int rate = 22050;
     m.audio(s, rate);
     std::FILE* f = std::fopen(wav, "wb");

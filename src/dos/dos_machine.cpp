@@ -475,6 +475,7 @@ void DosMachine::int21(Cpu& c) {
     case 0x3d: {  // open
       std::string name = read_string(dx);
       fs::path p = find_file(name);
+      if (config_.log_files) std::fprintf(stderr, "%9.0f open %s%s\n", time_ms_, name.c_str(), p.empty() ? " (not found)" : "");
       if (p.empty()) { c.r[EAX] = 2; set_carry(true); return; }
       const bool write = (al & 3) != 0;
       const fs::path in_write = write_path(name);
