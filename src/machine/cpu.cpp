@@ -36,6 +36,12 @@ void Cpu::add_hook(uint32_t address, Hook fn) {
   hooks_[address] = std::move(fn);
 }
 
+void Cpu::add_probe(uint32_t address, Hook fn) {
+  if (hook_pages_.empty()) hook_pages_.assign(1u << 20, 0);
+  hook_pages_[address >> 12] = 1;
+  probes_[address] = std::move(fn);
+}
+
 Stop Cpu::run(uint64_t count) {
   stop_requested_ = false;
   exit_ = false;
@@ -51,6 +57,11 @@ Stop Cpu::run(uint64_t count) {
           it->second(*this);
           ++done;
           continue;
+        }
+        if (auto p = probes_.find(eip); p != probes_.end()) {
+          flags_now();
+          code_end_ = code_;
+          p->second(*this);
         }
       }
       execute();

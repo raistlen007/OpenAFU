@@ -67,6 +67,8 @@ class Cpu {
   // The hook must leave eip pointing at the next instruction to run (usually it emulates a RET).
   using Hook = std::function<void(Cpu&)>;
   void add_hook(uint32_t address, Hook fn);
+  // Call `fn` just before the instruction at `address` runs, then run it normally (for tracing).
+  void add_probe(uint32_t address, Hook fn);
 
   // Stack helpers, also for hooks and the host.
   void push32(uint32_t v) { r[ESP] -= 4; mem.write32(seg[SS].base + r[ESP], v); }
@@ -183,6 +185,7 @@ class Cpu {
   uint8_t lf_op_ = 0, lf_size_ = 4, lf_cin_ = 0;  // op: 0-7 as alu(), 8 INC, 9 DEC; cin: carry in / kept CF
   uint32_t lf_a_ = 0, lf_b_ = 0, lf_res_ = 0;
   std::unordered_map<uint32_t, Hook> hooks_;
+  std::unordered_map<uint32_t, Hook> probes_;
   std::vector<uint8_t> hook_pages_;  // one byte per 4 KB page: any hook on this page?
 };
 

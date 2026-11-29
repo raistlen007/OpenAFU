@@ -30,6 +30,27 @@ int main(int argc, char** argv) {
   afu::dos::DosMachine m(cfg);
   if (const char* st = std::getenv("AFU_LOAD")) m.load_state(st); else m.boot();
   if (std::getenv("AFU_NOSKIP")) m.set_skip_waiting(false);
+  // Probes (AFU_PROBE="a3ff5,a26ec"): print the registers whenever the game reaches these original addresses,
+  // and the dword at +0x14 of every register that points at readable memory (script records keep an id there).
+  if (const char* pr = std::getenv("AFU_PROBE")) {
+    std::string list = pr;
+    for (size_t p = 0; p < list.size();) {
+      size_t q = list.find(',', p);
+      const uint32_t orig = uint32_t(std::stoul(list.substr(p, q - p), nullptr, 16));
+      m.cpu().add_probe(orig + 0x7ff0000, [&m, orig](afu::machine::Cpu& c) {
+        std::fprintf(stderr, "%9.0f probe %x eax=%08x edx=%08x ebx=%08x ecx=%08x", m.game_time_ms(), orig, c.r[0], c.r[2], c.r[3], c.r[1]);
+        try {
+          const uint32_t sp = c.seg[afu::machine::SS].base + c.r[afu::machine::ESP];
+          std::fprintf(stderr, " stack %x %x %x", c.mem.read32(sp), c.mem.read32(sp + 4), c.mem.read32(sp + 8));
+        } catch (...) {}
+        for (int k : {0, 2, 3, 1}) {
+          try { std::fprintf(stderr, " [%d+14]=%x", k, c.mem.read32(c.r[k] + 0x14)); } catch (...) {}
+        }
+        std::fprintf(stderr, "\n");
+      });
+      p = q == std::string::npos ? list.size() : q + 1;
+    }
+  }
   auto save = [&](const std::string& path) {
     std::vector<uint32_t> px;
     int w = 0, h = 0;
@@ -124,6 +145,17 @@ int main(int argc, char** argv) {
     else if (ev.kind == 'r') {  // "ms:r:address": print a dword of the game's memory (original address)
       const uint32_t a = uint32_t(ev.a) + 0x7ff0000;
       std::fprintf(stderr, "%9.0f [%08x] = %u\n", ev.ms, uint32_t(ev.a), m.memory().read32(a));
+    }
+    else if (ev.kind == 'b') {  // "ms:b": likely return addresses on the stack (original addresses)
+      auto& c = m.cpu();
+      std::fprintf(stderr, "%9.0f stack eip=%x:", ev.ms, c.eip - 0x7ff0000);
+      const uint32_t sp = c.seg[afu::machine::SS].base + c.r[afu::machine::ESP];
+      for (uint32_t k = 0; k < 400; ++k) {
+        uint32_t v = 0;
+        try { v = m.memory().read32(sp + k * 4); } catch (...) { break; }
+        if (v >= 0x8000000 && v < 0x80e0000) std::fprintf(stderr, " %x", v - 0x7ff0000);
+      }
+      std::fprintf(stderr, "\n");
     }
     else if (ev.kind == 'n') snapshot(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".snap");
   }
