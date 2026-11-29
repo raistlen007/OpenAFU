@@ -38,9 +38,14 @@ namespace {
 constexpr int kW = afu::dos::DosMachine::kWidth, kH = afu::dos::DosMachine::kHeight;
 constexpr double kSoundAhead = 150.0;  // ms of sound kept queued while the game makes sound
 // Emulated processor speed in instructions per game millisecond. The game was made for a
-// 486 DX2-66 (roughly 25-30 million instructions a second); 30,000 is a little faster and
-// leaves the host computer room to spare. openafu.ini can change it with "cpu=".
+// 486 DX2-66 (roughly 25-30 million instructions a second). By default ("cpu=auto") the speed
+// adapts: while the game is busy (3D combat, redrawing) and the host has time to spare it is
+// raised, up to kCpuMax, and lowered as soon as the host needs more than about half of real time.
+// Waiting loops cost nothing (they are skipped), so a fast emulated processor only shows where
+// the game has real work. "cpu=<number>" fixes the speed instead.
 uint32_t g_instructions_per_ms = 30000;
+bool g_cpu_auto = true;
+constexpr double kCpuMin = 30000, kCpuMax = 400000;
 
 // UTF-8 text <-> paths (folder names may contain any characters).
 fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
@@ -197,7 +202,10 @@ int main(int, char**) {
       if (line.rfind("game=", 0) == 0) game_root = from_utf8(line.substr(5));
       else if (line.rfind("program=", 0) == 0) program = from_utf8(line.substr(8));
       else if (line.rfind("data=", 0) == 0) folders.push_back(from_utf8(line.substr(5)));
-      else if (line.rfind("cpu=", 0) == 0) g_instructions_per_ms = uint32_t(std::clamp(std::atoi(line.c_str() + 4), 5000, 500000));
+      else if (line.rfind("cpu=", 0) == 0 && line.rfind("cpu=auto", 0) != 0) {
+        g_instructions_per_ms = uint32_t(std::clamp(std::atoi(line.c_str() + 4), 5000, 500000));
+        g_cpu_auto = false;
+      }
     }
   }
   std::error_code ec;
@@ -363,6 +371,8 @@ int main(int, char**) {
       game_target = std::max(game_target, machine.game_time_ms()) + elapsed;
     }
     const uint64_t frame_start = SDL_GetTicksNS();
+    const double frame_game_start = machine.game_time_ms();
+    const uint64_t frame_instr_start = machine.cpu().instructions;
     while (machine.game_time_ms() < game_target && !machine.finished()) {
       try {
         machine.run(1.0, g_instructions_per_ms);
@@ -374,12 +384,25 @@ int main(int, char**) {
       heartbeat = SDL_GetTicks();
       if (SDL_GetTicksNS() - frame_start > 30'000'000) { game_target = machine.game_time_ms(); ++slow_frames; break; }
     }
+    // Adapt the emulated processor speed (see g_cpu_auto).
+    if (g_cpu_auto) {
+      const double game_ms = machine.game_time_ms() - frame_game_start;
+      if (game_ms >= 1.0) {
+        const double host_ms = double(SDL_GetTicksNS() - frame_start) / 1e6;
+        const double load = host_ms / game_ms;  // host time per game millisecond
+        const double used = double(machine.cpu().instructions - frame_instr_start) / (game_ms * g_instructions_per_ms);
+        double ipms = g_instructions_per_ms;
+        if (load > 0.6) ipms *= 0.8;                      // the host is getting busy: back off quickly
+        else if (used > 0.8 && load < 0.35) ipms *= 1.1;  // the game wants more and there is room
+        g_instructions_per_ms = uint32_t(std::clamp(ipms, kCpuMin, kCpuMax));
+      }
+    }
     if (now - report_time >= 10000) {
       const double secs = double(now - report_time) / 1000.0;
       char buf[160];
-      std::snprintf(buf, sizeof buf, "speed: %.1f M instructions/s, game time %.1f s, timer %.1f Hz; sound nearly ran dry %d times, %d slow frames, %d dropped",
+      std::snprintf(buf, sizeof buf, "speed: %.1f M instructions/s, game time %.1f s, timer %.1f Hz; sound nearly ran dry %d times, %d slow frames, %d dropped; emulated CPU %u k/ms",
                     double(machine.cpu().instructions - report_instr) / secs / 1e6, machine.game_time_ms() / 1000.0,
-                    1193182.0 / machine.timer_divisor(), underruns, slow_frames, dropped);
+                    1193182.0 / machine.timer_divisor(), underruns, slow_frames, dropped, g_instructions_per_ms / 1000);
       underruns = slow_frames = dropped = 0;
       log_line(buf);
       report_time = now;

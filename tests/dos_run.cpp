@@ -157,6 +157,19 @@ int main(int argc, char** argv) {
       }
       std::fprintf(stderr, "\n");
     }
+    else if (ev.kind == 'f') {  // "ms:f": colour indices used in the picture above the panel, with their palette
+      std::vector<uint8_t> px(640 * 380);
+      m.memory().read(0x4200000, px.data(), px.size());
+      int count[256] = {};
+      for (uint8_t v : px) ++count[v];
+      std::fprintf(stderr, "%9.0f picture:", ev.ms);
+      for (int k = 0; k < 256; ++k)
+        if (count[k] > 200) {
+          auto p = m.palette()[k];
+          std::fprintf(stderr, " %d:%d(%d,%d,%d)", k, count[k], p[0], p[1], p[2]);
+        }
+      std::fprintf(stderr, "\n");
+    }
     else if (ev.kind == 'n') snapshot(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".snap");
   }
   // Profile (AFU_PROFILE=out.txt): after the events, run 1 ms at a time and record where the

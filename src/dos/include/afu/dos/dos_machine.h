@@ -75,6 +75,7 @@ class DosMachine : public machine::Host {
   LastCall last_call() const { return last_call_; }
 
   machine::Cpu& cpu() { return cpu_; }
+  const std::array<std::array<uint8_t, 3>, 256>& palette() const { return palette_; }
   machine::Memory& memory() { return mem_; }
 
   // machine::Host
