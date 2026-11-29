@@ -1,0 +1,604 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// References: Ralf Brown's Interrupt List (DOS INT 21h, mouse INT 33h, video INT 10h),
+// the DPMI 0.9 specification (INT 31h), VESA BIOS Extension 2.0 (INT 10h AX=4Fxx).
+#include "afu/dos/dos_machine.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace afu::dos {
+
+using namespace machine;
+namespace fs = std::filesystem;
+
+namespace {
+
+// Guest memory layout. The game's own addresses (code at 0x10000, data at 0xF0000)
+// overlap the VGA window at 0xA0000, so the program is moved up by kShift.
+constexpr uint32_t kShift = 0x7ff0000;
+constexpr uint32_t kLowMemory = 0xa0000;      // conventional memory: vector table, BIOS data, DOS blocks
+constexpr uint32_t kWindow = 0xa0000;         // the 64 KB VGA/VESA window
+constexpr uint32_t kIretStub = 0x3000;        // "IRETD": the original handler of every interrupt
+constexpr uint32_t kMouseReturn = 0x3010;     // "POPAD; POPFD; RET": return path of the mouse callback
+constexpr uint32_t kExitAddress = 0x700000;   // the program returns here when main() returns
+constexpr uint32_t kGdt = 0x710000;           // descriptor table (selectors 08 code, 10 data, then DPMI's)
+constexpr uint32_t kHeap = 0x1000000;         // DPMI memory blocks are handed out from here
+constexpr uint32_t kHeapSize = 0x3000000;
+constexpr uint32_t kVideoMemory = 0x4100000;  // "physical" video memory as seen through DPMI 0800h
+constexpr uint32_t kFrame = kVideoMemory + 0x100000;  // the 640x480 picture (linear frame buffer)
+constexpr uint32_t kLfbPhysical = 0xe0000000;  // what VESA reports as the frame buffer address
+
+constexpr uint32_t kCF = CF;
+
+std::string lower(std::string s) {
+  for (auto& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  return s;
+}
+
+// DOS wildcard match ("*.FON", "O_05????.BST"), case-insensitive.
+bool wildcard(const std::string& pat, const std::string& name) {
+  std::string p = lower(pat), n = lower(name);
+  if (p == "*.*") return true;
+  size_t i = 0, j = 0, star = std::string::npos, mark = 0;
+  while (j < n.size()) {
+    if (i < p.size() && (p[i] == '?' || p[i] == n[j])) { ++i; ++j; }
+    else if (i < p.size() && p[i] == '*') { star = i++; mark = j; }
+    else if (star != std::string::npos) { i = star + 1; j = ++mark; }
+    else return false;
+  }
+  while (i < p.size() && p[i] == '*') ++i;
+  return i == p.size();
+}
+
+// Directory listings are cached: the game folder has thousands of files.
+// The write folder changes while the game runs, so it is listed again each time (`fresh`).
+const std::unordered_map<std::string, fs::path>& listing(const fs::path& dir, bool fresh = false) {
+  static std::map<fs::path, std::unordered_map<std::string, fs::path>> cache;
+  auto it = cache.find(dir);
+  if (it != cache.end() && !fresh) return it->second;
+  auto& m = cache[dir];
+  m.clear();
+  std::error_code ec;
+  for (const auto& e : fs::directory_iterator(dir, ec)) m[lower(e.path().filename().string())] = e.path();
+  return m;
+}
+
+}  // namespace
+
+DosMachine::DosMachine(Config config) : config_(std::move(config)), cpu_(mem_, *this), heap_end_(kHeap + 0x100000) {}
+
+// ---------------------------------------------------------------- start-up
+
+void DosMachine::boot() {
+  std::ifstream in(config_.program, std::ios::binary);
+  if (!in) throw std::runtime_error("cannot open " + config_.program.string());
+  std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+  mem_.map(0, kLowMemory);
+  mem_.map(kWindow, 0x10000);
+  mem_.map(kExitAddress, 0x1000);
+  mem_.map(kGdt, 0x1000);
+  mem_.map(kHeap, kHeapSize);
+  mem_.map(0x4000000, 0x1000000);  // DOS memory blocks above 1 MB and the video memory
+  program_ = load_le(file, mem_, kShift);
+
+  mem_.write8(kIretStub, 0xcf);
+  const uint8_t mouse_return[] = {0x61, 0x9d, 0xc3};
+  mem_.write(kMouseReturn, mouse_return, sizeof mouse_return);
+
+  // Flat code and data descriptors (base 0, 4 GB).
+  const uint8_t code[8] = {0xff, 0xff, 0, 0, 0, 0x9b, 0xcf, 0};
+  const uint8_t data[8] = {0xff, 0xff, 0, 0, 0, 0x93, 0xcf, 0};
+  mem_.write(kGdt + 8, code, 8);
+  mem_.write(kGdt + 16, data, 8);
+  cpu_.gdt_base = kGdt;
+  cpu_.gdt_limit = 0xfff;
+  for (int s : {ES, SS, DS, FS, GS}) cpu_.load_segment(s, 0x10);
+  cpu_.load_segment(CS, 0x08);
+  mem_.write16(0x2c, 0x10);  // environment selector in the program segment prefix
+
+  cpu_.r[ESP] = program_.stack_top - 4;
+  mem_.write32(cpu_.r[ESP], kExitAddress);
+  cpu_.r[EAX] = 0;
+  cpu_.eip = program_.entry;
+  fs::create_directories(config_.write_folder);
+}
+
+void DosMachine::stop(const std::string& why) {
+  if (stop_reason_.empty()) stop_reason_ = why;
+  cpu_.request_stop();
+}
+
+// ---------------------------------------------------------------- main loop
+
+bool DosMachine::deliver(uint32_t handler) {
+  if (!handler) return true;  // nobody listens: the interrupt is simply lost
+  return cpu_.external_interrupt(handler);
+}
+
+uint32_t DosMachine::vector_handler(int n) const {
+  auto it = vectors_.find(n);
+  if (it != vectors_.end()) return it->second;
+  it = vectors_.find(0x100 + n);
+  return it != vectors_.end() ? it->second : 0;
+}
+
+void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
+  const double end = time_ms_ + milliseconds;
+  while (time_ms_ < end && stop_reason_.empty()) {
+    const double tick_ms = pit_divisor_ / 1193.182;
+    if (time_ms_ >= next_tick_ms_) {
+      timer_pending_ = true;
+      next_tick_ms_ += tick_ms;
+      if (next_tick_ms_ < time_ms_) next_tick_ms_ = time_ms_ + tick_ms;
+    }
+    if (timer_pending_ && deliver(vector_handler(8))) timer_pending_ = false;
+    if (!key_pending_ && !keys_.empty()) { key_port_ = keys_.front(); keys_.pop_front(); key_pending_ = true; }
+    if (key_pending_ && deliver(vector_handler(9))) key_pending_ = false;
+    if (!mouse_events_.empty() && call_mouse_handler(mouse_events_.front())) mouse_events_.pop_front();
+
+    Stop s = cpu_.run(instructions_per_ms);
+    if (s == Stop::Fault) stop("the game stopped: " + cpu_.fault);
+    if (cpu_.eip == kExitAddress) stop("the game ended");
+    time_ms_ += 1.0;
+  }
+}
+
+// ---------------------------------------------------------------- picture and input
+
+void DosMachine::frame(std::vector<uint8_t>& pixels, std::array<uint32_t, 256>& rgb) {
+  std::vector<uint8_t> window(0x10000);
+  mem_.read(kWindow, window.data(), window.size());
+  mem_.write(kFrame + bank_ * 0x10000, window.data(), window.size());
+  pixels.resize(kWidth * kHeight);
+  mem_.read(kFrame, pixels.data(), pixels.size());
+  for (int i = 0; i < 256; ++i) {
+    auto c = [&](int k) { uint32_t v = palette_[i][k] & 63; return (v << 2) | (v >> 4); };
+    rgb[i] = 0xff000000u | c(0) << 16 | c(1) << 8 | c(2);
+  }
+}
+
+void DosMachine::mouse(int x, int y, int buttons) {
+  x = std::clamp(x, 0, kWidth - 1);
+  y = std::clamp(y, 0, kHeight - 1);
+  // The game sets the driver's range to 8 units per pixel (0..5112 x 0..3832).
+  const int mx = x * (mouse_max_x_ + 1) / kWidth, my = y * (mouse_max_y_ + 1) / kHeight;
+  uint32_t events = 0;
+  if (mx != mouse_x_ || my != mouse_y_) events |= 1;
+  for (int b = 0; b < 2; ++b) {
+    const int m = 1 << b;
+    if ((buttons & m) && !(mouse_buttons_ & m)) { ++press_count_[b]; press_x_[b] = mx; press_y_[b] = my; events |= b ? 8 : 2; }
+    if (!(buttons & m) && (mouse_buttons_ & m)) { ++release_count_[b]; release_x_[b] = mx; release_y_[b] = my; events |= b ? 16 : 4; }
+  }
+  mouse_x_ = mx;
+  mouse_y_ = my;
+  mouse_buttons_ = buttons;
+  if (events) {
+    if (!mouse_events_.empty() && events == 1 && mouse_events_.back() == 1) return;  // merge plain moves
+    mouse_events_.push_back(events);
+  }
+}
+
+// Call the game's mouse handler as the mouse driver does: AX = events, BX = buttons,
+// CX/DX = position. It returns with RETF; the return stub restores all registers.
+bool DosMachine::call_mouse_handler(uint32_t events) {
+  if (!mouse_handler_ || !(mouse_mask_ & events)) return true;
+  if (!(cpu_.eflags & IF)) return false;
+  Cpu& c = cpu_;
+  const uint32_t saved[12] = {kMouseReturn, 0x08, c.r[EDI], c.r[ESI], c.r[EBP], c.r[ESP],
+                              c.r[EBX], c.r[EDX], c.r[ECX], c.r[EAX], c.eflags, c.eip};
+  for (int i = 11; i >= 0; --i) c.push32(saved[i]);
+  c.r[EAX] = events;
+  c.r[EBX] = uint32_t(mouse_buttons_);
+  c.r[ECX] = uint32_t(mouse_x_);
+  c.r[EDX] = uint32_t(mouse_y_);
+  c.r[ESI] = c.r[EDI] = 0;
+  c.eflags &= ~IF;
+  c.eip = mouse_handler_;
+  return true;
+}
+
+void DosMachine::key(uint8_t scancode) { keys_.push_back(scancode); }
+
+// ---------------------------------------------------------------- helpers
+
+std::string DosMachine::read_string(uint32_t address) const {
+  std::string s;
+  const uint32_t base = cpu_.seg[DS].base;
+  for (int i = 0; i < 300; ++i) {
+    char ch = char(mem_.read8(base + address + uint32_t(i)));
+    if (!ch) break;
+    s += ch;
+  }
+  return s;
+}
+
+// Find a file the game names, in the write folder first, then the data folders.
+fs::path DosMachine::find_file(const std::string& dos_name) const {
+  std::string n = dos_name;
+  std::replace(n.begin(), n.end(), '\\', '/');
+  if (n.size() > 1 && n[1] == ':') n = n.substr(2);
+  while (n.rfind("./", 0) == 0) n = n.substr(2);
+  while (!n.empty() && n[0] == '/') n = n.substr(1);
+  std::vector<fs::path> folders{config_.write_folder};
+  folders.insert(folders.end(), config_.data_folders.begin(), config_.data_folders.end());
+  for (const auto& folder : folders) {
+    fs::path cur = folder;
+    bool ok = true;
+    size_t start = 0;
+    while (ok && start <= n.size()) {
+      size_t slash = n.find('/', start);
+      std::string part = n.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+      start = slash == std::string::npos ? n.size() + 1 : slash + 1;
+      if (part.empty() || part == ".") continue;
+      const auto& l = listing(cur, folder == config_.write_folder);
+      auto it = l.find(lower(part));
+      if (it == l.end()) ok = false; else cur = it->second;
+    }
+    std::error_code ec;
+    if (ok && fs::is_regular_file(cur, ec)) return cur;
+  }
+  return {};
+}
+
+void DosMachine::set_carry(bool on) { cpu_.eflags = on ? (cpu_.eflags | kCF) : (cpu_.eflags & ~kCF); }
+
+uint16_t DosMachine::new_selector(uint32_t base, uint32_t limit) {
+  const int k = next_descriptor_++;
+  const uint8_t d[8] = {uint8_t(limit), uint8_t(limit >> 8), uint8_t(base), uint8_t(base >> 8), uint8_t(base >> 16),
+                        0x93, uint8_t(0xc0 | ((limit >> 16) & 15)), uint8_t(base >> 24)};
+  mem_.write(kGdt + 8 * k, d, 8);
+  return uint16_t(k * 8);
+}
+
+void DosMachine::bank_switch(uint32_t bank) {
+  std::vector<uint8_t> window(0x10000);
+  mem_.read(kWindow, window.data(), window.size());
+  mem_.write(kFrame + bank_ * 0x10000, window.data(), window.size());
+  bank_ = bank & 0xff;  // 640x480 needs 5 banks; anything larger would be a game bug
+  mem_.read(kFrame + bank_ * 0x10000, window.data(), window.size());
+  mem_.write(kWindow, window.data(), window.size());
+}
+
+// ---------------------------------------------------------------- interrupts
+
+void DosMachine::interrupt(Cpu& c, uint8_t vector) {
+  const uint32_t ax = c.r[EAX];
+  if (config_.log_calls && !(vector == 0x21 && ((ax >> 8) & 0xff) == 0x2c) && vector != 0x33)
+    std::fprintf(stderr, "int %02x ax=%04x bx=%08x cx=%08x dx=%08x eip=%08x\n", vector, ax & 0xffff, c.r[EBX], c.r[ECX], c.r[EDX], c.eip);
+  switch (vector) {
+    case 0x21: int21(c); return;
+    case 0x31: int31(c); return;
+    case 0x10: int10(c); return;
+    case 0x33: int33(c); return;
+    case 0x16: case 0x2f: case 0x4b: case 0x08: return;  // keyboard BIOS, multiplex, VDS, timer: nothing to do
+    default: {
+      char buf[96];
+      std::snprintf(buf, sizeof buf, "unhandled interrupt %02x (ax=%04x) at %08x", vector, ax & 0xffff, c.eip);
+      stop(buf);
+    }
+  }
+}
+
+void DosMachine::int21(Cpu& c) {
+  const uint32_t ax = c.r[EAX], bx = c.r[EBX], cx = c.r[ECX], dx = c.r[EDX];
+  const int ah = (ax >> 8) & 0xff, al = ax & 0xff;
+  const uint32_t ds = c.seg[DS].base;
+  auto free_handle = [&] { int h = 5; while (files_.count(h)) ++h; return h; };
+
+  if ((ax & 0xffff) == 0xff00) { c.r[EAX] = 1; return; }  // "is this DOS/4G?" yes
+  if ((ax & 0xffff) == 0x4400) { c.r[EDX] = bx < 3 ? 0x80 : 0; set_carry(false); return; }  // device info
+  switch (ah) {
+    case 0x30: c.r[EAX] = 5; return;  // DOS version 5.0
+    case 0x35: c.r[EBX] = vectors_.count(al) ? vectors_[al] : kIretStub; c.load_segment(ES, 0x08); return;
+    case 0x25: vectors_[al] = dx; return;
+    case 0x3c: {  // create
+      fs::path p = config_.write_folder / lower(fs::path(read_string(dx)).filename().string());
+      std::FILE* f = std::fopen(p.string().c_str(), "w+b");
+      if (!f) { c.r[EAX] = 5; set_carry(true); return; }
+      int h = free_handle();
+      files_[h] = {f, p};
+      c.r[EAX] = uint32_t(h);
+      set_carry(false);
+      return;
+    }
+    case 0x41: {  // delete (only ever in the write folder)
+      std::error_code ec;
+      fs::remove(config_.write_folder / lower(fs::path(read_string(dx)).filename().string()), ec);
+      set_carry(false);
+      return;
+    }
+    case 0x3d: {  // open
+      std::string name = read_string(dx);
+      fs::path p = find_file(name);
+      if (p.empty()) { c.r[EAX] = 2; set_carry(true); return; }
+      const bool write = (al & 3) != 0;
+      if (write && p.parent_path() != config_.write_folder) {  // never change the original game files
+        fs::path q = config_.write_folder / lower(p.filename().string());
+        std::error_code ec;
+        fs::copy_file(p, q, fs::copy_options::overwrite_existing, ec);
+        p = q;
+      }
+      std::FILE* f = std::fopen(p.string().c_str(), write ? "r+b" : "rb");
+      if (!f) { c.r[EAX] = 5; set_carry(true); return; }
+      int h = free_handle();
+      files_[h] = {f, p};
+      c.r[EAX] = uint32_t(h);
+      set_carry(false);
+      return;
+    }
+    case 0x3e: {
+      auto it = files_.find(int(bx & 0xffff));
+      if (it != files_.end()) { std::fclose(it->second.f); files_.erase(it); }
+      set_carry(false);
+      return;
+    }
+    case 0x3f: {  // read ECX bytes to DS:EDX
+      auto it = files_.find(int(bx & 0xffff));
+      if (it == files_.end()) { c.r[EAX] = 6; set_carry(true); return; }
+      std::vector<uint8_t> buf(cx);
+      size_t n = std::fread(buf.data(), 1, cx, it->second.f);
+      mem_.write(ds + dx, buf.data(), n);
+      c.r[EAX] = uint32_t(n);
+      set_carry(false);
+      return;
+    }
+    case 0x40: {  // write
+      std::vector<uint8_t> buf(cx);
+      mem_.read(ds + dx, buf.data(), cx);
+      if (bx == 1 || bx == 2) std::fwrite(buf.data(), 1, cx, stdout);
+      else if (auto it = files_.find(int(bx & 0xffff)); it != files_.end()) std::fwrite(buf.data(), 1, cx, it->second.f);
+      c.r[EAX] = cx;
+      set_carry(false);
+      return;
+    }
+    case 0x42: {  // seek: CX:DX offset, AL origin; result in DX:AX
+      auto it = files_.find(int(bx & 0xffff));
+      if (it == files_.end()) { c.r[EAX] = 6; set_carry(true); return; }
+      int32_t off = int32_t(((cx & 0xffff) << 16) | (dx & 0xffff));
+      std::fseek(it->second.f, off, al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END);
+      uint32_t pos = uint32_t(std::ftell(it->second.f));
+      c.r[EAX] = pos & 0xffff;
+      c.r[EDX] = pos >> 16;
+      set_carry(false);
+      return;
+    }
+    case 0x4c: stop("the game ended (exit code " + std::to_string(al) + ")"); return;
+    case 0x19: c.r[EAX] = 2; return;  // current drive C:
+    case 0x47: mem_.write8(ds + c.r[ESI], 0); set_carry(false); return;  // current directory: root
+    case 0x1a: dta_ = dx; set_carry(false); return;
+    case 0x4e: case 0x4f: {  // find first / next
+      if (ah == 0x4e) {
+        std::string pat = read_string(dx);
+        std::replace(pat.begin(), pat.end(), '\\', '/');
+        std::string dir, mask = pat;
+        if (auto s = pat.rfind('/'); s != std::string::npos) { dir = pat.substr(0, s); mask = pat.substr(s + 1); }
+        find_results_.clear();
+        for (const auto& folder : config_.data_folders) {
+          fs::path d = folder;
+          if (!dir.empty() && dir != ".") d /= dir;
+          std::vector<fs::path> found;
+          for (const auto& [name, path] : listing(d)) if (wildcard(mask, name)) found.push_back(path);
+          std::sort(found.begin(), found.end());
+          find_results_.insert(find_results_.end(), found.begin(), found.end());
+        }
+      }
+      if (find_results_.empty()) { c.r[EAX] = 18; set_carry(true); return; }
+      fs::path p = find_results_.front();
+      find_results_.erase(find_results_.begin());
+      std::string name = p.filename().string();
+      for (auto& ch : name) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+      name.resize(std::min<size_t>(name.size(), 12));
+      std::error_code ec;
+      uint32_t size = uint32_t(fs::file_size(p, ec));
+      uint8_t rec[1 + 4 + 4 + 13] = {0x20};
+      std::memcpy(rec + 5, &size, 4);
+      std::memcpy(rec + 9, name.c_str(), name.size() + 1);
+      mem_.write(ds + dta_ + 0x15, rec, 9 + name.size() + 1);
+      set_carry(false);
+      return;
+    }
+    case 0x2c: {  // time: the game's own clock follows game time, not the wall clock
+      double t = time_ms_ / 1000.0 + 12 * 3600;
+      int s = int(t);
+      c.r[ECX] = uint32_t(((s / 3600) % 24) << 8 | ((s / 60) % 60));
+      c.r[EDX] = uint32_t((s % 60) << 8 | int((t - s) * 100));
+      return;
+    }
+    case 0x2a: case 0x0e: set_carry(false); return;
+    case 0x4a: set_carry(false); return;
+    case 0x48: c.r[EAX] = 0; set_carry(true); return;  // no DOS memory through INT 21h
+    default: break;
+  }
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "unhandled DOS call AH=%02x at %08x", ah, c.eip);
+  stop(buf);
+}
+
+void DosMachine::int31(Cpu& c) {
+  const uint32_t a = c.r[EAX] & 0xffff, bx = c.r[EBX], cx = c.r[ECX];
+  switch (a) {
+    case 0x0006: c.r[ECX] = 0; c.r[EDX] = 0; set_carry(false); return;  // segment base: flat
+    case 0x0400: c.r[EAX] = 0x0500; c.r[EBX] = 0x0101; c.r[ECX] = 0x0400; c.r[EDX] = 0x0f00; set_carry(false); return;
+    case 0x0000: case 0x000a: c.r[EAX] = 0x10; set_carry(false); return;  // descriptors: hand out the flat data one
+    case 0x0101: case 0x0001: case 0x000b: case 0x000c: case 0x000d: set_carry(false); return;
+    case 0x0900: case 0x0901: case 0x0902: c.r[EAX] = 0x0901; return;  // interrupt state: "were enabled"
+    case 0x0600: case 0x0601: case 0x0602: case 0x0603: case 0x0007: case 0x0008: case 0x0009:
+    case 0x0201: case 0x0203: case 0x0301:
+      set_carry(false);
+      return;
+    case 0x0204: c.r[ECX] = 0x08; c.r[EDX] = vectors_.count(0x100 + (bx & 0xff)) ? vectors_[0x100 + (bx & 0xff)] : kIretStub; set_carry(false); return;
+    case 0x0205: vectors_[0x100 + (bx & 0xff)] = c.r[EDX]; set_carry(false); return;
+    case 0x0200: c.r[ECX] = 0; c.r[EDX] = 0; set_carry(false); return;
+    case 0x0501: {  // allocate memory block
+      uint32_t size = ((bx & 0xffff) << 16) | (cx & 0xffff);
+      uint32_t at = (heap_end_ + 0xfff) & ~0xfffu;
+      if (uint64_t(at) + size > kHeap + kHeapSize) { c.r[EAX] = 0x8013; set_carry(true); return; }
+      heap_end_ = at + size;
+      c.r[EBX] = at >> 16; c.r[ECX] = at & 0xffff; c.r[ESI] = at >> 16; c.r[EDI] = at & 0xffff;
+      set_carry(false);
+      return;
+    }
+    case 0x0800: {  // map physical memory (the video frame buffer)
+      uint32_t phys = ((bx & 0xffff) << 16) | (cx & 0xffff);
+      uint32_t lin = phys < 0x1000000 ? kVideoMemory + phys : kFrame;
+      c.r[EBX] = lin >> 16; c.r[ECX] = lin & 0xffff;
+      set_carry(false);
+      return;
+    }
+    case 0x0100: {  // allocate DOS memory: real-mode segment in AX, selector in DX
+      uint32_t para = bx & 0xffff;
+      uint32_t at = dos_mem_next_;
+      dos_mem_next_ += (para * 16 + 0xff) & ~0xffu;
+      c.r[EAX] = at >> 4;
+      c.r[EDX] = new_selector(at, para * 16 - 1);
+      set_carry(false);
+      return;
+    }
+    case 0x0300: real_mode_int(c, c.seg[ES].base + c.r[EDI]); return;
+    default: break;
+  }
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "unhandled DPMI call %04x at %08x", a, c.eip);
+  stop(buf);
+}
+
+// DPMI 0300h: the game asks for a real-mode interrupt; registers are in a structure.
+// Only the VESA calls are needed.
+void DosMachine::real_mode_int(Cpu& c, uint32_t regs) {
+  const uint32_t rax = mem_.read32(regs + 0x1c), rcx = mem_.read32(regs + 0x18), rdi = mem_.read32(regs + 0x00);
+  const uint32_t res = mem_.read16(regs + 0x22);
+  const uint32_t buffer = (res << 4) + (rdi & 0xffff);
+  const int vec = c.r[EBX] & 0xff;
+  bool ok = true;
+  if (vec == 0x10 && (rax & 0xffff) == 0x4f00) {  // VBE controller information
+    uint8_t blk[256] = {'V', 'E', 'S', 'A', 0x00, 0x02};
+    blk[10] = 1;  // capabilities
+    const uint32_t list = buffer + 0x80;
+    const uint16_t list_off = uint16_t(((rdi & 0xffff) + 0x80) & 0xf), list_seg = uint16_t(list >> 4);
+    std::memcpy(blk + 14, &list_off, 2);
+    std::memcpy(blk + 16, &list_seg, 2);
+    blk[18] = 64;  // 64 x 64 KB of video memory
+    mem_.write(buffer, blk, sizeof blk);
+    const uint16_t modes[] = {0x100, 0x101, 0x103, 0x105, 0xffff};
+    mem_.write(list, modes, sizeof modes);
+    mem_.write32(regs + 0x1c, (rax & 0xffff0000u) | 0x4f);
+  } else if (vec == 0x10 && (rax & 0xffff) == 0x4f01) {  // VBE mode information
+    const int mode = rcx & 0xffff;
+    int w = 0, h = 0;
+    if (mode == 0x100) { w = 640; h = 400; } else if (mode == 0x101) { w = 640; h = 480; }
+    else if (mode == 0x103) { w = 800; h = 600; } else if (mode == 0x105) { w = 1024; h = 768; }
+    uint32_t v = 0x14f;
+    if (w) {
+      uint8_t blk[256] = {};
+      auto put16 = [&](int o, uint16_t x) { std::memcpy(blk + o, &x, 2); };
+      put16(0, 0x9b);           // mode attributes: supported, colour, graphics
+      blk[2] = 7; blk[3] = 7;   // window A/B attributes
+      put16(4, 64); put16(6, 64);  // granularity and size in KB
+      put16(8, 0xa000);         // window A segment
+      put16(14, 0xa000);        // (window function pointer segment)
+      put16(16, uint16_t(w));   // bytes per scan line
+      put16(18, uint16_t(w)); put16(20, uint16_t(h));
+      blk[22] = 8; blk[23] = 16; blk[24] = 1; blk[25] = 8; blk[26] = 1; blk[27] = 4;  // char size, planes, bpp, banks, model
+      blk[28] = 0; blk[29] = 1;  // bank size, image pages
+      const uint32_t lfb = kLfbPhysical;
+      std::memcpy(blk + 0x28, &lfb, 4);
+      mem_.write(buffer, blk, sizeof blk);
+      v = 0x4f;
+    }
+    mem_.write32(regs + 0x1c, (rax & 0xffff0000u) | v);
+  } else if (vec == 0x10 && (rax & 0xffff) == 0x4f02) {  // set VBE mode
+    mem_.write32(regs + 0x1c, (rax & 0xffff0000u) | 0x4f);
+  } else if (vec == 0x10 && ((rax >> 8) & 0xff) == 0) {  // set legacy video mode (text mode at exit)
+  } else {
+    ok = false;
+  }
+  if (ok) { mem_.write16(regs + 0x20, 0); set_carry(false); return; }
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "unhandled real-mode interrupt %02x ax=%04x", vec, rax & 0xffff);
+  stop(buf);
+}
+
+void DosMachine::int10(Cpu& c) {
+  const uint32_t ax = c.r[EAX] & 0xffff, bx = c.r[EBX], dx = c.r[EDX];
+  if (ax == 0x4f05) {
+    if (((bx >> 8) & 0xff) == 0) bank_switch(dx & 0xffff);
+    else c.r[EDX] = (dx & 0xffff0000u) | bank_;
+  }
+  switch (ax) {
+    case 0x4f02: case 0x4f05: case 0x4f06: case 0x4f07: case 0x4f08: case 0x4f09: case 0x4f0a:
+      c.r[EAX] = 0x4f;
+      return;
+    default: break;
+  }
+  switch (ax >> 8) {
+    case 0x0f: c.r[EAX] = 0x5003; return;  // current mode: 80-column text
+    case 0x00: case 0x01: case 0x02: return;
+    default: break;
+  }
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "unhandled video BIOS call %04x at %08x", ax, c.eip);
+  stop(buf);
+}
+
+void DosMachine::int33(Cpu& c) {
+  const uint32_t ax = c.r[EAX] & 0xffff, bx = c.r[EBX] & 0xffff, cx = c.r[ECX] & 0xffff, dx = c.r[EDX] & 0xffff;
+  switch (ax) {
+    case 0x00: c.r[EAX] = 0xffff; c.r[EBX] = 2; return;  // driver present, two buttons
+    case 0x03: c.r[EBX] = uint32_t(mouse_buttons_); c.r[ECX] = uint32_t(mouse_x_); c.r[EDX] = uint32_t(mouse_y_); return;
+    case 0x04: mouse_x_ = int(cx); mouse_y_ = int(dx); return;
+    case 0x05: case 0x06: {  // button press / release information
+      const int b = bx & 1;
+      const bool press = ax == 0x05;
+      c.r[EAX] = uint32_t(mouse_buttons_);
+      c.r[EBX] = uint32_t(press ? press_count_[b] : release_count_[b]);
+      c.r[ECX] = uint32_t(press ? press_x_[b] : release_x_[b]);
+      c.r[EDX] = uint32_t(press ? press_y_[b] : release_y_[b]);
+      (press ? press_count_[b] : release_count_[b]) = 0;
+      return;
+    }
+    case 0x07: mouse_max_x_ = int(dx); return;
+    case 0x08: mouse_max_y_ = int(dx); return;
+    case 0x0c: mouse_handler_ = c.r[EDX]; mouse_mask_ = cx; return;
+    default: return;  // show/hide cursor, sensitivity, driver info: nothing to do
+  }
+}
+
+// ---------------------------------------------------------------- ports
+
+uint32_t DosMachine::port_in(Cpu&, uint16_t port, int) {
+  switch (port) {
+    case 0x3da: retrace_ = !retrace_; return retrace_ ? 8 : 0;  // vertical retrace, toggling
+    case 0x60: return key_port_;
+    case 0x3c9: {
+      uint8_t v = palette_[dac_read_index_][dac_read_component_];
+      if (++dac_read_component_ == 3) { dac_read_component_ = 0; ++dac_read_index_; }
+      return v;
+    }
+    default: return 0;
+  }
+}
+
+void DosMachine::port_out(Cpu&, uint16_t port, int, uint32_t value) {
+  switch (port) {
+    case 0x3c8: dac_index_ = uint8_t(value); dac_component_ = 0; return;
+    case 0x3c7: dac_read_index_ = uint8_t(value); dac_read_component_ = 0; return;
+    case 0x3c9:
+      palette_[dac_index_][dac_component_] = uint8_t(value & 63);
+      if (++dac_component_ == 3) { dac_component_ = 0; ++dac_index_; }
+      return;
+    case 0x43: pit_low_byte_next_ = true; return;  // PIT mode: the next two writes to 40h are the divisor
+    case 0x40:
+      if (pit_low_byte_next_) { pit_latch_ = uint16_t(value & 0xff); pit_low_byte_next_ = false; }
+      else { pit_latch_ |= uint16_t((value & 0xff) << 8); pit_divisor_ = pit_latch_ ? pit_latch_ : 65536; pit_low_byte_next_ = true; }
+      return;
+    default: return;  // interrupt controller acknowledgements, speaker: nothing to do
+  }
+}
+
+}  // namespace afu::dos

@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The PC around the original game program: DOS file access, the DOS/4G and DPMI services,
+// the VESA video BIOS, the mouse driver, the timer and the keyboard. Only what the game
+// actually uses is provided, and everything ends up in plain host objects: files in
+// folders, a 640x480 picture with a palette, mouse and key events.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "afu/dos/le_loader.h"
+#include "afu/machine/cpu.h"
+
+namespace afu::dos {
+
+struct Config {
+  std::filesystem::path program;                     // STTNG.OVL
+  std::vector<std::filesystem::path> data_folders;   // searched in order for game files
+  std::filesystem::path write_folder;                // sttng.ini, saved games
+  bool log_calls = false;                            // print every DOS/DPMI/BIOS call
+};
+
+class DosMachine : public machine::Host {
+ public:
+  explicit DosMachine(Config config);
+
+  // Load the program and prepare the machine. Throws std::runtime_error on failure.
+  void boot();
+
+  // Run the game for `milliseconds` of game time, executing `instructions_per_ms`
+  // instructions per millisecond and delivering timer interrupts on time.
+  void run(double milliseconds, uint32_t instructions_per_ms);
+
+  bool finished() const { return !stop_reason_.empty(); }
+  const std::string& stop_reason() const { return stop_reason_; }
+
+  // Picture: 640x480 palette indices and 256 RGB colours (8 bits per channel).
+  static constexpr int kWidth = 640, kHeight = 480;
+  void frame(std::vector<uint8_t>& pixels, std::array<uint32_t, 256>& palette_rgb);
+
+  // Input. Mouse position in 640x480 pixels; buttons: bit0 left, bit1 right.
+  void mouse(int x, int y, int buttons);
+  // PC keyboard scan code (set 1); add 0x80 for key release. Extended keys: send 0xE0 first.
+  void key(uint8_t scancode);
+
+  machine::Cpu& cpu() { return cpu_; }
+  machine::Memory& memory() { return mem_; }
+
+  // machine::Host
+  void interrupt(machine::Cpu& cpu, uint8_t vector) override;
+  uint32_t port_in(machine::Cpu& cpu, uint16_t port, int bytes) override;
+  void port_out(machine::Cpu& cpu, uint16_t port, int bytes, uint32_t value) override;
+
+ private:
+  void int21(machine::Cpu& c);
+  void int31(machine::Cpu& c);
+  void int10(machine::Cpu& c);
+  void int33(machine::Cpu& c);
+  void real_mode_int(machine::Cpu& c, uint32_t regs);
+  void stop(const std::string& why);
+
+  std::string read_string(uint32_t address) const;
+  std::filesystem::path find_file(const std::string& dos_name) const;
+  uint16_t new_selector(uint32_t base, uint32_t limit);
+  void set_carry(bool on);
+  uint32_t vector_handler(int n) const;
+  void bank_switch(uint32_t bank);
+  bool deliver(uint32_t handler);
+  bool call_mouse_handler(uint32_t events);
+
+  Config config_;
+  machine::Memory mem_;
+  machine::Cpu cpu_;
+  LoadedProgram program_;
+  std::string stop_reason_;
+
+  // DOS
+  struct OpenFile { std::FILE* f; std::filesystem::path path; };
+  std::map<int, OpenFile> files_;
+  uint32_t dta_ = 0;
+  std::vector<std::filesystem::path> find_results_;
+  // DPMI / memory
+  uint32_t heap_end_;
+  uint32_t dos_mem_next_ = 0x4000;
+  int next_descriptor_ = 3;
+  std::map<int, uint32_t> vectors_;  // protected-mode interrupt handlers set by the game
+  // Video
+  uint32_t bank_ = 0;
+  uint8_t dac_index_ = 0, dac_component_ = 0, dac_read_index_ = 0, dac_read_component_ = 0;
+  std::array<std::array<uint8_t, 3>, 256> palette_{};
+  bool retrace_ = false;
+  // Mouse
+  int mouse_x_ = 320 * 8, mouse_y_ = 240 * 8, mouse_buttons_ = 0;
+  int mouse_max_x_ = 639, mouse_max_y_ = 479;
+  uint32_t mouse_handler_ = 0, mouse_mask_ = 0;
+  int press_count_[2] = {}, release_count_[2] = {};
+  int press_x_[2] = {}, press_y_[2] = {}, release_x_[2] = {}, release_y_[2] = {};
+  std::deque<uint32_t> mouse_events_;
+  // Timer (PIT channel 0) and keyboard
+  uint32_t pit_divisor_ = 65536;
+  bool pit_low_byte_next_ = true;
+  uint16_t pit_latch_ = 0;
+  double time_ms_ = 0, next_tick_ms_ = 0;
+  bool timer_pending_ = false;
+  std::deque<uint8_t> keys_;
+  uint8_t key_port_ = 0;
+  bool key_pending_ = false;
+};
+
+}  // namespace afu::dos

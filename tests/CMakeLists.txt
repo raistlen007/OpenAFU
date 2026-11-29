@@ -27,3 +27,7 @@ add_test(NAME step COMMAND afu-step-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
 # user's own copy of the game, so it is run by hand (see tests/machine_lockstep.cpp).
 add_executable(afu-machine-lockstep machine_lockstep.cpp)
 target_link_libraries(afu-machine-lockstep PRIVATE afu-machine)
+
+# Runs the original game without a window (needs the user's game files; run by hand).
+add_executable(afu-dos-run dos_run.cpp)
+target_link_libraries(afu-dos-run PRIVATE afu-dos)

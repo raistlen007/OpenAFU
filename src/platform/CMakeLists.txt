@@ -1,2 +1,2 @@
-add_executable(openafu main.cpp)
-target_link_libraries(openafu PRIVATE afu-game SDL3::SDL3)
+add_executable(openafu WIN32 main.cpp)
+target_link_libraries(openafu PRIVATE afu-dos SDL3::SDL3)
