@@ -16,6 +16,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -40,7 +44,9 @@ fs::path program_folder() {
 }
 
 std::ofstream g_log;
+std::mutex g_log_mutex;
 void log_line(const std::string& s) {
+  std::lock_guard<std::mutex> lock(g_log_mutex);
   if (g_log) { g_log << s << std::endl; }
   SDL_Log("%s", s.c_str());
 }
@@ -220,6 +226,36 @@ int main(int, char**) {
   }
   SDL_HideCursor();  // the game draws its own pointer
 
+  // Watchdog: if the main loop stops for 5 seconds, write down where the machine is and save
+  // its state (save/hang.state) so the problem can be reproduced. Only once per hang.
+  std::atomic<uint64_t> heartbeat{SDL_GetTicks()};
+  std::atomic<bool> quitting{false};
+  std::thread watchdog([&] {
+    bool reported = false;
+    while (!quitting) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      const uint64_t age = SDL_GetTicks() - heartbeat.load();
+      if (age < 5000) { reported = false; continue; }
+      if (reported) continue;
+      reported = true;
+      const auto& c = machine.cpu();
+      const auto lc = machine.last_call();
+      char buf[256];
+      std::snprintf(buf, sizeof buf,
+                    "HANG: no progress for %.1f s; eip %08x, %llu instructions, eax %08x ecx %08x esi %08x edi %08x; "
+                    "last call int %02x ax=%04x at %08x; game time %.1f s",
+                    age / 1000.0, c.eip, (unsigned long long)c.instructions, c.r[0], c.r[1], c.r[6], c.r[7],
+                    lc.vector, lc.ax, lc.eip, machine.game_time_ms() / 1000.0);
+      log_line(buf);
+      try {
+        machine.save_state(cfg.write_folder / "hang.state");
+        log_line("saved the machine state to save/hang.state");
+      } catch (const std::exception& e) {
+        log_line(std::string("could not save the state: ") + e.what());
+      }
+    }
+  });
+
   std::vector<uint32_t> rgb(kW * kH);
   int tex_w = kW, tex_h = kH;
   bool running = true, fullscreen = false;
@@ -229,6 +265,7 @@ int main(int, char**) {
   double game_target = 0;
 
   while (running) {
+    heartbeat = SDL_GetTicks();
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       switch (e.type) {
@@ -273,7 +310,14 @@ int main(int, char**) {
     last = now;
     const uint64_t frame_start = SDL_GetTicksNS();
     while (machine.game_time_ms() < game_target && !machine.finished()) {
-      machine.run(1.0, kInstructionsPerMs);
+      try {
+        machine.run(1.0, kInstructionsPerMs);
+      } catch (const std::exception& e) {
+        fail(window, std::string("OpenAFU stopped because of an internal error: ") + e.what());
+        running = false;
+        break;
+      }
+      heartbeat = SDL_GetTicks();
       if (SDL_GetTicksNS() - frame_start > 30'000'000) { game_target = machine.game_time_ms(); break; }
     }
     if (now - report_time >= 10000) {
@@ -307,6 +351,8 @@ int main(int, char**) {
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
     SDL_RenderPresent(renderer);
   }
+  quitting = true;
+  watchdog.join();
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);

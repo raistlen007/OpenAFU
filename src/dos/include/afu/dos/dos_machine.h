@@ -57,6 +57,15 @@ class DosMachine : public machine::Host {
   uint64_t timer_ticks() const { return ticks_delivered_; }
   double game_time_ms() const { return time_ms_; }
 
+  // Save or restore the whole machine (memory, processor and PC state) to a file.
+  // load_state() is used instead of boot(). Throws std::runtime_error on a bad file.
+  void save_state(const std::filesystem::path& file) const;
+  void load_state(const std::filesystem::path& file);
+
+  // For diagnosing hangs: the last DOS/BIOS call the game made (vector, AX, EIP).
+  struct LastCall { uint8_t vector = 0; uint16_t ax = 0; uint32_t eip = 0; };
+  LastCall last_call() const { return last_call_; }
+
   machine::Cpu& cpu() { return cpu_; }
   machine::Memory& memory() { return mem_; }
 
@@ -89,10 +98,11 @@ class DosMachine : public machine::Host {
   LoadedProgram program_;
   std::string stop_reason_;
   std::string console_;
+  LastCall last_call_;
   uint64_t ticks_delivered_ = 0;
 
   // DOS
-  struct OpenFile { std::FILE* f; std::filesystem::path path; };
+  struct OpenFile { std::FILE* f; std::filesystem::path path; bool write = false; };
   std::map<int, OpenFile> files_;
   uint32_t dta_ = 0;
   std::vector<std::filesystem::path> find_results_;

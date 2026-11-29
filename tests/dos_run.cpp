@@ -5,7 +5,9 @@
 // Environment: AFU_EVENTS="ms:m:x:y:buttons,ms:k:scancode,ms:shot,..." injects mouse moves/clicks,
 // key scan codes, extra pictures (out.ppm.<ms>.ppm) and machine snapshots ("ms:n", out.ppm.<ms>.snap)
 // at the given game times.
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -25,7 +27,7 @@ int main(int argc, char** argv) {
   const double seconds = std::atof(argv[3]);
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;
   afu::dos::DosMachine m(cfg);
-  m.boot();
+  if (const char* st = std::getenv("AFU_LOAD")) m.load_state(st); else m.boot();
   auto save = [&](const std::string& path) {
     std::vector<uint32_t> px;
     int w = 0, h = 0;
@@ -85,13 +87,27 @@ int main(int argc, char** argv) {
       if (n >= 2) { ev.kind = kind[0]; evs.push_back(ev); }
     }
   }
+  // Watchdog (AFU_WATCH=1): every 2 s report the instruction count and position, to find hangs.
+  std::atomic<bool> done{false};
+  std::thread watch;
+  if (std::getenv("AFU_WATCH")) {
+    watch = std::thread([&] {
+      while (!done) {
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        std::fprintf(stderr, "watch: game %.1f ms, %llu instructions, eip %08x ecx %08x\n", m.game_time_ms(),
+                     (unsigned long long)m.cpu().instructions, m.cpu().eip, m.cpu().r[afu::machine::ECX]);
+      }
+    });
+  }
   auto t0 = std::chrono::steady_clock::now();
   for (const Ev& ev : evs) {
+    if (ev.ms < m.game_time_ms()) continue;  // event before the loaded state
     if (ev.ms > m.game_time_ms()) m.run(ev.ms - m.game_time_ms(), ipms);
     if (m.finished()) break;
     if (ev.kind == 'm') m.mouse(ev.a, ev.b, ev.c);
     else if (ev.kind == 'k') m.key(uint8_t(ev.a));
     else if (ev.kind == 's') save(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".ppm");
+    else if (ev.kind == 'v') m.save_state(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".state");
     else if (ev.kind == 'n') snapshot(std::string(argv[4]) + "." + std::to_string(int(ev.ms)) + ".snap");
   }
   if (!m.finished() && seconds * 1000 > m.game_time_ms()) m.run(seconds * 1000 - m.game_time_ms(), ipms);
@@ -101,5 +117,7 @@ int main(int argc, char** argv) {
   std::printf("timer divisor %u (%.1f Hz), %llu timer interrupts delivered\n", m.timer_divisor(),
               1193182.0 / m.timer_divisor(), (unsigned long long)m.timer_ticks());
   save(argv[4]);
+  done = true;
+  if (watch.joinable()) watch.join();
   return 0;
 }

@@ -383,6 +383,7 @@ void DosMachine::bank_switch(uint32_t bank) {
 
 void DosMachine::interrupt(Cpu& c, uint8_t vector) {
   const uint32_t ax = c.r[EAX];
+  last_call_ = {vector, uint16_t(ax), c.eip};
   if (config_.log_calls && !(vector == 0x21 && ((ax >> 8) & 0xff) == 0x2c) && vector != 0x33)
     std::fprintf(stderr, "int %02x ax=%04x bx=%08x cx=%08x dx=%08x eip=%08x\n", vector, ax & 0xffff, c.r[EBX], c.r[ECX], c.r[EDX], c.eip);
   switch (vector) {
@@ -416,7 +417,7 @@ void DosMachine::int21(Cpu& c) {
       std::FILE* f = std::fopen(p.string().c_str(), "w+b");
       if (!f) { c.r[EAX] = 5; set_carry(true); return; }
       int h = free_handle();
-      files_[h] = {f, p};
+      files_[h] = {f, p, true};
       c.r[EAX] = uint32_t(h);
       set_carry(false);
       return;
@@ -441,7 +442,7 @@ void DosMachine::int21(Cpu& c) {
       std::FILE* f = std::fopen(p.string().c_str(), write ? "r+b" : "rb");
       if (!f) { c.r[EAX] = 5; set_carry(true); return; }
       int h = free_handle();
-      files_[h] = {f, p};
+      files_[h] = {f, p, write};
       c.r[EAX] = uint32_t(h);
       set_carry(false);
       return;
@@ -834,6 +835,121 @@ void DosMachine::port_out(Cpu&, uint16_t port, int, uint32_t value) {
       return;
     default: return;  // interrupt controller acknowledgements, speaker: nothing to do
   }
+}
+
+// ---------------------------------------------------------------- saving and restoring
+
+namespace {
+struct Writer {
+  std::ofstream& o;
+  template <typename T> void put(const T& v) { o.write(reinterpret_cast<const char*>(&v), sizeof v); }
+  void str(const std::string& s) { put(uint32_t(s.size())); o.write(s.data(), std::streamsize(s.size())); }
+};
+struct Reader {
+  std::ifstream& i;
+  template <typename T> T get() { T v{}; i.read(reinterpret_cast<char*>(&v), sizeof v); if (!i) throw std::runtime_error("state file is damaged"); return v; }
+  std::string str() { uint32_t n = get<uint32_t>(); std::string s(n, '\0'); i.read(s.data(), n); return s; }
+};
+constexpr uint32_t kStateMagic = 0x31534641;  // "AFS1"
+}  // namespace
+
+void DosMachine::save_state(const fs::path& file) const {
+  std::ofstream o(file, std::ios::binary);
+  Writer w{o};
+  w.put(kStateMagic);
+  // memory: runs of pages, zero pages are not stored
+  std::vector<std::pair<uint32_t, const uint8_t*>> pages;
+  mem_.for_each_page([&](uint32_t a, const uint8_t* p) { pages.emplace_back(a, p); });
+  w.put(uint32_t(pages.size()));
+  for (auto& [a, p] : pages) {
+    bool data = false;
+    for (uint32_t k = 0; k < Memory::kPageSize && !data; ++k) data = p[k] != 0;
+    w.put(a); w.put(uint8_t(data));
+    if (data) o.write(reinterpret_cast<const char*>(p), Memory::kPageSize);
+  }
+  // processor
+  const Cpu& c = cpu_;
+  for (uint32_t v : c.r) w.put(v);
+  w.put(c.eip); w.put(c.eflags); w.put(c.gdt_base); w.put(c.gdt_limit); w.put(c.instructions);
+  for (const auto& sg : c.seg) { w.put(sg.selector); w.put(sg.base); }
+  for (double v : c.fpu.st_regs) w.put(v);
+  w.put(c.fpu.control); w.put(c.fpu.status); w.put(c.fpu.empty); w.put(int32_t(c.fpu.top));
+  // DOS
+  w.put(uint32_t(files_.size()));
+  for (const auto& [h, f] : files_) { w.put(int32_t(h)); w.str(f.path.u8string() == u8"" ? std::string() : std::string(reinterpret_cast<const char*>(f.path.u8string().c_str()))); w.put(uint8_t(f.write)); w.put(int64_t(std::ftell(f.f))); }
+  w.put(dta_);
+  w.put(uint32_t(find_results_.size()));
+  for (const auto& p : find_results_) w.str(std::string(reinterpret_cast<const char*>(p.u8string().c_str())));
+  // DPMI
+  w.put(uint32_t(blocks_.size())); for (auto [a, n] : blocks_) { w.put(a); w.put(n); }
+  w.put(uint32_t(free_.size())); for (auto [a, n] : free_) { w.put(a); w.put(n); }
+  w.put(dos_mem_next_); w.put(int32_t(next_descriptor_));
+  w.put(uint32_t(vectors_.size())); for (auto [n, h] : vectors_) { w.put(int32_t(n)); w.put(h); }
+  // video
+  w.put(bank_); w.put(dac_index_); w.put(dac_component_); w.put(dac_read_index_); w.put(dac_read_component_);
+  w.put(palette_); w.put(uint8_t(retrace_)); w.put(int32_t(dac_bits_)); w.put(int32_t(mode_));
+  // mouse
+  w.put(int32_t(mouse_x_)); w.put(int32_t(mouse_y_)); w.put(int32_t(mouse_buttons_));
+  w.put(int32_t(mouse_max_x_)); w.put(int32_t(mouse_max_y_)); w.put(mouse_handler_); w.put(mouse_mask_);
+  // timer, keyboard, console
+  w.put(pit_divisor_); w.put(uint8_t(pit_low_byte_next_)); w.put(pit_latch_);
+  w.put(time_ms_); w.put(next_tick_ms_); w.put(uint8_t(timer_pending_)); w.put(ticks_delivered_);
+  w.put(key_port_); w.put(uint8_t(key_pending_));
+  w.str(console_);
+}
+
+void DosMachine::load_state(const fs::path& file) {
+  std::ifstream i(file, std::ios::binary);
+  if (!i) throw std::runtime_error("cannot open " + file.string());
+  Reader r{i};
+  if (r.get<uint32_t>() != kStateMagic) throw std::runtime_error("not an OpenAFU state file");
+  const uint32_t pages = r.get<uint32_t>();
+  std::vector<uint8_t> buf(Memory::kPageSize);
+  for (uint32_t k = 0; k < pages; ++k) {
+    uint32_t a = r.get<uint32_t>();
+    mem_.map(a, Memory::kPageSize);
+    if (r.get<uint8_t>()) { i.read(reinterpret_cast<char*>(buf.data()), Memory::kPageSize); mem_.write(a, buf.data(), buf.size()); }
+    else { std::fill(buf.begin(), buf.end(), 0); mem_.write(a, buf.data(), buf.size()); }
+  }
+  Cpu& c = cpu_;
+  for (uint32_t& v : c.r) v = r.get<uint32_t>();
+  c.eip = r.get<uint32_t>(); c.eflags = r.get<uint32_t>(); c.gdt_base = r.get<uint32_t>(); c.gdt_limit = r.get<uint32_t>();
+  c.instructions = r.get<uint64_t>();
+  for (auto& sg : c.seg) { sg.selector = r.get<uint16_t>(); sg.base = r.get<uint32_t>(); }
+  for (double& v : c.fpu.st_regs) v = r.get<double>();
+  c.fpu.control = r.get<uint16_t>(); c.fpu.status = r.get<uint16_t>(); c.fpu.empty = r.get<uint8_t>(); c.fpu.top = r.get<int32_t>();
+  for (auto& [h, f] : files_) std::fclose(f.f);
+  files_.clear();
+  for (uint32_t n = r.get<uint32_t>(); n; --n) {
+    int h = r.get<int32_t>();
+    std::string p = r.str();
+    bool write = r.get<uint8_t>();
+    int64_t pos = r.get<int64_t>();
+    fs::path path(std::u8string(p.begin(), p.end()));
+    if (std::FILE* f = std::fopen(path.string().c_str(), write ? "r+b" : "rb")) {
+      std::fseek(f, long(pos), SEEK_SET);
+      files_[h] = {f, path, write};
+    }
+  }
+  dta_ = r.get<uint32_t>();
+  find_results_.clear();
+  for (uint32_t n = r.get<uint32_t>(); n; --n) { std::string p = r.str(); find_results_.emplace_back(std::u8string(p.begin(), p.end())); }
+  blocks_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { uint32_t a = r.get<uint32_t>(); blocks_[a] = r.get<uint32_t>(); }
+  free_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { uint32_t a = r.get<uint32_t>(); free_[a] = r.get<uint32_t>(); }
+  dos_mem_next_ = r.get<uint32_t>(); next_descriptor_ = r.get<int32_t>();
+  vectors_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { int v = r.get<int32_t>(); vectors_[v] = r.get<uint32_t>(); }
+  bank_ = r.get<uint32_t>(); dac_index_ = r.get<uint8_t>(); dac_component_ = r.get<uint8_t>();
+  dac_read_index_ = r.get<uint8_t>(); dac_read_component_ = r.get<uint8_t>();
+  palette_ = r.get<decltype(palette_)>(); retrace_ = r.get<uint8_t>(); dac_bits_ = r.get<int32_t>(); mode_ = r.get<int32_t>();
+  mouse_x_ = r.get<int32_t>(); mouse_y_ = r.get<int32_t>(); mouse_buttons_ = r.get<int32_t>();
+  mouse_max_x_ = r.get<int32_t>(); mouse_max_y_ = r.get<int32_t>(); mouse_handler_ = r.get<uint32_t>(); mouse_mask_ = r.get<uint32_t>();
+  pit_divisor_ = r.get<uint32_t>(); pit_low_byte_next_ = r.get<uint8_t>(); pit_latch_ = r.get<uint16_t>();
+  time_ms_ = r.get<double>(); next_tick_ms_ = r.get<double>(); timer_pending_ = r.get<uint8_t>(); ticks_delivered_ = r.get<uint64_t>();
+  key_port_ = r.get<uint8_t>(); key_pending_ = r.get<uint8_t>();
+  console_ = r.str();
+  mouse_events_.clear();
+  keys_.clear();
+  fs::create_directories(config_.write_folder);
 }
 
 }  // namespace afu::dos
