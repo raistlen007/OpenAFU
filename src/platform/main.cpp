@@ -36,6 +36,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kW = afu::dos::DosMachine::kWidth, kH = afu::dos::DosMachine::kHeight;
+constexpr double kSoundAhead = 150.0;  // ms of sound kept queued while the game makes sound
 // Emulated processor speed in instructions per game millisecond. The game was made for a
 // 486 DX2-66 (roughly 25-30 million instructions a second); 30,000 is a little faster and
 // leaves the host computer room to spare. openafu.ini can change it with "cpu=".
@@ -276,6 +277,7 @@ int main(int, char**) {
   else log_line(std::string("no sound: ") + SDL_GetError());
   std::vector<int16_t> sound;
   double last_sound_ms = -1e9;  // game time when the game last produced sound
+  int underruns = 0, slow_frames = 0, dropped = 0;  // counted for the log, to find sound problems
   std::vector<uint32_t> rgb(kW * kH);
   int tex_w = kW, tex_h = kH;
   bool running = true, fullscreen = false;
@@ -346,7 +348,7 @@ int main(int, char**) {
     }
 
     // How far to run the game. While the game is making sound, the sound card sets the pace:
-    // run just enough to keep about 100 ms of sound queued, so playback never runs dry or
+    // run just enough to keep about kSoundAhead ms of sound queued, so playback never runs dry or
     // needs correcting (correcting clicks). Otherwise follow the real-time clock.
     // Never spend more than 30 ms of real time per picture.
     const uint64_t now = SDL_GetTicks();
@@ -355,7 +357,8 @@ int main(int, char**) {
     const bool audio_paced = audio && machine.game_time_ms() - last_sound_ms < 500.0;
     if (audio_paced) {
       const double queued_ms = SDL_GetAudioStreamQueued(audio) / (audio_spec.freq * 4.0) * 1000.0;
-      game_target = machine.game_time_ms() + std::clamp(100.0 - queued_ms, 0.0, 50.0);
+      if (queued_ms < 10.0) ++underruns;  // less than 10 ms left: about to run dry
+      game_target = machine.game_time_ms() + std::clamp(kSoundAhead - queued_ms, 0.0, 50.0);
     } else {
       game_target = std::max(game_target, machine.game_time_ms()) + elapsed;
     }
@@ -369,14 +372,15 @@ int main(int, char**) {
         break;
       }
       heartbeat = SDL_GetTicks();
-      if (SDL_GetTicksNS() - frame_start > 30'000'000) { game_target = machine.game_time_ms(); break; }
+      if (SDL_GetTicksNS() - frame_start > 30'000'000) { game_target = machine.game_time_ms(); ++slow_frames; break; }
     }
     if (now - report_time >= 10000) {
       const double secs = double(now - report_time) / 1000.0;
       char buf[160];
-      std::snprintf(buf, sizeof buf, "speed: %.1f M instructions/s, game time %.1f s, timer %.1f Hz",
+      std::snprintf(buf, sizeof buf, "speed: %.1f M instructions/s, game time %.1f s, timer %.1f Hz; sound nearly ran dry %d times, %d slow frames, %d dropped",
                     double(machine.cpu().instructions - report_instr) / secs / 1e6, machine.game_time_ms() / 1000.0,
-                    1193182.0 / machine.timer_divisor());
+                    1193182.0 / machine.timer_divisor(), underruns, slow_frames, dropped);
+      underruns = slow_frames = dropped = 0;
       log_line(buf);
       report_time = now;
       report_instr = machine.cpu().instructions;
@@ -399,6 +403,8 @@ int main(int, char**) {
         // Safety limit only: with sound-card pacing the queue stays near 100 ms.
         if (SDL_GetAudioStreamQueued(audio) < rate * 4)
           SDL_PutAudioStreamData(audio, sound.data(), int(sound.size() * sizeof(int16_t)));
+        else
+          ++dropped;
         last_sound_ms = machine.game_time_ms();
       }
     }
