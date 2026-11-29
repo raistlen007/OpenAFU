@@ -38,37 +38,49 @@ void Cpu::add_hook(uint32_t address, Hook fn) {
 
 Stop Cpu::run(uint64_t count) {
   stop_requested_ = false;
-  for (uint64_t i = 0; i < count; ++i) {
-    if (!step()) return Stop::Fault;
-    if (halted_) { halted_ = false; return Stop::Halted; }
-    if (stop_requested_) return Stop::Requested;
+  uint64_t done = 0;
+  try {
+    while (done < count) {
+      if (!hook_pages_.empty() && hook_pages_[eip >> 12]) {
+        auto it = hooks_.find(eip);
+        if (it != hooks_.end()) {
+          code_left_ = 0;
+          it->second(*this);
+          ++done;
+          continue;
+        }
+      }
+      execute();
+      ++done;
+      if (halted_) { halted_ = false; instructions += done; return Stop::Halted; }
+      if (stop_requested_) { instructions += done; return Stop::Requested; }
+    }
+  } catch (const PageFault& f) {
+    instructions += done;
+    on_fault_page(f);
+    return Stop::Fault;
+  } catch (const CpuError& e) {
+    instructions += done;
+    fault = e.what();
+    eip = start_eip_;
+    code_left_ = 0;
+    return Stop::Fault;
   }
+  instructions += done;
   return Stop::Budget;
 }
 
-bool Cpu::step() {
-  try {
-    if (!hook_pages_.empty() && hook_pages_[eip >> 12]) {
-      auto it = hooks_.find(eip);
-      if (it != hooks_.end()) {
-        it->second(*this);
-        ++instructions;
-        return true;
-      }
-    }
-    execute();
-    ++instructions;
-    return true;
-  } catch (const PageFault& f) {
-    char buf[96];
-    std::snprintf(buf, sizeof buf, "page fault at %08x (%s) by the instruction at %04x:%08x", f.address,
-                  f.write ? "write" : "read", seg[CS].selector, start_eip_);
-    fault = buf;
-  } catch (const CpuError& e) {
-    fault = e.what();
-  }
+void Cpu::on_fault_page(const PageFault& f) {
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "page fault at %08x (%s) by the instruction at %04x:%08x", f.address,
+                f.write ? "write" : "read", seg[CS].selector, start_eip_);
+  fault = buf;
   eip = start_eip_;
-  return false;
+  code_left_ = 0;
+}
+
+bool Cpu::step() {
+  return run(1) != Stop::Fault;
 }
 
 void Cpu::raise(const std::string& what) {
@@ -90,6 +102,7 @@ bool Cpu::external_interrupt(uint32_t handler, uint16_t code_selector) {
 
 void Cpu::load_segment(int s, uint16_t selector) {
   seg[s].selector = selector;
+  if (s == CS) code_left_ = 0;  // the code base may change: find the fetch pointer again
   if ((selector & ~3u) == 0) { seg[s].base = 0; return; }
   uint32_t d = gdt_base + (selector & ~7u);
   seg[s].base = uint32_t(mem.read8(d + 2)) | uint32_t(mem.read8(d + 3)) << 8 |
@@ -98,9 +111,16 @@ void Cpu::load_segment(int s, uint16_t selector) {
 
 // ---------------------------------------------------------------- decoding helpers
 
-uint8_t Cpu::fetch8() { return mem.read8(seg[CS].base + eip++); }
-uint16_t Cpu::fetch16() { uint16_t v = mem.read16(seg[CS].base + eip); eip += 2; return v; }
-uint32_t Cpu::fetch32() { uint32_t v = mem.read32(seg[CS].base + eip); eip += 4; return v; }
+uint8_t Cpu::slow_fetch8() {
+  start_fetch();  // next page (or not mapped: then read8 below raises the page fault)
+  if (code_left_) return fetch8();
+  return mem.read8(seg[CS].base + eip++);
+}
+
+void Cpu::start_fetch() {
+  code_ = code_start_ = mem.direct(seg[CS].base + eip, code_left_);
+  code_start_eip_ = eip;
+}
 
 Cpu::ModRM Cpu::decode_modrm() {
   uint8_t b = fetch8();
@@ -139,29 +159,6 @@ Cpu::ModRM Cpu::decode_modrm() {
   m.def_seg = def;
   m.address = seg_base(def) + a;
   return m;
-}
-
-uint32_t Cpu::get_reg(int n, int size) const {
-  if (size == 4) return r[n];
-  if (size == 2) return r[n] & 0xffff;
-  return n < 4 ? r[n] & 0xff : (r[n - 4] >> 8) & 0xff;
-}
-
-void Cpu::set_reg(int n, int size, uint32_t v) {
-  if (size == 4) r[n] = v;
-  else if (size == 2) r[n] = (r[n] & 0xffff0000u) | (v & 0xffff);
-  else if (n < 4) r[n] = (r[n] & 0xffffff00u) | (v & 0xff);
-  else r[n - 4] = (r[n - 4] & 0xffff00ffu) | (v & 0xff) << 8;
-}
-
-uint32_t Cpu::read_mem(uint32_t a, int size) const {
-  return size == 4 ? mem.read32(a) : size == 2 ? mem.read16(a) : mem.read8(a);
-}
-
-void Cpu::write_mem(uint32_t a, int size, uint32_t v) {
-  if (size == 4) mem.write32(a, v);
-  else if (size == 2) mem.write16(a, uint16_t(v));
-  else mem.write8(a, uint8_t(v));
 }
 
 void Cpu::push(uint32_t v, int size) {
@@ -343,6 +340,7 @@ void Cpu::string_op(uint8_t op) {
 
 void Cpu::execute() {
   start_eip_ = eip;
+  sync_fetch();
   op_size_ = 4;
   addr_size_ = 4;
   seg_override_ = -1;

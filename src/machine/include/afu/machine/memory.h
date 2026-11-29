@@ -44,6 +44,15 @@ class Memory {
     }
   }
 
+  // Pointer to the byte at `address` and how many bytes follow on the same page
+  // (nullptr if the page is not mapped). Used for fast instruction fetching.
+  const uint8_t* direct(uint32_t address, uint32_t& left) const {
+    const uint8_t* p = pages_[address >> kPageBits];
+    if (!p) { left = 0; return nullptr; }
+    left = kPageSize - (address & (kPageSize - 1));
+    return p + (address & (kPageSize - 1));
+  }
+
   // Visit every mapped page in address order (for snapshots).
   template <typename Fn>
   void for_each_page(Fn fn) const {

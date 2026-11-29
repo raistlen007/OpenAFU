@@ -32,7 +32,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kW = afu::dos::DosMachine::kWidth, kH = afu::dos::DosMachine::kHeight;
-constexpr uint32_t kInstructionsPerMs = 60000;  // a fast Pentium; the game waits on its timer anyway
+constexpr uint32_t kInstructionsPerMs = 40000;  // faster than the 486/Pentium the game was made for; it waits on its timer anyway
 
 // UTF-8 text <-> paths (folder names may contain any characters).
 fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
@@ -352,9 +352,12 @@ int main(int, char**) {
           audio_spec.freq = rate;
           SDL_SetAudioStreamFormat(audio, &audio_spec, nullptr);
         }
-        // Keep at most a quarter of a second queued, so sound stays in step with the picture.
-        if (SDL_GetAudioStreamQueued(audio) < rate * 4 / 4)
-          SDL_PutAudioStreamData(audio, sound.data(), int(sound.size() * sizeof(int16_t)));
+        // Keep about 80 ms queued: play very slightly faster when the queue grows and slower
+        // when it shrinks (at most 5%), instead of running dry (which pops) or dropping sound.
+        const double queued_ms = SDL_GetAudioStreamQueued(audio) / (rate * 4.0) * 1000.0;
+        if (queued_ms < 500) SDL_PutAudioStreamData(audio, sound.data(), int(sound.size() * sizeof(int16_t)));
+        const double ratio = std::clamp(1.0 + (queued_ms - 80.0) / 1000.0, 0.95, 1.05);
+        SDL_SetAudioStreamFrequencyRatio(audio, float(ratio));
       }
     }
     int fw = kW, fh = kH;

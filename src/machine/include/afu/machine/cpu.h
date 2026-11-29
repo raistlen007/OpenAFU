@@ -88,20 +88,46 @@ class Cpu {
   void execute_0f();
   void execute_fpu(uint8_t op);
   [[noreturn]] void raise(const std::string& what);
+  void on_fault_page(const PageFault& f);
 
   // Decoding state for the current instruction.
   struct ModRM { int mod, reg, rm; uint32_t address; bool is_reg; int def_seg; };  // address includes the segment base
-  uint8_t fetch8();
-  uint16_t fetch16();
-  uint32_t fetch32();
+  // Instruction bytes are read through a pointer into the current code page (fast path)
+  // and through Memory when an instruction crosses a page boundary.
+  uint8_t fetch8() {
+    if (code_left_) { --code_left_; ++eip; return *code_++; }
+    return slow_fetch8();
+  }
+  // Keep the fetch pointer when execution simply continues; re-find it after jumps.
+  void sync_fetch() { if (!code_left_ || eip != code_eip()) start_fetch(); }
+  uint32_t code_eip() const { return code_start_eip_ + uint32_t(code_ - code_start_); }
+  uint16_t fetch16() { uint16_t lo = fetch8(); return uint16_t(lo | fetch8() << 8); }
+  uint32_t fetch32() { uint32_t lo = fetch16(); return lo | uint32_t(fetch16()) << 16; }
+  uint8_t slow_fetch8();
+  void start_fetch();
   ModRM decode_modrm();
   uint32_t seg_base(int default_seg) const { return seg[seg_override_ >= 0 ? seg_override_ : default_seg].base; }
 
   // Operand access by size (1, 2 or 4 bytes).
-  uint32_t get_reg(int n, int size) const;
-  void set_reg(int n, int size, uint32_t v);
-  uint32_t read_mem(uint32_t a, int size) const;
-  void write_mem(uint32_t a, int size, uint32_t v);
+  uint32_t get_reg(int n, int size) const {
+    if (size == 4) return r[n];
+    if (size == 2) return r[n] & 0xffff;
+    return n < 4 ? r[n] & 0xff : (r[n - 4] >> 8) & 0xff;
+  }
+  void set_reg(int n, int size, uint32_t v) {
+    if (size == 4) r[n] = v;
+    else if (size == 2) r[n] = (r[n] & 0xffff0000u) | (v & 0xffff);
+    else if (n < 4) r[n] = (r[n] & 0xffffff00u) | (v & 0xff);
+    else r[n - 4] = (r[n - 4] & 0xffff00ffu) | (v & 0xff) << 8;
+  }
+  uint32_t read_mem(uint32_t a, int size) const {
+    return size == 4 ? mem.read32(a) : size == 2 ? mem.read16(a) : mem.read8(a);
+  }
+  void write_mem(uint32_t a, int size, uint32_t v) {
+    if (size == 4) mem.write32(a, v);
+    else if (size == 2) mem.write16(a, uint16_t(v));
+    else mem.write8(a, uint8_t(v));
+  }
   uint32_t get_rm(const ModRM& m, int size) const { return m.is_reg ? get_reg(m.rm, size) : read_mem(m.address, size); }
   void set_rm(const ModRM& m, int size, uint32_t v) { if (m.is_reg) set_reg(m.rm, size, v); else write_mem(m.address, size, v); }
 
@@ -122,6 +148,10 @@ class Cpu {
   Host& host_;
   int op_size_ = 4, addr_size_ = 4, seg_override_ = -1, rep_ = 0;
   uint32_t start_eip_ = 0;
+  const uint8_t* code_ = nullptr;  // next instruction byte, within the current code page
+  uint32_t code_left_ = 0;         // bytes left on that page
+  const uint8_t* code_start_ = nullptr;
+  uint32_t code_start_eip_ = 0;    // the EIP that code_start_ corresponds to
   bool halted_ = false, stop_requested_ = false;
   std::unordered_map<uint32_t, Hook> hooks_;
   std::vector<uint8_t> hook_pages_;  // one byte per 4 KB page: any hook on this page?
