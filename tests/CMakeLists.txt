@@ -22,3 +22,8 @@ add_test(NAME store COMMAND afu-store-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
 add_executable(afu-step-tests step_tests.cpp)
 target_link_libraries(afu-step-tests PRIVATE afu-game)
 add_test(NAME step COMMAND afu-step-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
+
+# Lockstep check of the x86 core; needs a snapshot and reference trace made from the
+# user's own copy of the game, so it is run by hand (see tests/machine_lockstep.cpp).
+add_executable(afu-machine-lockstep machine_lockstep.cpp)
+target_link_libraries(afu-machine-lockstep PRIVATE afu-machine)

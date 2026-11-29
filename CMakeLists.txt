@@ -9,6 +9,7 @@ option(AFU_BUILD_PLATFORM "Build the SDL3 front end" ON)
 option(AFU_BUILD_TESTS "Build tests" ON)
 
 add_subdirectory(src/formats)
+add_subdirectory(src/machine)
 add_subdirectory(src/game)
 
 if(AFU_BUILD_PLATFORM)
