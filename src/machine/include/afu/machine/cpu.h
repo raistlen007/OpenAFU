@@ -61,7 +61,7 @@ class Cpu {
   Stop run(uint64_t count);
   // Execute exactly one instruction (used by tests). Returns false on a fault.
   bool step();
-  void request_stop() { stop_requested_ = true; }
+  void request_stop() { stop_requested_ = true; exit_ = true; }
 
   // Call `fn` instead of executing the instruction at `address` (function replacement).
   // The hook must leave eip pointing at the next instruction to run (usually it emulates a RET).
@@ -95,11 +95,11 @@ class Cpu {
   // Instruction bytes are read through a pointer into the current code page (fast path)
   // and through Memory when an instruction crosses a page boundary.
   uint8_t fetch8() {
-    if (code_left_) { --code_left_; ++eip; return *code_++; }
+    if (code_ < code_end_) { ++eip; return *code_++; }
     return slow_fetch8();
   }
   // Keep the fetch pointer when execution simply continues; re-find it after jumps.
-  void sync_fetch() { if (!code_left_ || eip != code_eip()) start_fetch(); }
+  void sync_fetch() { if (code_ >= code_end_ || eip != code_eip()) start_fetch(); }
   uint32_t code_eip() const { return code_start_eip_ + uint32_t(code_ - code_start_); }
   uint16_t fetch16() { uint16_t lo = fetch8(); return uint16_t(lo | fetch8() << 8); }
   uint32_t fetch32() { uint32_t lo = fetch16(); return lo | uint32_t(fetch16()) << 16; }
@@ -135,9 +135,17 @@ class Cpu {
   uint32_t alu(int op, uint32_t a, uint32_t b, int size);
   uint32_t shift(int op, uint32_t v, uint32_t count, int size);
   void set_szp(uint32_t result, int size);
-  bool condition(int cc) const;
-  void set_flag(uint32_t f, bool on) { eflags = on ? (eflags | f) : (eflags & ~f); }
-  bool flag(uint32_t f) const { return (eflags & f) != 0; }
+  bool condition(int cc);
+  // Lazy flags: the arithmetic flags of the last ALU operation are worked out only when
+  // something reads them (most are overwritten unread). `lazy_` says the record below is
+  // newer than those bits of `eflags`; flags_now() brings `eflags` up to date.
+  static constexpr uint32_t kArith = 0x8d5;  // CF PF AF ZF SF OF
+  void flags_now() { if (lazy_) materialize(); }
+  void materialize();
+  bool carry();  // CF, without working out the other flags
+  void set_flag(uint32_t f, bool on) { flags_now(); eflags = on ? (eflags | f) : (eflags & ~f); }
+  bool flag(uint32_t f) { if (f & kArith) flags_now(); return (eflags & f) != 0; }
+  uint32_t incdec(bool dec, uint32_t v, int size);
 
   // Far control transfers and string instructions.
   void far_jump(uint16_t selector, uint32_t offset) { load_segment(CS, selector); eip = offset; }
@@ -149,10 +157,15 @@ class Cpu {
   int op_size_ = 4, addr_size_ = 4, seg_override_ = -1, rep_ = 0;
   uint32_t start_eip_ = 0;
   const uint8_t* code_ = nullptr;  // next instruction byte, within the current code page
-  uint32_t code_left_ = 0;         // bytes left on that page
+  uint32_t code_left_ = 0;         // (only used to find the page end)
+  const uint8_t* code_end_ = nullptr;  // end of that page
   const uint8_t* code_start_ = nullptr;
   uint32_t code_start_eip_ = 0;    // the EIP that code_start_ corresponds to
   bool halted_ = false, stop_requested_ = false;
+  bool exit_ = false;  // halted or stop requested: checked once per instruction
+  bool lazy_ = false;
+  uint8_t lf_op_ = 0, lf_size_ = 4, lf_cin_ = 0;  // op: 0-7 as alu(), 8 INC, 9 DEC; cin: carry in / kept CF
+  uint32_t lf_a_ = 0, lf_b_ = 0, lf_res_ = 0;
   std::unordered_map<uint32_t, Hook> hooks_;
   std::vector<uint8_t> hook_pages_;  // one byte per 4 KB page: any hook on this page?
 };

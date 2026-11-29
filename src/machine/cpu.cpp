@@ -38,13 +38,15 @@ void Cpu::add_hook(uint32_t address, Hook fn) {
 
 Stop Cpu::run(uint64_t count) {
   stop_requested_ = false;
+  exit_ = false;
   uint64_t done = 0;
   try {
     while (done < count) {
       if (!hook_pages_.empty() && hook_pages_[eip >> 12]) {
         auto it = hooks_.find(eip);
         if (it != hooks_.end()) {
-          code_left_ = 0;
+          flags_now();
+          code_end_ = code_;
           it->second(*this);
           ++done;
           continue;
@@ -52,21 +54,29 @@ Stop Cpu::run(uint64_t count) {
       }
       execute();
       ++done;
-      if (halted_) { halted_ = false; instructions += done; return Stop::Halted; }
-      if (stop_requested_) { instructions += done; return Stop::Requested; }
+      if (exit_) {
+        exit_ = false;
+        instructions += done;
+        flags_now();
+        if (halted_) { halted_ = false; return Stop::Halted; }
+        return Stop::Requested;
+      }
     }
   } catch (const PageFault& f) {
     instructions += done;
+    lazy_ = false;  // flags of the faulting instruction are not kept
     on_fault_page(f);
     return Stop::Fault;
   } catch (const CpuError& e) {
     instructions += done;
+    lazy_ = false;
     fault = e.what();
     eip = start_eip_;
-    code_left_ = 0;
+    code_end_ = code_;
     return Stop::Fault;
   }
   instructions += done;
+  flags_now();
   return Stop::Budget;
 }
 
@@ -76,7 +86,7 @@ void Cpu::on_fault_page(const PageFault& f) {
                 f.write ? "write" : "read", seg[CS].selector, start_eip_);
   fault = buf;
   eip = start_eip_;
-  code_left_ = 0;
+  code_end_ = code_;
 }
 
 bool Cpu::step() {
@@ -90,6 +100,7 @@ void Cpu::raise(const std::string& what) {
 }
 
 bool Cpu::external_interrupt(uint32_t handler, uint16_t code_selector) {
+  flags_now();
   if (!flag(IF)) return false;
   push32(eflags);
   push32(seg[CS].selector);
@@ -102,7 +113,7 @@ bool Cpu::external_interrupt(uint32_t handler, uint16_t code_selector) {
 
 void Cpu::load_segment(int s, uint16_t selector) {
   seg[s].selector = selector;
-  if (s == CS) code_left_ = 0;  // the code base may change: find the fetch pointer again
+  if (s == CS) code_end_ = code_;  // the code base may change: find the fetch pointer again
   if ((selector & ~3u) == 0) { seg[s].base = 0; return; }
   uint32_t d = gdt_base + (selector & ~7u);
   seg[s].base = uint32_t(mem.read8(d + 2)) | uint32_t(mem.read8(d + 3)) << 8 |
@@ -113,12 +124,13 @@ void Cpu::load_segment(int s, uint16_t selector) {
 
 uint8_t Cpu::slow_fetch8() {
   start_fetch();  // next page (or not mapped: then read8 below raises the page fault)
-  if (code_left_) return fetch8();
+  if (code_ < code_end_) return fetch8();
   return mem.read8(seg[CS].base + eip++);
 }
 
 void Cpu::start_fetch() {
   code_ = code_start_ = mem.direct(seg[CS].base + eip, code_left_);
+  code_end_ = code_ ? code_ + code_left_ : nullptr;
   code_start_eip_ = eip;
 }
 
@@ -177,46 +189,83 @@ uint32_t Cpu::pop(int size) {
 // ---------------------------------------------------------------- flags and arithmetic
 
 void Cpu::set_szp(uint32_t v, int size) {
+  flags_now();
   v &= mask_of(size);
   set_flag(ZF, v == 0);
   set_flag(SF, (v & sign_of(size)) != 0);
   set_flag(PF, even_parity(v));
 }
 
-// ALU group: 0 ADD, 1 OR, 2 ADC, 3 SBB, 4 AND, 5 SUB, 6 XOR, 7 CMP.
+// ALU group: 0 ADD, 1 OR, 2 ADC, 3 SBB, 4 AND, 5 SUB, 6 XOR, 7 CMP. The flags are only
+// recorded here (see materialize()).
 uint32_t Cpu::alu(int op, uint32_t a, uint32_t b, int size) {
-  const uint32_t m = mask_of(size), sb = sign_of(size);
+  const uint32_t m = mask_of(size);
   a &= m;
   b &= m;
-  uint32_t res;
+  uint32_t cin = 0, res;
   switch (op) {
-    case 0: case 2: {
-      uint32_t c = (op == 2 && flag(CF)) ? 1 : 0;
-      uint64_t wide = uint64_t(a) + b + c;
-      res = uint32_t(wide) & m;
-      set_flag(CF, wide > m);
-      set_flag(OF, ((a ^ res) & (b ^ res) & sb) != 0);
-      set_flag(AF, ((a ^ b ^ res) & 0x10) != 0);
-      break;
-    }
-    case 3: case 5: case 7: {
-      uint32_t c = (op == 3 && flag(CF)) ? 1 : 0;
-      res = (a - b - c) & m;
-      set_flag(CF, uint64_t(a) < uint64_t(b) + c);
-      set_flag(OF, ((a ^ b) & (a ^ res) & sb) != 0);
-      set_flag(AF, ((a ^ b ^ res) & 0x10) != 0);
-      break;
-    }
-    default:
-      res = op == 1 ? (a | b) : op == 4 ? (a & b) : (a ^ b);
-      set_flag(CF, false);
-      set_flag(OF, false);
-      set_flag(AF, false);
-      undefined_flags |= AF;
-      break;
+    case 0: res = a + b; break;
+    case 2: cin = carry() ? 1 : 0; res = a + b + cin; break;
+    case 3: cin = carry() ? 1 : 0; res = a - b - cin; break;
+    case 5: case 7: res = a - b; break;
+    case 1: res = a | b; undefined_flags |= AF; break;
+    case 4: res = a & b; undefined_flags |= AF; break;
+    default: res = a ^ b; undefined_flags |= AF; break;
   }
-  set_szp(res, size);
+  res &= m;
+  lf_op_ = uint8_t(op); lf_size_ = uint8_t(size); lf_cin_ = uint8_t(cin);
+  lf_a_ = a; lf_b_ = b; lf_res_ = res;
+  lazy_ = true;
   return res;
+}
+
+// INC / DEC: like ADD / SUB 1, but CF stays as it was.
+uint32_t Cpu::incdec(bool dec, uint32_t v, int size) {
+  const uint32_t m = mask_of(size);
+  const bool cf = carry();
+  v &= m;
+  const uint32_t res = (dec ? v - 1 : v + 1) & m;
+  lf_op_ = dec ? 9 : 8; lf_size_ = uint8_t(size); lf_cin_ = cf ? 1 : 0;
+  lf_a_ = v; lf_b_ = 1; lf_res_ = res;
+  lazy_ = true;
+  return res;
+}
+
+bool Cpu::carry() {
+  if (!lazy_) return (eflags & CF) != 0;
+  switch (lf_op_) {
+    case 0: case 2: return uint64_t(lf_a_) + lf_b_ + lf_cin_ > mask_of(lf_size_);
+    case 3: case 5: case 7: return uint64_t(lf_a_) < uint64_t(lf_b_) + lf_cin_;
+    case 8: case 9: return lf_cin_ != 0;
+    default: return false;  // logical operations clear CF
+  }
+}
+
+void Cpu::materialize() {
+  lazy_ = false;
+  const uint32_t sb = sign_of(lf_size_), a = lf_a_, b = lf_b_, res = lf_res_;
+  uint32_t f = eflags & ~kArith;
+  bool cf = false, of = false, af = false;
+  switch (lf_op_) {
+    case 0: case 2: case 8:
+      cf = lf_op_ == 8 ? lf_cin_ != 0 : uint64_t(a) + b + lf_cin_ > mask_of(lf_size_);
+      of = ((a ^ res) & (b ^ res) & sb) != 0;
+      af = ((a ^ b ^ res) & 0x10) != 0;
+      break;
+    case 3: case 5: case 7: case 9:
+      cf = lf_op_ == 9 ? lf_cin_ != 0 : uint64_t(a) < uint64_t(b) + lf_cin_;
+      of = ((a ^ b) & (a ^ res) & sb) != 0;
+      af = ((a ^ b ^ res) & 0x10) != 0;
+      break;
+    default: break;  // OR AND XOR: CF OF AF clear
+  }
+  if (cf) f |= CF;
+  if (of) f |= OF;
+  if (af) f |= AF;
+  if (res == 0) f |= ZF;
+  if (res & sb) f |= SF;
+  if (even_parity(res)) f |= PF;
+  eflags = f;
 }
 
 // Shift/rotate group: 0 ROL, 1 ROR, 2 RCL, 3 RCR, 4 SHL, 5 SHR, 6 SAL (=SHL), 7 SAR.
@@ -288,17 +337,36 @@ uint32_t Cpu::shift(int op, uint32_t v, uint32_t count, int size) {
   return res;
 }
 
-bool Cpu::condition(int cc) const {
+bool Cpu::condition(int cc) {
+  if (lazy_) {
+    // Common pairs (CMP/SUB/TEST/AND... then Jcc/SETcc) answered from the record directly.
+    const uint32_t res = lf_res_, sb = sign_of(lf_size_);
+    const bool sub = (lf_op_ == 5 || lf_op_ == 7) ;
+    const bool logic = lf_op_ == 1 || lf_op_ == 4 || lf_op_ == 6;
+    bool v;
+    bool known = true;
+    switch (cc >> 1) {
+      case 2: v = res == 0; break;                                   // E / NE
+      case 4: v = (res & sb) != 0; break;                            // S / NS
+      case 1: if (sub) v = lf_a_ < lf_b_; else if (logic) v = false; else known = false; break;  // B / AE
+      case 3: if (sub) v = lf_a_ <= lf_b_; else if (logic) v = res == 0; else known = false; break;  // BE / A
+      case 6: if (sub) v = sext(lf_a_, lf_size_) < sext(lf_b_, lf_size_); else if (logic) v = (res & sb) != 0; else known = false; break;  // L / GE
+      case 7: if (sub) v = sext(lf_a_, lf_size_) <= sext(lf_b_, lf_size_); else if (logic) v = res == 0 || (res & sb); else known = false; break;  // LE / G
+      default: known = false; break;
+    }
+    if (known) return (cc & 1) ? !v : v;
+    materialize();
+  }
   bool v;
   switch (cc >> 1) {
-    case 0: v = flag(OF); break;
-    case 1: v = flag(CF); break;
-    case 2: v = flag(ZF); break;
-    case 3: v = flag(CF) || flag(ZF); break;
-    case 4: v = flag(SF); break;
-    case 5: v = flag(PF); break;
-    case 6: v = flag(SF) != flag(OF); break;
-    default: v = flag(ZF) || (flag(SF) != flag(OF)); break;
+    case 0: v = (eflags & OF) != 0; break;
+    case 1: v = (eflags & CF) != 0; break;
+    case 2: v = (eflags & ZF) != 0; break;
+    case 3: v = (eflags & (CF | ZF)) != 0; break;
+    case 4: v = (eflags & SF) != 0; break;
+    case 5: v = (eflags & PF) != 0; break;
+    case 6: v = ((eflags & SF) != 0) != ((eflags & OF) != 0); break;
+    default: v = (eflags & ZF) || (((eflags & SF) != 0) != ((eflags & OF) != 0)); break;
   }
   return (cc & 1) ? !v : v;
 }
@@ -421,12 +489,9 @@ void Cpu::execute() {
     }
 
     case 0x40: case 0x41: case 0x42: case 0x43: case 0x44: case 0x45: case 0x46: case 0x47:
-    case 0x48: case 0x49: case 0x4a: case 0x4b: case 0x4c: case 0x4d: case 0x4e: case 0x4f: {
-      bool cf = flag(CF);
-      set_reg(op & 7, osz, alu(op < 0x48 ? 0 : 5, get_reg(op & 7, osz), 1, osz));
-      set_flag(CF, cf);
+    case 0x48: case 0x49: case 0x4a: case 0x4b: case 0x4c: case 0x4d: case 0x4e: case 0x4f:
+      set_reg(op & 7, osz, incdec(op >= 0x48, get_reg(op & 7, osz), osz));
       return;
-    }
     case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57:
       push(get_reg(op & 7, osz), osz);
       return;
@@ -535,15 +600,16 @@ void Cpu::execute() {
       return;
     }
     case 0x9b: return;  // WAIT
-    case 0x9c: push(eflags & 0x00fcffffu, osz); return;  // PUSHFD (VM and RF read as 0)
+    case 0x9c: flags_now(); push(eflags & 0x00fcffffu, osz); return;  // PUSHFD (VM and RF read as 0)
     case 0x9d: {
       uint32_t v = pop(osz);
+      flags_now();
       if (osz == 2) v = (eflags & 0xffff0000u) | v;
       eflags = (v & 0x00247fd5u) | 2;
       return;
     }
-    case 0x9e: eflags = (eflags & ~0xd5u) | ((r[EAX] >> 8) & 0xd5) | 2; return;  // SAHF
-    case 0x9f: set_reg(4, 1, eflags & 0xff); return;  // LAHF (byte register 4 is AH)
+    case 0x9e: flags_now(); eflags = (eflags & ~0xd5u) | ((r[EAX] >> 8) & 0xd5) | 2; return;  // SAHF
+    case 0x9f: flags_now(); set_reg(4, 1, eflags & 0xff); return;  // LAHF (byte register 4 is AH)
     case 0xa0: case 0xa1: {
       int size = (op & 1) ? osz : 1;
       uint32_t off = addr_size_ == 4 ? fetch32() : fetch16();
@@ -608,14 +674,15 @@ void Cpu::execute() {
       r[ESP] += n;
       return;
     }
-    case 0xcc: host_.interrupt(*this, 3); return;
-    case 0xcd: { uint8_t v = fetch8(); host_.interrupt(*this, v); return; }
+    case 0xcc: flags_now(); host_.interrupt(*this, 3); return;
+    case 0xcd: { uint8_t v = fetch8(); flags_now(); host_.interrupt(*this, v); return; }
     case 0xce: if (flag(OF)) host_.interrupt(*this, 4); return;
     case 0xcf: {  // IRETD
       uint32_t off = pop(osz);
       uint16_t sel = uint16_t(pop(osz));
       uint32_t fl = pop(osz);
       far_jump(sel, off);
+      lazy_ = false;
       eflags = (fl & 0x00257fd5u) | 2;
       return;
     }
@@ -677,7 +744,7 @@ void Cpu::execute() {
       return;
     }
     case 0xeb: { int32_t d = int8_t(fetch8()); eip += uint32_t(d); return; }
-    case 0xf4: halted_ = true; return;
+    case 0xf4: halted_ = true; exit_ = true; return;
     case 0xf5: set_flag(CF, !flag(CF)); return;
     case 0xf6: case 0xf7: {
       int size = (op & 1) ? osz : 1;
@@ -753,12 +820,7 @@ void Cpu::execute() {
       int size = op == 0xfe ? 1 : osz;
       ModRM m = decode_modrm();
       switch (m.reg) {
-        case 0: case 1: {
-          bool cf = flag(CF);
-          set_rm(m, size, alu(m.reg == 0 ? 0 : 5, get_rm(m, size), 1, size));
-          set_flag(CF, cf);
-          return;
-        }
+        case 0: case 1: set_rm(m, size, incdec(m.reg == 1, get_rm(m, size), size)); return;
         case 2: { uint32_t t = get_rm(m, osz); push(eip, osz); eip = t; return; }
         case 3: {
           if (m.is_reg) raise("far call through register");
