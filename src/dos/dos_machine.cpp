@@ -126,13 +126,14 @@ void DosMachine::boot() {
 
   // Without a settings file the game writes its own defaults, which turn sound and movies
   // off (normally the original SETUP.EXE would have written the file). Start with what
-  // OpenAFU provides: a Sound Blaster 16 at 220h/IRQ 5/DMA 1, films in 15-bit colour.
+  // OpenAFU provides: a Sound Blaster 16 at 220h/IRQ 5/DMA 1, films in 320x200 15-bit colour
+  // (LO15: the film fills the screen, as on the original; the HI modes show it in a small box).
   const fs::path ini = config_.write_folder / "sttng.ini";
   std::error_code ec;
   if (!fs::exists(ini, ec)) {
     std::ofstream out(ini, std::ios::binary);
     out << "; Star Trek: The Next Generation, IBM Version.\r\n"
-           "Audio=SB16\r\nPort=0x220\r\nIRQ=0x5\r\nDMA=0x1\r\nVideo=HI15\r\nSound=ON\r\nMusic=ON\r\n"
+           "Audio=SB16\r\nPort=0x220\r\nIRQ=0x5\r\nDMA=0x1\r\nVideo=LO15\r\nSound=ON\r\nMusic=ON\r\n"
            "Voices=ON\r\nMovies=ON\r\nAdvice=0x0\r\nVolMusic=0x7fff\r\nVolSound=0x7fff\r\nDialogs=ON\r\n"
            "Scale=ON\r\nDPixel=OFF\r\nPath=.\r\nCD=.\r\nUniVESA=OFF\r\n";
   }
