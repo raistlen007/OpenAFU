@@ -84,7 +84,9 @@ const std::unordered_map<std::string, fs::path>& listing(const fs::path& dir, bo
 
 }  // namespace
 
-DosMachine::DosMachine(Config config) : config_(std::move(config)), cpu_(mem_, *this), heap_end_(kHeap + 0x100000) {}
+DosMachine::DosMachine(Config config) : config_(std::move(config)), cpu_(mem_, *this) {
+  free_[kHeap + 0x100000] = kHeapSize - 0x100000;
+}
 
 // ---------------------------------------------------------------- start-up
 
@@ -329,6 +331,38 @@ uint16_t DosMachine::new_selector(uint32_t base, uint32_t limit) {
                         0x93, uint8_t(0xc0 | ((limit >> 16) & 15)), uint8_t(base >> 24)};
   mem_.write(kGdt + 8 * k, d, 8);
   return uint16_t(k * 8);
+}
+
+// DPMI memory blocks: first fit in the heap area, page aligned, freed blocks are reused.
+uint32_t DosMachine::heap_alloc(uint32_t size) {
+  size = (std::max<uint32_t>(size, 1) + 0xfff) & ~0xfffu;
+  for (auto it = free_.begin(); it != free_.end(); ++it) {
+    if (it->second < size) continue;
+    const uint32_t at = it->first, left = it->second - size;
+    free_.erase(it);
+    if (left) free_[at + size] = left;
+    blocks_[at] = size;
+    std::vector<uint8_t> zero(size, 0);  // DPMI does not promise zeroed memory, but stale data helps nobody
+    mem_.write(at, zero.data(), zero.size());
+    return at;
+  }
+  return 0;
+}
+
+bool DosMachine::heap_free(uint32_t at) {
+  auto it = blocks_.find(at);
+  if (it == blocks_.end()) return false;
+  uint32_t start = at, size = it->second;
+  blocks_.erase(it);
+  auto next = free_.find(start + size);
+  if (next != free_.end()) { size += next->second; free_.erase(next); }
+  auto prev = free_.lower_bound(start);
+  if (prev != free_.begin()) {
+    --prev;
+    if (prev->first + prev->second == start) { start = prev->first; size += prev->second; free_.erase(prev); }
+  }
+  free_[start] = size;
+  return true;
 }
 
 // After a descriptor changes, segment registers that use it must see the new base.
@@ -581,11 +615,31 @@ void DosMachine::int31(Cpu& c) {
     case 0x0204: c.r[ECX] = 0x08; c.r[EDX] = vectors_.count(0x100 + (bx & 0xff)) ? vectors_[0x100 + (bx & 0xff)] : kIretStub; set_carry(false); return;
     case 0x0205: vectors_[0x100 + (bx & 0xff)] = c.r[EDX]; set_carry(false); return;
     case 0x0200: c.r[ECX] = 0; c.r[EDX] = 0; set_carry(false); return;
-    case 0x0501: {  // allocate memory block
+    case 0x0501: {  // allocate memory block BX:CX bytes -> address BX:CX, handle SI:DI
       uint32_t size = ((bx & 0xffff) << 16) | (cx & 0xffff);
-      uint32_t at = (heap_end_ + 0xfff) & ~0xfffu;
-      if (uint64_t(at) + size > kHeap + kHeapSize) { c.r[EAX] = 0x8013; set_carry(true); return; }
-      heap_end_ = at + size;
+      uint32_t at = heap_alloc(size);
+      if (!at) { c.r[EAX] = (c.r[EAX] & 0xffff0000u) | 0x8013; set_carry(true); return; }
+      c.r[EBX] = at >> 16; c.r[ECX] = at & 0xffff; c.r[ESI] = at >> 16; c.r[EDI] = at & 0xffff;
+      set_carry(false);
+      return;
+    }
+    case 0x0502: {  // free memory block SI:DI
+      const uint32_t handle = ((c.r[ESI] & 0xffff) << 16) | (c.r[EDI] & 0xffff);
+      if (!heap_free(handle)) { c.r[EAX] = (c.r[EAX] & 0xffff0000u) | 0x8023; set_carry(true); return; }
+      set_carry(false);
+      return;
+    }
+    case 0x0503: {  // resize memory block SI:DI to BX:CX bytes (may move)
+      const uint32_t handle = ((c.r[ESI] & 0xffff) << 16) | (c.r[EDI] & 0xffff);
+      const uint32_t size = ((bx & 0xffff) << 16) | (cx & 0xffff);
+      auto it = blocks_.find(handle);
+      if (it == blocks_.end()) { c.r[EAX] = (c.r[EAX] & 0xffff0000u) | 0x8023; set_carry(true); return; }
+      uint32_t at = heap_alloc(size);
+      if (!at) { c.r[EAX] = (c.r[EAX] & 0xffff0000u) | 0x8013; set_carry(true); return; }
+      std::vector<uint8_t> buf(std::min(size, it->second));
+      mem_.read(handle, buf.data(), buf.size());
+      mem_.write(at, buf.data(), buf.size());
+      heap_free(handle);
       c.r[EBX] = at >> 16; c.r[ECX] = at & 0xffff; c.r[ESI] = at >> 16; c.r[EDI] = at & 0xffff;
       set_carry(false);
       return;

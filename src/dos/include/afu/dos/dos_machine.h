@@ -97,7 +97,10 @@ class DosMachine : public machine::Host {
   uint32_t dta_ = 0;
   std::vector<std::filesystem::path> find_results_;
   // DPMI / memory
-  uint32_t heap_end_;
+  std::map<uint32_t, uint32_t> blocks_;  // allocated DPMI blocks: address -> size
+  std::map<uint32_t, uint32_t> free_;    // free heap ranges: address -> size
+  uint32_t heap_alloc(uint32_t size);
+  bool heap_free(uint32_t address);
   uint32_t dos_mem_next_ = 0x4000;
   int next_descriptor_ = 3;
   std::map<int, uint32_t> vectors_;  // protected-mode interrupt handlers set by the game
