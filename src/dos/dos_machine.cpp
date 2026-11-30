@@ -131,6 +131,7 @@ void DosMachine::boot() {
   cpu_.r[EAX] = 0;
   cpu_.eip = program_.entry;
   cpu_.watch_address = kShift + kGameClock;
+  if (config_.skip_title) install_title_skip();
   cpu_.watch_max_gap = kWaitingGap;
   fs::create_directories(config_.write_folder);
 
@@ -367,6 +368,21 @@ fs::path DosMachine::find_file(const std::string& dos_name) const {
     if (ok && fs::is_regular_file(cur, ec)) return cur;
   }
   return {};
+}
+
+// The title card (legaleze.spr, main/sttng.cpp 0x13c99) is a loading screen: its animation
+// advances as the game reads its resources in the background (0x21880), and Esc ends it. To skip
+// it, the card is neither drawn (0x13e6f -> 0x13f10) nor waited for (0x13f23 -> its clean-up at
+// 0x13fb4, where 0x21a7a finishes the reading); the screen stays black while the game loads. Only done when the bytes there are the ones expected (version 1.01a).
+void DosMachine::install_title_skip() {
+  const uint8_t at[] = {0x83, 0x7d, 0xf8, 0x00, 0x0f, 0x84}, to[] = {0x68, 0x8d, 0x01, 0x00, 0x00};
+  for (size_t k = 0; k < sizeof at; ++k) if (mem_.read8(kShift + 0x13f23 + uint32_t(k)) != at[k]) return;
+  for (size_t k = 0; k < sizeof to; ++k) if (mem_.read8(kShift + 0x13fb4 + uint32_t(k)) != to[k]) return;
+  const uint8_t draw[] = {0x83, 0x7d, 0xf8, 0x00, 0x0f, 0x84}, after[] = {0xb8};  // mov eax, <relocated address>
+  for (size_t k = 0; k < sizeof draw; ++k) if (mem_.read8(kShift + 0x13e6f + uint32_t(k)) != draw[k]) return;
+  for (size_t k = 0; k < sizeof after; ++k) if (mem_.read8(kShift + 0x13f10 + uint32_t(k)) != after[k]) return;
+  cpu_.add_hook(kShift + 0x13e6f, [](Cpu& c) { c.eip = kShift + 0x13f10; });  // do not load and draw the card
+  cpu_.add_hook(kShift + 0x13f23, [](Cpu& c) { c.eip = kShift + 0x13fb4; });  // nor wait for its animation
 }
 
 void DosMachine::set_carry(bool on) { cpu_.eflags = on ? (cpu_.eflags | kCF) : (cpu_.eflags & ~kCF); }

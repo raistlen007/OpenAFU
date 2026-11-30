@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
     if (!cfg.game) return 1;
   }
   cfg.log_files = std::getenv("AFU_FILES") != nullptr;
+  cfg.skip_title = std::getenv("AFU_SKIPTITLE") != nullptr;
   const double seconds = std::atof(argv[3]);
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;
   afu::dos::DosMachine m(cfg);

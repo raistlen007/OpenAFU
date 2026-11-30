@@ -6,14 +6,15 @@
 // is also saved when the window is closed (save/last.state).
 //
 // OpenAFU is portable: everything it writes stays next to the program.
-//   openafu.ini   where the game is. Either "game=<folder>" (STTNG.OVL and the game files are
-//                 looked for in that folder and its subfolders), or explicit lines
-//                 "program=<path of STTNG.OVL>" and one or more "data=<folder>" (searched in
-//                 that order). If there is no usable openafu.ini, OpenAFU asks for the folder.
+//   openafu.ini   "game=<folder, CD drive or CD image>" (asked for on the first start; hold Shift
+//                 while starting to choose again), and options: "skip_title=0" shows the title
+//                 card at start (skipped by default), "cpu=<instructions per ms>" fixes the
+//                 emulated processor speed (default: adapts). Developers can instead give
+//                 "program=<STTNG.OVL>" and "data=<folder>" lines.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
 //                 game files are never changed.
-//   openafu.log   what happened: folders used, speed, and why the game stopped. The log of
-//                 the run before is kept as openafu-previous.log.
+//   openafu.log   what happened: where the game was found, speed, and why the game stopped. The
+//                 log of the run before is kept as openafu-previous.log.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -45,6 +46,7 @@ constexpr double kSoundAhead = 150.0;  // ms of sound kept queued while the game
 // the game has real work. "cpu=<number>" fixes the speed instead.
 uint32_t g_instructions_per_ms = 30000;
 bool g_cpu_auto = true;
+bool g_skip_title = true;  // skip the "A Final Unity" title card at start (openafu.ini skip_title=0 keeps it)
 constexpr double kCpuMin = 30000, kCpuMax = 400000;
 
 // UTF-8 text <-> paths (folder names may contain any characters).
@@ -65,29 +67,6 @@ void log_line(const std::string& s) {
 }
 
 // Collect the game folder and its subfolders (two levels), and find STTNG.OVL among them.
-bool find_game(const fs::path& root, fs::path& program, std::vector<fs::path>& folders) {
-  folders.clear();
-  program.clear();
-  std::error_code ec;
-  std::vector<fs::path> all{root};
-  std::vector<fs::path> sub;
-  for (auto it = fs::recursive_directory_iterator(root, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
-    if (ec) break;
-    if (it.depth() >= 1) it.disable_recursion_pending();
-    if (it->is_directory(ec)) sub.push_back(it->path());
-  }
-  std::sort(sub.begin(), sub.end());
-  all.insert(all.end(), sub.begin(), sub.end());
-  for (const auto& d : all) {
-    for (const auto& e : fs::directory_iterator(d, ec)) {
-      std::string n = e.path().filename().string();
-      for (auto& ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
-      if (n == "STTNG.OVL" && program.empty()) program = e.path();
-    }
-  }
-  folders = all;
-  return !program.empty();
-}
 
 // PC keyboard scan codes (set 1) for SDL keys. 0x100 marks keys sent with an 0xE0 prefix.
 int scancode_for(SDL_Scancode s) {
@@ -192,50 +171,81 @@ int main(int, char**) {
   }
   g_log.open(base / "openafu.log");
   const fs::path ini = base / "openafu.ini";
-  fs::path game_root, program;
+  // openafu.ini: "game=<what the player picked>", options, and for developers "program=" + "data=".
+  std::vector<std::string> ini_lines;
+  fs::path picked, program;
   std::vector<fs::path> folders;
   {
     std::ifstream in(ini);
     std::string line;
     while (std::getline(in, line)) {
       while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-      if (line.rfind("game=", 0) == 0) game_root = from_utf8(line.substr(5));
+      ini_lines.push_back(line);
+      if (line.rfind("game=", 0) == 0) picked = from_utf8(line.substr(5));
       else if (line.rfind("program=", 0) == 0) program = from_utf8(line.substr(8));
       else if (line.rfind("data=", 0) == 0) folders.push_back(from_utf8(line.substr(5)));
       else if (line.rfind("cpu=", 0) == 0 && line.rfind("cpu=auto", 0) != 0) {
         g_instructions_per_ms = uint32_t(std::clamp(std::atoi(line.c_str() + 4), 5000, 500000));
         g_cpu_auto = false;
-      }
+      } else if (line == "skip_title=1") g_skip_title = true;
+      else if (line == "skip_title=0") g_skip_title = false;
     }
   }
+  std::shared_ptr<afu::dos::GameFiles> game;
+  std::string report;
   std::error_code ec;
-  const bool explicit_setup = !program.empty() && fs::is_regular_file(program, ec) && !folders.empty();
-  if (!explicit_setup) {
-    program.clear();
-    folders.clear();
-  }
-  while (!explicit_setup && (game_root.empty() || !find_game(game_root, program, folders))) {
-    if (!game_root.empty()) fail(window, "STTNG.OVL was not found in that folder or its subfolders. Please choose the folder of your copy of the game.");
-    FolderChoice choice;
-    SDL_ShowOpenFolderDialog(folder_chosen, &choice, window, nullptr, false);
-    while (!choice.done) {
-      SDL_Event e;
-      while (SDL_PollEvent(&e)) if (e.type == SDL_EVENT_QUIT) { SDL_Quit(); return 0; }
-      SDL_Delay(10);
+  if (!program.empty() && fs::is_regular_file(program, ec) && !folders.empty()) {
+    game = afu::dos::GameFiles::from_folders(program, folders);
+  } else {
+    // Holding Shift while OpenAFU starts asks for the game again.
+    SDL_PumpEvents();
+    const bool ask = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+    if (!picked.empty() && !ask) game = afu::dos::GameFiles::detect(picked, report);
+    if (!game && !picked.empty() && !ask) fail(window, "OpenAFU could not use the game copy it used before (" + to_utf8(picked) + "): " + report);
+    while (!game) {
+      const SDL_MessageBoxButtonData buttons[] = {
+          {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose folder..."},
+          {0, 2, "Choose CD image..."},
+          {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit"}};
+      const SDL_MessageBoxData box = {
+          SDL_MESSAGEBOX_INFORMATION, window, "OpenAFU - where is your game?",
+          "OpenAFU plays your own copy of Star Trek: The Next Generation - A Final Unity "
+          "(GOG, Steam or the original CD). Nothing is installed or changed.\n\n"
+          "Choose the folder where the game is installed, your CD drive, or a CD image file "
+          "(.cue, .iso, .bin, GOG's .gog).",
+          3, buttons, nullptr};
+      int which = 0;
+      if (!SDL_ShowMessageBox(&box, &which) || which == 0) { SDL_Quit(); return 0; }
+      FolderChoice choice;
+      if (which == 1) {
+        SDL_ShowOpenFolderDialog(folder_chosen, &choice, window, nullptr, false);
+      } else {
+        static const SDL_DialogFileFilter filters[] = {{"CD images", "cue;iso;bin;img;gog;inst;dat"}, {"All files", "*"}};
+        SDL_ShowOpenFileDialog(folder_chosen, &choice, window, filters, 2, nullptr, false);
+      }
+      while (!choice.done) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) if (e.type == SDL_EVENT_QUIT) { SDL_Quit(); return 0; }
+        SDL_Delay(10);
+      }
+      if (choice.path.empty()) continue;
+      picked = from_utf8(choice.path);
+      game = afu::dos::GameFiles::detect(picked, report);
+      if (!game) { fail(window, "The game was not found there: " + report); continue; }
+      // Remember it, keeping the other settings.
+      std::vector<std::string> out_lines{"game=" + to_utf8(picked)};
+      for (const auto& l : ini_lines) if (l.rfind("game=", 0) != 0) out_lines.push_back(l);
+      std::ofstream out(ini);
+      for (const auto& l : out_lines) out << l << "\n";
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU",
+                               ("Found your game: " + report + "\n\nOpenAFU remembers this. Hold Shift while starting OpenAFU to choose again.").c_str(), window);
     }
-    if (choice.path.empty()) { SDL_Quit(); return 0; }
-    game_root = from_utf8(choice.path);
   }
-  if (!explicit_setup) {
-    std::ofstream out(ini);
-    out << "game=" << to_utf8(game_root) << "\n";
-  }
-  log_line("program: " + to_utf8(program));
-  for (const auto& f : folders) log_line("data folder: " + to_utf8(f));
+  log_line("game: " + game->description());
 
   afu::dos::Config cfg;
-  cfg.program = program;
-  cfg.data_folders = folders;
+  cfg.game = game;
+  cfg.skip_title = g_skip_title;
   cfg.write_folder = base / "save";
   afu::dos::DosMachine machine(cfg);
   try {
