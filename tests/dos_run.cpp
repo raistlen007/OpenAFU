@@ -37,6 +37,14 @@ int main(int argc, char** argv) {
   afu::dos::DosMachine m(cfg);
   if (const char* st = std::getenv("AFU_LOAD")) m.load_state(st); else m.boot();
   if (std::getenv("AFU_NOSKIP")) m.set_skip_waiting(false);
+  // AFU_TITLEPROBE: the title card's animation frame each time its loop polls the keyboard.
+  if (std::getenv("AFU_TITLEPROBE")) {
+    m.cpu().add_probe(0x13f90 + 0x7ff0000, [&m](afu::machine::Cpu& c) {
+      const uint32_t sp = c.mem.read32(c.seg[afu::machine::SS].base + c.r[afu::machine::EBP] - 0xc);
+      std::fprintf(stderr, "%9.0f title frame %d of %d, flags %x\n", m.game_time_ms(), int(c.mem.read32(sp + 0x8c)),
+                   int(c.mem.read32(sp + 0x94)), c.mem.read32(sp + 0x38));
+    });
+  }
   // Probes (AFU_PROBE="a3ff5,a26ec"): print the registers whenever the game reaches these original addresses,
   // and the dword at +0x14 of every register that points at readable memory (script records keep an id there).
   if (const char* pr = std::getenv("AFU_PROBE")) {

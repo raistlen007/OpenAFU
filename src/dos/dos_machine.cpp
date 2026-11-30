@@ -383,40 +383,38 @@ fs::path DosMachine::find_file(const std::string& dos_name) const {
   return {};
 }
 
-// The title card (legaleze.spr, main/sttng.cpp 0x13c99) is a loading screen: its animation
-// advances as the game reads its resources in the background (0x21880), and only Esc ends it,
-// once the first part of the reading is done. With this option any key or mouse click ends it at
-// once: the card's loops (heads 0x13f3f and 0x13f69) go to its clean-up (0x13fb4), where 0x21a7a
-// finishes the reading. That key or click is not passed on, so it does not also skip the logo film
-// after it. Only done when the bytes there are the ones expected (version 1.01a).
+// The opening card (legaleze.spr, main/sttng.cpp 0x13c99) has two frames: the "A Final Unity"
+// title card with the legal notice (frame 0), then the animated Spectrum HoloByte logo (frame 1).
+// Both are paced by the background loading of the game's resources (0x21880), and only Esc ends
+// them (and only during the logo). With this option any key or mouse click during the title card
+// ends the title card at once and the logo follows as usual: the picture goes black, the card's
+// redraw callback (0x13c73) returns at once while the game finishes its first loading (0x21cf0),
+// and the wait before the logo (loop head 0x13f3f) goes straight to the logo (0x13f5b). The key or
+// click is not passed on, so it does not also end the logo. Keys during the logo behave as in the
+// original. Only done when the bytes there are the ones expected (version 1.01a).
 void DosMachine::install_title_skip() {
   struct Check { uint32_t at; std::vector<uint8_t> bytes; };
-  const Check checks[] = {{0x13f10, {0xb8}},                           // mov eax, <address>: card drawn
-                          {0x13f3f, {0x83, 0xbd, 0x38, 0xff, 0xff, 0xff, 0x0a}},  // cmp [ebp-0xc8], 10
-                          {0x13f69, {0x8d, 0x45, 0xfc}},                // lea eax, [ebp-4]
-                          {0x13fb4, {0x68, 0x8d, 0x01, 0x00, 0x00}},    // push 0x18d: clean-up
-                          {0x13c73, {0x53, 0x56, 0x57, 0x55, 0x89, 0xe5}}};  // the card's redraw callback
+  const Check checks[] = {{0x13f10, {0xb8}},                                          // mov eax, <address>: card drawn
+                          {0x13f3f, {0x83, 0xbd, 0x38, 0xff, 0xff, 0xff, 0x0a}},   // cmp [ebp-0xc8], 10
+                          {0x13f5b, {0x6a, 0x01, 0x8b, 0x45}},                     // push 1: start the logo (frame 1)
+                          {0x13c73, {0x53, 0x56, 0x57, 0x55, 0x89, 0xe5}}};        // the card's redraw callback
   for (const auto& ch : checks)
     for (size_t k = 0; k < ch.bytes.size(); ++k)
       if (mem_.read8(kShift + ch.at + uint32_t(k)) != ch.bytes[k]) return;
   cpu_.add_probe(kShift + 0x13f10, [this](Cpu&) { title_shown_ = true; });
+  cpu_.add_probe(kShift + 0x13c73, [this](Cpu& c) { if (title_skip_) c.eip = c.pop32(); });
   // A probe that moves eip runs the instruction there without that address's own probe, so the
-  // clean-up's bookkeeping is done here too.
-  auto leave = [this](Cpu& c) {
+  // bookkeeping of 0x13f5b is done here too.
+  cpu_.add_probe(kShift + 0x13f3f, [this](Cpu& c) {
     if (!title_skip_) return;
     title_shown_ = title_skip_ = false;
-    c.eip = kShift + 0x13fb4;
-  };
-  // While the game is still loading (0x21cf0) it keeps redrawing the card through the callback
-  // 0x13c73 (window update); once the player has ended the card, that callback returns at once.
-  cpu_.add_probe(kShift + 0x13c73, [this](Cpu& c) { if (title_skip_) c.eip = c.pop32(); });
-  cpu_.add_probe(kShift + 0x13f3f, leave);
-  cpu_.add_probe(kShift + 0x13f69, leave);
-  cpu_.add_probe(kShift + 0x13fb4, [this](Cpu&) { title_shown_ = title_skip_ = false; });  // the card ended by itself or by Esc
+    c.eip = kShift + 0x13f5b;
+  });
+  cpu_.add_probe(kShift + 0x13f5b, [this](Cpu&) { title_shown_ = title_skip_ = false; });  // the logo starts
 }
 
-// The player ended the title card. The game may still be loading (0x21cf0) before it reaches the
-// card's loops, so the picture goes black at once to show the press was taken.
+// The player ended the title card. The game may still be loading (0x21cf0) before the logo can
+// start, so the picture goes black at once to show the press was taken.
 void DosMachine::skip_title_now() {
   if (title_skip_) return;
   title_skip_ = true;

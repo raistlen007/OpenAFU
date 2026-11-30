@@ -8,7 +8,8 @@
 // OpenAFU is portable: everything it writes stays next to the program.
 //   openafu.ini   "game=<folder, CD drive or CD image>" (asked for on the first start; hold Shift
 //                 while starting to choose again), and options: "skip_title=0" makes the title
-//                 card wait as in the original (by default any key or click ends it), "cpu=<instructions per ms>" fixes the
+//                 card wait as in the original (by default any key or click ends it and the
+//                 Spectrum HoloByte logo follows), "cpu=<instructions per ms>" fixes the
 //                 emulated processor speed (default: adapts). Developers can instead give
 //                 "program=<STTNG.OVL>" and "data=<folder>" lines.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
