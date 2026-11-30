@@ -16,6 +16,11 @@
 //                 game files are never changed.
 //   openafu.log   what happened: where the game was found, speed, and why the game stopped. The
 //                 log of the run before is kept as openafu-previous.log.
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -148,7 +153,19 @@ void fail(SDL_Window* w, const std::string& msg) {
 
 }  // namespace
 
+// Is Shift held down right now? SDL only knows keys pressed while its window has the focus, and
+// the player presses Shift before OpenAFU's window exists, so ask the system directly.
+bool shift_held() {
+#ifdef _WIN32
+  return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+#else
+  SDL_PumpEvents();
+  return (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+#endif
+}
+
 int main(int, char**) {
+  const bool shift_at_start = shift_held();  // "choose the game again"
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return 1;
@@ -199,8 +216,7 @@ int main(int, char**) {
     game = afu::dos::GameFiles::from_folders(program, folders);
   } else {
     // Holding Shift while OpenAFU starts asks for the game again.
-    SDL_PumpEvents();
-    const bool ask = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+    const bool ask = shift_at_start || shift_held();
     if (!picked.empty() && !ask) game = afu::dos::GameFiles::detect(picked, report);
     if (!game && !picked.empty() && !ask) fail(window, "OpenAFU could not use the game copy it used before (" + to_utf8(picked) + "): " + report);
     while (!game) {
