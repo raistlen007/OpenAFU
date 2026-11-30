@@ -85,6 +85,11 @@ int main(int argc, char** argv) {
       auto arg = [&](int k) { return c.mem.read32(sp + 4 + 4 * uint32_t(k)); };
       const uint32_t v = arg(0), n = arg(3);
       std::fprintf(stderr, "%9.0f poly mat=%x flags=%x n=%u shade=%x:", m.game_time_ms(), arg(1), arg(2), n, arg(4));
+      if ((arg(2) & 0x1f) != 7) {
+        std::fprintf(stderr, " material[");
+        for (uint32_t k = 0; k < 8; ++k) std::fprintf(stderr, " %x", c.mem.read32(arg(1) + 4 * k));
+        std::fprintf(stderr, " ]");
+      }
       for (uint32_t i = 0; i < n && i < 12; ++i) {
         std::fprintf(stderr, " [");
         for (int k = 0; k < 7; ++k) std::fprintf(stderr, "%s%d", k ? " " : "", int(c.mem.read32(v + i * 0x1c + uint32_t(k) * 4)));
@@ -302,6 +307,16 @@ int main(int argc, char** argv) {
           for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x) rgb[size_t(y) * W + x] = pal[vga[size_t(y / s) * 640 + size_t(x / s)]];
         scene.render_rgb(scene.last_frame(), s, rgb, W, H, vga.size() == 640 * 480 ? vga.data() : nullptr, pal);
+        {  // the same frame for the OpenGL drawing (afu-gl-test): <stem>.gpu and <stem>.screen
+          afu::dos::GpuFrame g;
+          if (vga.size() == 640 * 480 && scene.build_gpu(scene.last_frame(), vga.data(), g)) {
+            g.save(stem + ".gpu");
+            std::FILE* f = std::fopen((stem + ".screen").c_str(), "wb");
+            std::fwrite(vga.data(), 1, vga.size(), f);
+            std::fwrite(pal, 4, 256, f);
+            std::fclose(f);
+          }
+        }
         std::vector<uint32_t> layer;
         int rect[4] = {};
         const auto t0 = std::chrono::steady_clock::now();

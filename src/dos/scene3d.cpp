@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace afu::dos {
@@ -73,6 +74,7 @@ void Scene3D::on_polygon(Cpu& c) {
   p.snapshot = int(building_.snapshots.size()) - 1;
   if (mode == 5 || mode == 11) {
     p.tex_width = int32_t(mem_.read32(material + 0xc));
+    p.tex_height = int32_t(mem_.read32(material + 0x10));
     p.texture = mem_.read32(material + 0x14);
   } else {
     p.colour = mem_.read8(shift_ + kColourTable + (material & 0x7fff));
@@ -305,6 +307,120 @@ bool Scene3D::render_layer(const Frame& f, int scale, const uint8_t* screen, con
       layer[k] = palette[idx[k]];
     }
   return true;
+}
+
+bool Scene3D::build_gpu(const Frame& f, const uint8_t* screen, GpuFrame& out) const {
+  out.triangles.clear();
+  out.textures.clear();
+  if (f.polygons.empty() || f.shown.size() != 640 * 480) return false;
+  mem_.read(shift_ + kShadeTable, out.shade.data(), out.shade.size());
+  // Where the 3D must not show: in each view's area, what changed after its 3D began (drawn over
+  // it), and anywhere the screen no longer shows this frame.
+  out.hidden.assign(640 * 480, 0);
+  if (screen)
+    for (size_t i = 0; i < out.hidden.size(); ++i) out.hidden[i] = screen[i] != f.shown[i];
+  if (replace_) {
+    std::vector<std::array<int, 4>> area(f.snapshots.size(), {640, 480, -1, -1});
+    for (const Polygon& p : f.polygons) {
+      const int64_t dv = int64_t(p.view) - int64_t(f.base);
+      if (dv < 0 || p.snapshot < 0) continue;
+      auto& a = area[size_t(p.snapshot)];
+      for (const Vertex& v : p.v) {
+        a[0] = std::min(a[0], int(dv % 640) + int(std::floor(v.x)) - 1);
+        a[1] = std::min(a[1], int(dv / 640) + int(std::floor(v.y)) - 1);
+        a[2] = std::max(a[2], int(dv % 640) + int(std::ceil(v.x)) + 1);
+        a[3] = std::max(a[3], int(dv / 640) + int(std::ceil(v.y)) + 1);
+      }
+    }
+    for (size_t k = 0; k < area.size(); ++k) {
+      const auto& a = area[k];
+      for (int y = std::max(a[1], 0); y <= std::min(a[3], 479); ++y)
+        for (int x = std::max(a[0], 0); x <= std::min(a[2], 639); ++x) {
+          const size_t i = size_t(y) * 640 + size_t(x);
+          if (f.shown[i] != f.snapshots[k][i]) out.hidden[i] = 1;
+        }
+    }
+  }
+  std::map<std::pair<uint32_t, int32_t>, int> textures;  // (pixels, width) -> index
+  for (const Polygon& p : f.polygons) {
+    const int64_t dv = int64_t(p.view) - int64_t(f.base);
+    if (dv < 0) continue;
+    const float ox = float(dv % 640), oy = float(dv / 640);
+    int tex = -1;
+    if (p.mode != 7) {
+      if (p.tex_width <= 0 || p.tex_height <= 0 || p.tex_width > 1024 || p.tex_height > 1024) continue;
+      auto [it, added] = textures.try_emplace({p.texture, p.tex_width}, int(out.textures.size()));
+      if (added) {
+        GpuFrame::Texture t;
+        t.width = p.tex_width;
+        t.height = p.tex_height;
+        t.pixels.resize(size_t(t.width) * size_t(t.height));
+        mem_.read(p.texture, t.pixels.data(), t.pixels.size());
+        uint64_t h = 1469598103934665603ull ^ (uint64_t(t.width) << 32 | uint32_t(t.height));
+        for (uint8_t b : t.pixels) h = (h ^ b) * 1099511628211ull;
+        t.key = h;
+        out.textures.push_back(std::move(t));
+      }
+      tex = it->second;
+    }
+    // Translucent: the new colour's weight is its table row, 64 - shade/256 of 64.
+    const float alpha = p.blend_src ? float((p.blend_src - (shift_ + kBlendTables)) / 0x200) / 64.0f : 1.0f;
+    for (size_t k = 1; k + 1 < p.v.size(); ++k) {
+      GpuFrame::Triangle t;
+      const Vertex* c[3] = {&p.v[0], &p.v[k], &p.v[k + 1]};
+      for (int i = 0; i < 3; ++i)
+        t.v[i] = {float(c[i]->x) + ox, float(c[i]->y) + oy, float(c[i]->z) / 1048576.0f, float(c[i]->light),
+                  float(c[i]->u) / 65536.0f, float(c[i]->v) / 65536.0f};
+      t.texture = tex;
+      t.mode = uint8_t(p.mode);
+      t.colour = p.colour;
+      t.alpha = alpha;
+      out.triangles.push_back(t);
+    }
+  }
+  return !out.triangles.empty();
+}
+
+// A simple file of the frame, for testing the graphics-card drawing away from the game.
+bool GpuFrame::save(const std::string& path) const {
+  std::FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return false;
+  auto put = [&](const void* d, size_t n) { std::fwrite(d, 1, n, f); };
+  const uint32_t nt = uint32_t(triangles.size()), nx = uint32_t(textures.size());
+  put("AFG1", 4);
+  put(&nt, 4);
+  put(triangles.data(), triangles.size() * sizeof(Triangle));
+  put(&nx, 4);
+  for (const Texture& t : textures) {
+    put(&t.key, 8); put(&t.width, 4); put(&t.height, 4); put(t.pixels.data(), t.pixels.size());
+  }
+  put(hidden.data(), hidden.size());
+  put(shade.data(), shade.size());
+  std::fclose(f);
+  return true;
+}
+
+bool GpuFrame::load(const std::string& path) {
+  std::FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) return false;
+  auto get = [&](void* d, size_t n) { return std::fread(d, 1, n, f) == n; };
+  char magic[4];
+  uint32_t nt = 0, nx = 0;
+  bool ok = get(magic, 4) && std::memcmp(magic, "AFG1", 4) == 0 && get(&nt, 4);
+  if (ok) { triangles.resize(nt); ok = get(triangles.data(), nt * sizeof(Triangle)) && get(&nx, 4); }
+  if (ok) {
+    textures.resize(nx);
+    for (Texture& t : textures) {
+      ok = ok && get(&t.key, 8) && get(&t.width, 4) && get(&t.height, 4);
+      if (!ok) break;
+      t.pixels.resize(size_t(t.width) * size_t(t.height));
+      ok = get(t.pixels.data(), t.pixels.size());
+    }
+  }
+  hidden.resize(640 * 480);
+  ok = ok && get(hidden.data(), hidden.size()) && get(shade.data(), shade.size());
+  std::fclose(f);
+  return ok;
 }
 
 }  // namespace afu::dos

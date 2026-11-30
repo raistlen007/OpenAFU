@@ -29,12 +29,45 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "afu/machine/cpu.h"
 #include "afu/machine/memory.h"
 
 namespace afu::dos {
+
+// One frame of the game's 3D, ready for a graphics card: triangles in screen pixels with the
+// texture, colour and lighting rules of the original (see Scene3D), the textures they use, and the
+// screen pixels where the 3D must not show (the game drew over it afterwards, or the screen has
+// changed since).
+struct GpuFrame {
+  struct Vertex {
+    float x, y;      // screen pixels (640 x 480), sub-pixel
+    float depth;     // 0..1, greater is nearer (1/z)
+    float light;     // 16.16 as the game has it: shade row (light + 0x800) >> 12
+    float u, v;      // texels
+  };
+  struct Triangle {
+    Vertex v[3];
+    int texture = -1;   // index in textures, modes 5 and 11
+    uint8_t mode = 0;   // 5 textured + lit, 7 one colour + lit, 11 textured unlit (texel 0 see-through)
+    uint8_t colour = 0; // palette index, mode 7
+    float alpha = 1;    // weight of the new colour; below 1 for translucent polygons
+  };
+  struct Texture {
+    uint64_t key = 0;   // changes when the pixels do
+    int width = 0, height = 0;
+    std::vector<uint8_t> pixels;  // palette indices
+  };
+  std::vector<Triangle> triangles;
+  std::vector<Texture> textures;
+  std::vector<uint8_t> hidden;          // 640 x 480
+  std::array<uint8_t, 33 * 256> shade{};  // the game's shade table (row per light level)
+
+  bool save(const std::string& path) const;
+  bool load(const std::string& path);
+};
 
 class Scene3D {
  public:
@@ -48,7 +81,8 @@ class Scene3D {
   struct Polygon {
     int mode = 0;                 // 5 textured, 7 one colour, 11 textured unlit
     uint32_t blend_dst = 0, blend_src = 0;  // translucent: the two 16-bit tables (guest addresses), else 0
-    uint32_t texture = 0;         // texture pixels (guest address), mode 5
+    uint32_t texture = 0;         // texture pixels (guest address), modes 5 and 11
+    int32_t tex_height = 0;
     int32_t tex_width = 0;
     uint8_t colour = 0;           // palette index, mode 7
     uint32_t view = 0;            // guest address of the view's top-left pixel in the back buffer
@@ -92,6 +126,9 @@ class Scene3D {
   // 640 x 480 colour indices shown now) a place that changed since that frame. False: nothing.
   bool render_layer(const Frame& f, int scale, const uint8_t* screen, const uint32_t palette[256],
                     std::vector<uint32_t>& layer, int rect[4]) const;
+
+  // The frame for a graphics card (GpuFrame); `screen` as for render_layer. False: nothing to draw.
+  bool build_gpu(const Frame& f, const uint8_t* screen, GpuFrame& out) const;
 
   uint64_t captured() const { return captured_; }
 

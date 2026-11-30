@@ -10,9 +10,9 @@
 //                 while starting to choose again), and options: "skip_title=0" makes the title
 //                 card wait as in the original (by default any key or click ends it and the
 //                 Spectrum HoloByte logo follows), "cpu=<instructions per ms>" fixes the
-//                 emulated processor speed (default: adapts), "hires3d=0" draws the space combat
-//                 at the original resolution ("hires3d=<2-6>" fixes how many times sharper;
-//                 default: as sharp as the window). Developers can instead give
+//                 emulated processor speed (default: adapts), "hires3d=0" leaves the space
+//                 combat's 3D to the game (original resolution) instead of the graphics card.
+//                 Developers can instead give
 //                 "program=<STTNG.OVL>" and "data=<folder>" lines.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
 //                 game files are never changed.
@@ -40,6 +40,7 @@
 
 #include "afu/dos/dos_machine.h"
 #include "afu/dos/scene3d.h"
+#include "gl_view.h"
 
 namespace fs = std::filesystem;
 
@@ -174,17 +175,40 @@ int main(int, char**) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return 1;
   }
-  SDL_Window* window = SDL_CreateWindow("OpenAFU - Star Trek: The Next Generation, A Final Unity", kW * 2, kH * 2, SDL_WINDOW_RESIZABLE);
-  SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
-  if (!renderer) {
+  // The picture is drawn with OpenGL (gl_view.h: the space combat's 3D on the graphics card, with
+  // smoothed edges); if the graphics driver cannot, with SDL's own renderer.
+  const char* title = "OpenAFU - Star Trek: The Next Generation, A Final Unity";
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+  SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+  SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+  SDL_Window* window = SDL_CreateWindow(title, kW * 2, kH * 2, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+  if (!window) {  // no smoothing then
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
+    window = SDL_CreateWindow(title, kW * 2, kH * 2, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+  }
+  if (!window) window = SDL_CreateWindow(title, kW * 2, kH * 2, SDL_WINDOW_RESIZABLE);
+  afu::platform::GlView glview;
+  std::string gl_problem;
+  const bool use_gl = window && !std::getenv("AFU_NO_GL") && glview.init(window);
+  if (!use_gl) gl_problem = glview.error();
+  if (use_gl) SDL_GL_SetSwapInterval(1);
+  SDL_Renderer* renderer = window && !use_gl ? SDL_CreateRenderer(window, nullptr) : nullptr;
+  if (!window || (!use_gl && !renderer)) {
     SDL_Log("window failed: %s", SDL_GetError());
     SDL_Quit();
     return 1;
   }
-  SDL_SetRenderLogicalPresentation(renderer, kW, kH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-  SDL_SetRenderVSync(renderer, 1);
-  SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH);
-  SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+  SDL_Texture* texture = nullptr;
+  if (renderer) {
+    SDL_SetRenderLogicalPresentation(renderer, kW, kH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    SDL_SetRenderVSync(renderer, 1);
+    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH);
+    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+  }
 
   const fs::path base = program_folder();
   {
@@ -268,6 +292,8 @@ int main(int, char**) {
     }
   }
   log_line("game: " + game->description());
+  log_line(use_gl ? "drawing: OpenGL (space combat 3D on the graphics card)"
+                  : "drawing: SDL renderer (OpenGL not available: " + gl_problem + ")");
 
   afu::dos::Config cfg;
   cfg.game = game;
@@ -287,6 +313,7 @@ int main(int, char**) {
   SDL_Texture* layer_texture = nullptr;
   int layer_w = 0, layer_h = 0;
   std::vector<uint32_t> layer, padded;
+  afu::dos::GpuFrame gpu_frame;
   std::vector<uint8_t> indices;
   uint32_t palette[256];
   SDL_HideCursor();  // the game draws its own pointer
@@ -385,7 +412,9 @@ int main(int, char**) {
           break;
         }
         case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
-          SDL_ConvertEventToRenderCoordinates(renderer, &e);
+          if (renderer) SDL_ConvertEventToRenderCoordinates(renderer, &e);
+          else if (e.type == SDL_EVENT_MOUSE_MOTION) glview.to_game(e.motion.x, e.motion.y, e.motion.x, e.motion.y);
+          else glview.to_game(e.button.x, e.button.y, e.button.x, e.button.y);
           if (e.type == SDL_EVENT_MOUSE_MOTION) { mx = e.motion.x; my = e.motion.y; }
           else {
             mx = e.button.x; my = e.button.y;
@@ -454,7 +483,8 @@ int main(int, char**) {
     }
     if (machine.finished()) {
       log_line("stopped: " + machine.stop_reason());
-      if (machine.stop_reason() != "the game ended (exit code 0)") fail(window, machine.stop_reason());
+      // A normal quit (exit code 0) closes quietly, whatever the game printed on the way out.
+      if (machine.stop_reason().rfind("the game ended (exit code 0)", 0) != 0) fail(window, machine.stop_reason());
       running = false;
     }
 
@@ -477,6 +507,12 @@ int main(int, char**) {
     }
     int fw = kW, fh = kH;
     machine.frame(rgb, fw, fh, &indices, palette);
+    if (use_gl) {
+      const bool three_d = g_hires3d != 0 && scene.active() && fw == kW && fh == kH && indices.size() == size_t(kW) * kH &&
+                           scene.build_gpu(scene.last_frame(), indices.data(), gpu_frame);
+      glview.present(rgb.data(), fw, fh, three_d ? &gpu_frame : nullptr, palette);
+      continue;
+    }
     if (fw != tex_w || fh != tex_h) {  // the films can use another video mode
       SDL_DestroyTexture(texture);
       texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, fw, fh);
@@ -523,8 +559,8 @@ int main(int, char**) {
   watchdog.join();
   if (audio) SDL_DestroyAudioStream(audio);
   if (layer_texture) SDL_DestroyTexture(layer_texture);
-  SDL_DestroyTexture(texture);
-  SDL_DestroyRenderer(renderer);
+  if (texture) SDL_DestroyTexture(texture);
+  if (renderer) SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);
   SDL_Quit();
   return 0;
