@@ -45,6 +45,25 @@ int main(int argc, char** argv) {
                    int(c.mem.read32(sp + 0x94)), c.mem.read32(sp + 0x38));
     });
   }
+  // AFU_POLYS=n: print the first n polygons handed to the 3D rasterizer (0xbcd70, cdecl:
+  // vertices, material, flags, count, shade), with every vertex as 7 dwords.
+  if (const char* pn = std::getenv("AFU_POLYS")) {
+    static int left = std::atoi(pn);
+    m.cpu().add_probe(0xbcd70 + 0x7ff0000, [&m](afu::machine::Cpu& c) {
+      if (left <= 0) return;
+      --left;
+      const uint32_t sp = c.seg[afu::machine::SS].base + c.r[afu::machine::ESP];
+      auto arg = [&](int k) { return c.mem.read32(sp + 4 + 4 * uint32_t(k)); };
+      const uint32_t v = arg(0), n = arg(3);
+      std::fprintf(stderr, "%9.0f poly mat=%x flags=%x n=%u shade=%x:", m.game_time_ms(), arg(1), arg(2), n, arg(4));
+      for (uint32_t i = 0; i < n && i < 12; ++i) {
+        std::fprintf(stderr, " [");
+        for (int k = 0; k < 7; ++k) std::fprintf(stderr, "%s%d", k ? " " : "", int(c.mem.read32(v + i * 0x1c + uint32_t(k) * 4)));
+        std::fprintf(stderr, "]");
+      }
+      std::fprintf(stderr, "\n");
+    });
+  }
   // Probes (AFU_PROBE="a3ff5,a26ec"): print the registers whenever the game reaches these original addresses,
   // and the dword at +0x14 of every register that points at readable memory (script records keep an id there).
   if (const char* pr = std::getenv("AFU_PROBE")) {
