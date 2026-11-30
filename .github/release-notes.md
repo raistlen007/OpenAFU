@@ -17,4 +17,4 @@ On the first start, OpenAFU asks where your game is (a folder, CD drive or CD im
 ### Known problems
 - Battles with several ships can be slow.
 - The Linux version has not been tested with the game yet.
-- This is an alpha, so expect bugs. Please report them with `openafu.log`, and if you can, an F12 snapshot (see the README).
+- This is an alpha, so expect bugs. Please tell us on Discord (https://discord.gg/N8wuwK5hF), with `openafu.log` and, if you can, an F12 snapshot (see the README).

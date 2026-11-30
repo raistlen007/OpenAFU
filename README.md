@@ -55,13 +55,15 @@ OpenAFU writes this file next to the program the first time it starts. You can a
 - There is no **Mac** version yet.
 - This is an alpha, so other bugs are likely.
 
-## Reporting a problem
+## Community and reporting problems
 
-Please open an [issue](https://github.com/raistlen007/OpenAFU/issues) and attach:
+Questions, ideas or a bug? **Join us on Discord: https://discord.gg/N8wuwK5hF**
+
+When you report a problem, please bring:
 - `openafu.log` from the program's folder. It shows what happened, and the log of the run before is kept as `openafu-previous.log`.
-- If you can, a snapshot: press **F12** right when the problem is visible, then attach `save/snapshot.state`. When the window is closed, OpenAFU also saves `save/last.state`.
+- If you can, a snapshot: press **F12** right when the problem is visible, then share `save/snapshot.state`. When the window is closed, OpenAFU also saves `save/last.state`.
 
-Do not attach any of the game's own files.
+Please don't share any of the game's own files.
 
 ## How it works (for the curious)
 
