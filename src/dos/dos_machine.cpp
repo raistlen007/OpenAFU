@@ -269,6 +269,13 @@ void DosMachine::mouse(int x, int y, int buttons) {
   // The game sets the driver's range to 8 units per pixel (0..5112 x 0..3832).
   const int mx = x * (mouse_max_x_ + 1) / kWidth, my = y * (mouse_max_y_ + 1) / kHeight;
   uint32_t events = 0;
+  if (title_shown_) {  // see install_title_skip: a click ends the title card and is not passed on
+    if (buttons & ~mouse_buttons_ & 3) skip_title_now();
+    mouse_x_ = mx;
+    mouse_y_ = my;
+    mouse_buttons_ = buttons;
+    return;
+  }
   if (mx != mouse_x_ || my != mouse_y_) events |= 1;
   for (int b = 0; b < 2; ++b) {
     const int m = 1 << b;
@@ -307,7 +314,13 @@ bool DosMachine::call_mouse_handler(uint32_t events) {
   return true;
 }
 
-void DosMachine::key(uint8_t scancode) { keys_.push_back(scancode); }
+void DosMachine::key(uint8_t scancode) {
+  if (title_shown_) {  // see install_title_skip: a key press ends the title card and is not passed on
+    if (!(scancode & 0x80) && scancode != 0xe0) skip_title_now();
+    return;
+  }
+  keys_.push_back(scancode);
+}
 
 // ---------------------------------------------------------------- helpers
 
@@ -371,18 +384,44 @@ fs::path DosMachine::find_file(const std::string& dos_name) const {
 }
 
 // The title card (legaleze.spr, main/sttng.cpp 0x13c99) is a loading screen: its animation
-// advances as the game reads its resources in the background (0x21880), and Esc ends it. To skip
-// it, the card is neither drawn (0x13e6f -> 0x13f10) nor waited for (0x13f23 -> its clean-up at
-// 0x13fb4, where 0x21a7a finishes the reading); the screen stays black while the game loads. Only done when the bytes there are the ones expected (version 1.01a).
+// advances as the game reads its resources in the background (0x21880), and only Esc ends it,
+// once the first part of the reading is done. With this option any key or mouse click ends it at
+// once: the card's loops (heads 0x13f3f and 0x13f69) go to its clean-up (0x13fb4), where 0x21a7a
+// finishes the reading. That key or click is not passed on, so it does not also skip the logo film
+// after it. Only done when the bytes there are the ones expected (version 1.01a).
 void DosMachine::install_title_skip() {
-  const uint8_t at[] = {0x83, 0x7d, 0xf8, 0x00, 0x0f, 0x84}, to[] = {0x68, 0x8d, 0x01, 0x00, 0x00};
-  for (size_t k = 0; k < sizeof at; ++k) if (mem_.read8(kShift + 0x13f23 + uint32_t(k)) != at[k]) return;
-  for (size_t k = 0; k < sizeof to; ++k) if (mem_.read8(kShift + 0x13fb4 + uint32_t(k)) != to[k]) return;
-  const uint8_t draw[] = {0x83, 0x7d, 0xf8, 0x00, 0x0f, 0x84}, after[] = {0xb8};  // mov eax, <relocated address>
-  for (size_t k = 0; k < sizeof draw; ++k) if (mem_.read8(kShift + 0x13e6f + uint32_t(k)) != draw[k]) return;
-  for (size_t k = 0; k < sizeof after; ++k) if (mem_.read8(kShift + 0x13f10 + uint32_t(k)) != after[k]) return;
-  cpu_.add_hook(kShift + 0x13e6f, [](Cpu& c) { c.eip = kShift + 0x13f10; });  // do not load and draw the card
-  cpu_.add_hook(kShift + 0x13f23, [](Cpu& c) { c.eip = kShift + 0x13fb4; });  // nor wait for its animation
+  struct Check { uint32_t at; std::vector<uint8_t> bytes; };
+  const Check checks[] = {{0x13f10, {0xb8}},                           // mov eax, <address>: card drawn
+                          {0x13f3f, {0x83, 0xbd, 0x38, 0xff, 0xff, 0xff, 0x0a}},  // cmp [ebp-0xc8], 10
+                          {0x13f69, {0x8d, 0x45, 0xfc}},                // lea eax, [ebp-4]
+                          {0x13fb4, {0x68, 0x8d, 0x01, 0x00, 0x00}},    // push 0x18d: clean-up
+                          {0x13c73, {0x53, 0x56, 0x57, 0x55, 0x89, 0xe5}}};  // the card's redraw callback
+  for (const auto& ch : checks)
+    for (size_t k = 0; k < ch.bytes.size(); ++k)
+      if (mem_.read8(kShift + ch.at + uint32_t(k)) != ch.bytes[k]) return;
+  cpu_.add_probe(kShift + 0x13f10, [this](Cpu&) { title_shown_ = true; });
+  // A probe that moves eip runs the instruction there without that address's own probe, so the
+  // clean-up's bookkeeping is done here too.
+  auto leave = [this](Cpu& c) {
+    if (!title_skip_) return;
+    title_shown_ = title_skip_ = false;
+    c.eip = kShift + 0x13fb4;
+  };
+  // While the game is still loading (0x21cf0) it keeps redrawing the card through the callback
+  // 0x13c73 (window update); once the player has ended the card, that callback returns at once.
+  cpu_.add_probe(kShift + 0x13c73, [this](Cpu& c) { if (title_skip_) c.eip = c.pop32(); });
+  cpu_.add_probe(kShift + 0x13f3f, leave);
+  cpu_.add_probe(kShift + 0x13f69, leave);
+  cpu_.add_probe(kShift + 0x13fb4, [this](Cpu&) { title_shown_ = title_skip_ = false; });  // the card ended by itself or by Esc
+}
+
+// The player ended the title card. The game may still be loading (0x21cf0) before it reaches the
+// card's loops, so the picture goes black at once to show the press was taken.
+void DosMachine::skip_title_now() {
+  if (title_skip_) return;
+  title_skip_ = true;
+  std::vector<uint8_t> zero(0x10000, 0);
+  for (uint32_t off = 0; off < 0x100000; off += 0x10000) mem_.write(kFrame + off, zero.data(), zero.size());
 }
 
 void DosMachine::set_carry(bool on) { cpu_.eflags = on ? (cpu_.eflags | kCF) : (cpu_.eflags & ~kCF); }

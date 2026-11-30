@@ -7,8 +7,8 @@
 //
 // OpenAFU is portable: everything it writes stays next to the program.
 //   openafu.ini   "game=<folder, CD drive or CD image>" (asked for on the first start; hold Shift
-//                 while starting to choose again), and options: "skip_title=0" shows the title
-//                 card at start (skipped by default), "cpu=<instructions per ms>" fixes the
+//                 while starting to choose again), and options: "skip_title=0" makes the title
+//                 card wait as in the original (by default any key or click ends it), "cpu=<instructions per ms>" fixes the
 //                 emulated processor speed (default: adapts). Developers can instead give
 //                 "program=<STTNG.OVL>" and "data=<folder>" lines.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
@@ -46,7 +46,7 @@ constexpr double kSoundAhead = 150.0;  // ms of sound kept queued while the game
 // the game has real work. "cpu=<number>" fixes the speed instead.
 uint32_t g_instructions_per_ms = 30000;
 bool g_cpu_auto = true;
-bool g_skip_title = true;  // skip the "A Final Unity" title card at start (openafu.ini skip_title=0 keeps it)
+bool g_skip_title = true;  // any key or click ends the title card (openafu.ini skip_title=0: only Esc, as originally)
 constexpr double kCpuMin = 30000, kCpuMax = 400000;
 
 // UTF-8 text <-> paths (folder names may contain any characters).

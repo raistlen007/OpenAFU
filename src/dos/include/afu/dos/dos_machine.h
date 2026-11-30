@@ -28,7 +28,7 @@ struct Config {
   std::filesystem::path write_folder;                // sttng.ini, saved games
   bool log_calls = false;                            // print every DOS/DPMI/BIOS call
   bool log_files = false;                            // print every file the game opens
-  bool skip_title = false;                           // go past the "A Final Unity" title card at start
+  bool skip_title = false;                           // any key or click ends the "A Final Unity" title card
 };
 
 class DosMachine : public machine::Host {
@@ -97,6 +97,7 @@ class DosMachine : public machine::Host {
   std::string read_string(uint32_t address) const;
   std::filesystem::path find_file(const std::string& dos_name) const;
   void install_title_skip();
+  void skip_title_now();
   std::filesystem::path write_path(const std::string& dos_name) const;
   uint16_t new_selector(uint32_t base, uint32_t limit);
   void set_carry(bool on);
@@ -125,6 +126,7 @@ class DosMachine : public machine::Host {
   // DOS
   struct OpenFile { std::unique_ptr<File> f; std::string where; bool write = false; };  // where: "game:<name>" or "disk:<path>"
   std::map<int, OpenFile> files_;
+  bool title_shown_ = false, title_skip_ = false;  // see install_title_skip
   uint32_t dta_ = 0;
   std::vector<std::pair<std::string, int64_t>> find_results_;  // name, size
   // DPMI / memory
