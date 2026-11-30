@@ -4,8 +4,6 @@
 
 OpenAFU runs the original game, from your own copy, in a normal window. It does not need an installer or any setup. It also adds a few optional improvements, such as space combat drawn by your graphics card at full resolution.
 
-> **Version 0.1.0-alpha.** This is an early test release. The whole game should be playable, but expect bugs. Please report them (see below).
-
 OpenAFU contains **no game files**. You need your own copy of the game: the CD-ROM, a CD image, or the GOG release.
 
 ## Getting started
