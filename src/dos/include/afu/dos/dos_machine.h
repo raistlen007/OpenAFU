@@ -51,7 +51,10 @@ class DosMachine : public machine::Host {
   // Picture in the current video mode as 0xFFRRGGBB pixels. The game runs in 640x480 with
   // 256 colours; its films may switch to a high-colour mode (15, 16 or 24 bits per pixel).
   static constexpr int kWidth = 640, kHeight = 480;
+  static constexpr uint32_t kProgramShift = 0x7ff0000;  // where the game program is loaded (see dos_machine.cpp)
   void frame(std::vector<uint32_t>& rgb, int& width, int& height);
+  // Same, also giving the colour indices and the palette (0xAARRGGBB) when the mode has 256 colours.
+  void frame(std::vector<uint32_t>& rgb, int& width, int& height, std::vector<uint8_t>* indices, uint32_t* palette);
 
   // Sound played since the last call: stereo 16-bit samples at `rate` per second.
   void audio(std::vector<int16_t>& stereo, int& rate) { sb_.drain(stereo, rate); }

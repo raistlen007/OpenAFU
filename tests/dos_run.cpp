@@ -13,6 +13,7 @@
 #include <string>
 
 #include "afu/dos/dos_machine.h"
+#include "afu/dos/scene3d.h"
 
 int main(int argc, char** argv) {
   if (argc < 6) {
@@ -45,6 +46,15 @@ int main(int argc, char** argv) {
                    int(c.mem.read32(sp + 0x94)), c.mem.read32(sp + 0x38));
     });
   }
+  // AFU_R3D=scale[:replace]: native 3D drawing (scene3d.h). Each "ms:g" event writes, from the last
+  // complete frame, <out>.<ms>.orig.ppm (the game's back buffer), .r1.ppm (redrawn at 1x over it, with
+  // a count of differing pixels) and .rN.ppm (redrawn at N x over an enlarged copy).
+  static afu::dos::Scene3D scene(m.memory(), 0x7ff0000);
+  int r3d_scale = 0;
+  if (const char* r = std::getenv("AFU_R3D")) {
+    r3d_scale = std::atoi(r);
+    scene.attach(m.cpu(), std::string(r).find("replace") != std::string::npos);
+  }
   // AFU_POLYS=n: print the first n polygons handed to the 3D rasterizer (0xbcd70, cdecl:
   // vertices, material, flags, count, shade), with every vertex as 7 dwords.
   if (const char* pn = std::getenv("AFU_POLYS")) {
@@ -62,6 +72,21 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "]");
       }
       std::fprintf(stderr, "\n");
+    });
+  }
+  // AFU_SPANS=n: the first n span-filler calls of textured mode 5 (0xd5c34): the polygon set-up
+  // record at [0x236f50] (fields +0x14 .. +0xe8) to learn the lighting/texture addressing.
+  if (const char* sn = std::getenv("AFU_SPANS")) {
+    static int left = std::atoi(sn);
+    m.cpu().add_probe(0xd5c34 + 0x7ff0000, [&m](afu::machine::Cpu& c) {
+      if (left <= 0) return;
+      --left;
+      const uint32_t rec = c.mem.read32(0x236f50 + 0x7ff0000);
+      std::fprintf(stderr, "span rec=%x:", rec);
+      for (uint32_t o = 0x14; o <= 0xe8; o += 4) std::fprintf(stderr, " %x=%x", o, c.mem.read32(rec + o));
+      std::fprintf(stderr, " | c4=%x cc=%x b4=%x b8=%x ac=%x d8=%x\n", c.mem.read32(0x2370c4 + 0x7ff0000),
+                   c.mem.read32(0x2370cc + 0x7ff0000), c.mem.read32(0x2370b4 + 0x7ff0000), c.mem.read32(0x2370b8 + 0x7ff0000),
+                   c.mem.read32(0x2370ac + 0x7ff0000), c.mem.read32(0x2370d8 + 0x7ff0000));
     });
   }
   // Probes (AFU_PROBE="a3ff5,a26ec"): print the registers whenever the game reaches these original addresses,
@@ -190,6 +215,85 @@ int main(int argc, char** argv) {
         if (v >= 0x8000000 && v < 0x80e0000) std::fprintf(stderr, " %x", v - 0x7ff0000);
       }
       std::fprintf(stderr, "\n");
+    }
+    else if (ev.kind == 'd') {  // "ms:d:address:length": raw bytes of game memory (original address) to <out>.<address>.bin
+      std::vector<uint8_t> buf(size_t(ev.b));
+      m.memory().read(uint32_t(ev.a) + 0x7ff0000, buf.data(), buf.size());
+      char name[64];
+      std::snprintf(name, sizeof name, ".%x.bin", uint32_t(ev.a));
+      std::FILE* f = std::fopen((std::string(argv[4]) + name).c_str(), "wb");
+      std::fwrite(buf.data(), 1, buf.size(), f);
+      std::fclose(f);
+    }
+    else if (ev.kind == 'g' && r3d_scale > 0) {
+      const uint32_t base = m.memory().read32(0x150350 + 0x7ff0000);  // back buffer row 0
+      std::vector<uint8_t> back(640 * 480);
+      m.memory().read(base, back.data(), back.size());
+      auto write = [&](const std::string& name, const std::vector<uint8_t>& img, int w, int h) {
+        std::FILE* f = std::fopen(name.c_str(), "wb");
+        std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+        for (uint8_t i : img) {
+          auto c = m.palette()[i];
+          uint8_t rgb[3] = {uint8_t((c[0] & 63) * 4), uint8_t((c[1] & 63) * 4), uint8_t((c[2] & 63) * 4)};
+          std::fwrite(rgb, 1, 3, f);
+        }
+        std::fclose(f);
+      };
+      const std::string stem = std::string(argv[4]) + "." + std::to_string(int(ev.ms));
+      if (!scene.last_frame().shown.empty()) back = scene.last_frame().shown;  // as it was shown
+      if (std::getenv("AFU_ZDUMP")) {  // depth buffer scale against the polygons' 1/z
+        const uint32_t zb = m.memory().read32(0x236f0c + 0x7ff0000), pitch = m.memory().read32(0x211ed4 + 0x7ff0000);
+        uint32_t zmin = ~0u, zmax = 0; int32_t vmin = INT32_MAX, vmax = INT32_MIN;
+        for (uint32_t i = 0; i < pitch * 240; ++i) { uint32_t z = m.memory().read32(zb + i * 4); if (z) { zmin = std::min(zmin, z); zmax = std::max(zmax, z); } }
+        for (auto& p : scene.last_frame().polygons) for (auto& v : p.v) { vmin = std::min(vmin, v.z); vmax = std::max(vmax, v.z); }
+        std::fprintf(stderr, "zbuf %x..%x  vertices %x..%x pitch %u  row step %d, offset %d\n", zmin, zmax, vmin, vmax, pitch,
+                     int(m.memory().read32(0x211f14 + 0x7ff0000)), int(m.memory().read32(0x211ed8 + 0x7ff0000)));
+        for (int y = 60; y <= 130; y += 10) {
+          std::fprintf(stderr, "row %d flag %d:", y, m.memory().read8(0x236a14 + 0x7ff0000 + y));
+          for (int x = 110; x <= 220; x += 10) std::fprintf(stderr, " %x", m.memory().read32(zb + (y * pitch + x) * 4));
+          std::fprintf(stderr, "\n");
+        }
+      }
+      write(stem + ".orig.ppm", back, 640, 480);
+      std::vector<uint8_t> one = back;
+      scene.render(scene.last_frame(), 1, one, 640, 480, base, 640);
+      size_t diff = 0;
+      for (size_t i = 0; i < one.size(); ++i) diff += one[i] != back[i];
+      write(stem + ".r1.ppm", one, 640, 480);
+      const int s = r3d_scale, W = 640 * s, H = 480 * s;
+      std::vector<uint8_t> big(size_t(W) * H);
+      for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) big[size_t(y) * W + x] = back[size_t(y / s) * 640 + size_t(x / s)];
+      scene.render(scene.last_frame(), s, big, W, H, base, 640);
+      write(stem + ".r" + std::to_string(s) + ".ppm", big, W, H);
+      {  // as the window would show it: enlarged screen with the native 3D over it (beams kept in front)
+        uint32_t pal[256];
+        for (int i = 0; i < 256; ++i) {
+          auto c = m.palette()[size_t(i)];
+          pal[i] = 0xff000000u | uint32_t((c[0] & 63) * 4) << 16 | uint32_t((c[1] & 63) * 4) << 8 | uint32_t((c[2] & 63) * 4);
+        }
+        std::vector<uint32_t> rgb(size_t(W) * H);
+        for (int y = 0; y < H; ++y)
+          for (int x = 0; x < W; ++x) rgb[size_t(y) * W + x] = pal[back[size_t(y / s) * 640 + size_t(x / s)]];
+        scene.render_rgb(scene.last_frame(), s, rgb, W, H, pal);
+        std::vector<uint32_t> layer;
+        int rect[4] = {};
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int k = 0; k < 10; ++k) scene.render_layer(scene.last_frame(), s, back.data(), pal, layer, rect);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 10;
+        std::fprintf(stderr, "layer %dx%d at %d,%d (x%d): %.2f ms\n", rect[2], rect[3], rect[0], rect[1], s, ms);
+        std::FILE* f = std::fopen((stem + ".c" + std::to_string(s) + ".ppm").c_str(), "wb");
+        std::fprintf(f, "P6\n%d %d\n255\n", W, H);
+        for (uint32_t c : rgb) { uint8_t b[3] = {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)}; std::fwrite(b, 1, 3, f); }
+        std::fclose(f);
+      }
+      std::fprintf(stderr, "%9.0f 3d: %zu polygons in the last frame, %zu pixels differ at 1x, %llu captured\n", ev.ms,
+                   scene.last_frame().polygons.size(), diff, (unsigned long long)scene.captured());
+    }
+    else if (ev.kind == 'p') {  // "ms:p": the palette (256 x 3 bytes as the DAC holds them) to <out>.pal
+      std::FILE* f = std::fopen((std::string(argv[4]) + ".pal").c_str(), "wb");
+      for (const auto& c : m.palette()) std::fwrite(c.data(), 1, 3, f);
+      std::fclose(f);
     }
     else if (ev.kind == 'f') {  // "ms:f": colour indices used in the picture above the panel, with their palette
       std::vector<uint8_t> px(640 * 380);

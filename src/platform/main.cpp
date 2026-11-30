@@ -10,7 +10,9 @@
 //                 while starting to choose again), and options: "skip_title=0" makes the title
 //                 card wait as in the original (by default any key or click ends it and the
 //                 Spectrum HoloByte logo follows), "cpu=<instructions per ms>" fixes the
-//                 emulated processor speed (default: adapts). Developers can instead give
+//                 emulated processor speed (default: adapts), "hires3d=0" draws the space combat
+//                 at the original resolution ("hires3d=<2-6>" fixes how many times sharper;
+//                 default: as sharp as the window). Developers can instead give
 //                 "program=<STTNG.OVL>" and "data=<folder>" lines.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
 //                 game files are never changed.
@@ -37,6 +39,7 @@
 #include <vector>
 
 #include "afu/dos/dos_machine.h"
+#include "afu/dos/scene3d.h"
 
 namespace fs = std::filesystem;
 
@@ -53,6 +56,7 @@ constexpr double kSoundAhead = 150.0;  // ms of sound kept queued while the game
 uint32_t g_instructions_per_ms = 30000;
 bool g_cpu_auto = true;
 bool g_skip_title = true;  // any key or click ends the title card (openafu.ini skip_title=0: only Esc, as originally)
+int g_hires3d = -1;        // space combat 3D: -1 as sharp as the window, 0 original, n times the original resolution
 constexpr double kCpuMin = 30000, kCpuMax = 400000;
 
 // UTF-8 text <-> paths (folder names may contain any characters).
@@ -207,6 +211,11 @@ int main(int, char**) {
         g_cpu_auto = false;
       } else if (line == "skip_title=1") g_skip_title = true;
       else if (line == "skip_title=0") g_skip_title = false;
+      else if (line.rfind("hires3d=", 0) == 0) {
+        const std::string v = line.substr(8);
+        g_hires3d = v == "auto" ? -1 : std::clamp(std::atoi(v.c_str()), 0, 6);
+        if (g_hires3d == 1) g_hires3d = 0;
+      }
     }
   }
   std::shared_ptr<afu::dos::GameFiles> game;
@@ -272,6 +281,14 @@ int main(int, char**) {
     SDL_Quit();
     return 1;
   }
+  // Space combat: the game's 3D views drawn natively at the window's resolution (scene3d.h).
+  afu::dos::Scene3D scene(machine.memory(), afu::dos::DosMachine::kProgramShift);
+  if (g_hires3d != 0) scene.attach(machine.cpu(), true);
+  SDL_Texture* layer_texture = nullptr;
+  int layer_w = 0, layer_h = 0;
+  std::vector<uint32_t> layer;
+  std::vector<uint8_t> indices;
+  uint32_t palette[256];
   SDL_HideCursor();  // the game draws its own pointer
 
   // Watchdog: if the main loop stops for 5 seconds, write down where the machine is and save
@@ -459,7 +476,7 @@ int main(int, char**) {
       }
     }
     int fw = kW, fh = kH;
-    machine.frame(rgb, fw, fh);
+    machine.frame(rgb, fw, fh, &indices, palette);
     if (fw != tex_w || fh != tex_h) {  // the films can use another video mode
       SDL_DestroyTexture(texture);
       texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, fw, fh);
@@ -471,11 +488,37 @@ int main(int, char**) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+    if (g_hires3d != 0 && scene.active() && fw == kW && fh == kH && indices.size() == size_t(kW) * kH) {
+      int scale = g_hires3d;
+      if (scale < 0) {  // as many times the original as the window is high
+        int ow = 0, oh = 0;
+        SDL_GetRenderOutputSize(renderer, &ow, &oh);
+        scale = std::clamp((std::min(ow * kH, oh * kW) / kW + kH - 1) / kH, 2, 6);
+      }
+      int rect[4];
+      if (scene.render_layer(scene.last_frame(), scale, indices.data(), palette, layer, rect)) {
+        const int w = rect[2] * scale, h = rect[3] * scale;
+        if (!layer_texture || w > layer_w || h > layer_h) {
+          if (layer_texture) SDL_DestroyTexture(layer_texture);
+          layer_w = std::max(w, layer_w);
+          layer_h = std::max(h, layer_h);
+          layer_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, layer_w, layer_h);
+          SDL_SetTextureBlendMode(layer_texture, SDL_BLENDMODE_BLEND);
+          SDL_SetTextureScaleMode(layer_texture, SDL_SCALEMODE_LINEAR);
+        }
+        const SDL_Rect area{0, 0, w, h};
+        SDL_UpdateTexture(layer_texture, &area, layer.data(), w * 4);
+        const SDL_FRect from{0, 0, float(w), float(h)};
+        const SDL_FRect to{float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3])};
+        SDL_RenderTexture(renderer, layer_texture, &from, &to);
+      }
+    }
     SDL_RenderPresent(renderer);
   }
   quitting = true;
   watchdog.join();
   if (audio) SDL_DestroyAudioStream(audio);
+  if (layer_texture) SDL_DestroyTexture(layer_texture);
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);

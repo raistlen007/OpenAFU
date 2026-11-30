@@ -216,6 +216,12 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
 // ---------------------------------------------------------------- picture and input
 
 void DosMachine::frame(std::vector<uint32_t>& rgb, int& width, int& height) {
+  frame(rgb, width, height, nullptr, nullptr);
+}
+
+void DosMachine::frame(std::vector<uint32_t>& rgb, int& width, int& height, std::vector<uint8_t>* indices,
+                       uint32_t* palette) {
+  if (indices) indices->clear();
   const bool mode13 = mode_ == 0x13;
   const VideoMode* vm = find_mode(mode_);
   VideoMode m = mode13 ? VideoMode{0x13, 320, 200, 8} : vm ? *vm : VideoMode{0x101, 640, 480, 8};
@@ -234,6 +240,8 @@ void DosMachine::frame(std::vector<uint32_t>& rgb, int& width, int& height) {
       pal[i] = 0xff000000u | c(0) << 16 | c(1) << 8 | c(2);
     }
     for (size_t i = 0; i < rgb.size(); ++i) rgb[i] = pal[src[i]];
+    if (indices) *indices = std::move(src);
+    if (palette) std::copy(pal, pal + 256, palette);
   } else if (m.bits == 15 || m.bits == 16) {
     for (size_t i = 0; i < rgb.size(); ++i) {
       uint32_t v = src[2 * i] | src[2 * i + 1] << 8;
