@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "afu/dos/game_files.h"
 #include "afu/dos/le_loader.h"
 #include "afu/dos/sound_blaster.h"
 #include "afu/machine/cpu.h"
@@ -21,8 +22,9 @@
 namespace afu::dos {
 
 struct Config {
-  std::filesystem::path program;                     // STTNG.OVL
-  std::vector<std::filesystem::path> data_folders;   // searched in order for game files
+  std::shared_ptr<GameFiles> game;                   // the player's copy of the game (see game_files.h)
+  std::filesystem::path program;                     // without `game`: STTNG.OVL ...
+  std::vector<std::filesystem::path> data_folders;   // ... and folders searched in order for game files
   std::filesystem::path write_folder;                // sttng.ini, saved games
   bool log_calls = false;                            // print every DOS/DPMI/BIOS call
   bool log_files = false;                            // print every file the game opens
@@ -119,10 +121,10 @@ class DosMachine : public machine::Host {
   uint64_t ticks_delivered_ = 0;
 
   // DOS
-  struct OpenFile { std::FILE* f; std::filesystem::path path; bool write = false; };
+  struct OpenFile { std::unique_ptr<File> f; std::string where; bool write = false; };  // where: "game:<name>" or "disk:<path>"
   std::map<int, OpenFile> files_;
   uint32_t dta_ = 0;
-  std::vector<std::filesystem::path> find_results_;
+  std::vector<std::pair<std::string, int64_t>> find_results_;  // name, size
   // DPMI / memory
   std::map<uint32_t, uint32_t> blocks_;  // allocated DPMI blocks: address -> size
   std::map<uint32_t, uint32_t> free_;    // free heap ranges: address -> size

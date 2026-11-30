@@ -52,6 +52,11 @@ const VideoMode* find_mode(int number) {
 }
 int bytes_per_pixel(int bits) { return (bits + 7) / 8; }
 
+std::string utf8(const fs::path& p) {
+  auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+
 std::string lower(std::string s) {
   for (auto& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
   return s;
@@ -89,14 +94,14 @@ const std::unordered_map<std::string, fs::path>& listing(const fs::path& dir, bo
 
 DosMachine::DosMachine(Config config) : config_(std::move(config)), cpu_(mem_, *this) {
   free_[kHeap + 0x100000] = kHeapSize - 0x100000;
+  if (!config_.game) config_.game = GameFiles::from_folders(config_.program, config_.data_folders);
 }
 
 // ---------------------------------------------------------------- start-up
 
 void DosMachine::boot() {
-  std::ifstream in(config_.program, std::ios::binary);
-  if (!in) throw std::runtime_error("cannot open " + config_.program.string());
-  std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::vector<uint8_t> file = config_.game->program();
+  if (file.empty()) throw std::runtime_error("cannot read the game program STTNG.OVL");
 
   mem_.map(0, kLowMemory);
   mem_.map(kExitAddress, 0x1000);
@@ -337,7 +342,7 @@ fs::path DosMachine::write_path(const std::string& dos_name) const {
   return p;
 }
 
-// Find a file the game names, in the write folder first, then the data folders.
+// Find a file the game names in the write folder (its own settings and saved games).
 fs::path DosMachine::find_file(const std::string& dos_name) const {
   std::string n = dos_name;
   std::replace(n.begin(), n.end(), '\\', '/');
@@ -345,7 +350,6 @@ fs::path DosMachine::find_file(const std::string& dos_name) const {
   while (n.rfind("./", 0) == 0) n = n.substr(2);
   while (!n.empty() && n[0] == '/') n = n.substr(1);
   std::vector<fs::path> folders{config_.write_folder};
-  folders.insert(folders.end(), config_.data_folders.begin(), config_.data_folders.end());
   for (const auto& folder : folders) {
     fs::path cur = folder;
     bool ok = true;
@@ -460,10 +464,10 @@ void DosMachine::int21(Cpu& c) {
     case 0x25: vectors_[al] = {dx, c.seg[DS].selector}; return;  // set vector DS:EDX
     case 0x3c: {  // create
       fs::path p = write_path(read_string(dx));
-      std::FILE* f = std::fopen(p.string().c_str(), "w+b");
+      std::FILE* f = open_file(p, "w+b");
       if (!f) { c.r[EAX] = 5; set_carry(true); return; }
       int h = free_handle();
-      files_[h] = {f, p, true};
+      files_[h] = {std::make_unique<DiskFile>(f), "disk:" + utf8(p), true};
       c.r[EAX] = uint32_t(h);
       set_carry(false);
       return;
@@ -474,30 +478,37 @@ void DosMachine::int21(Cpu& c) {
       set_carry(false);
       return;
     }
-    case 0x3d: {  // open
-      std::string name = read_string(dx);
-      fs::path p = find_file(name);
-      if (config_.log_files) std::fprintf(stderr, "%9.0f open %s%s\n", time_ms_, name.c_str(), p.empty() ? " (not found)" : "");
-      if (p.empty()) { c.r[EAX] = 2; set_carry(true); return; }
+    case 0x3d: {  // open: saved files in the write folder first, then the game's own files
+      const std::string name = read_string(dx);
       const bool write = (al & 3) != 0;
-      const fs::path in_write = write_path(name);
-      if (write && p != in_write) {  // never change the original game files: work on a copy
-        fs::path q = in_write;
-        std::error_code ec;
-        fs::copy_file(p, q, fs::copy_options::overwrite_existing, ec);
-        p = q;
+      std::unique_ptr<File> f;
+      std::string where;
+      fs::path saved = find_file(name);
+      if (saved.empty() && write && config_.game->exists(name)) {
+        // Never change the original game files: the game writes to a copy in the write folder.
+        if (auto src = config_.game->open(name)) {
+          std::vector<uint8_t> all(size_t(src->size()));
+          all.resize(src->read(all.data(), all.size()));
+          saved = write_path(name);
+          if (std::FILE* out = open_file(saved, "wb")) { std::fwrite(all.data(), 1, all.size(), out); std::fclose(out); }
+        }
       }
-      std::FILE* f = std::fopen(p.string().c_str(), write ? "r+b" : "rb");
-      if (!f) { c.r[EAX] = 5; set_carry(true); return; }
+      if (!saved.empty()) {
+        if (std::FILE* fp = open_file(saved, write ? "r+b" : "rb")) { f = std::make_unique<DiskFile>(fp); where = "disk:" + utf8(saved); }
+      } else if ((f = config_.game->open(name))) {
+        where = "game:" + name;
+      }
+      if (config_.log_files) std::fprintf(stderr, "%9.0f open %s%s\n", time_ms_, name.c_str(), f ? "" : " (not found)");
+      if (!f) { c.r[EAX] = 2; set_carry(true); return; }
       int h = free_handle();
-      files_[h] = {f, p, write};
+      files_[h] = {std::move(f), where, write};
       c.r[EAX] = uint32_t(h);
       set_carry(false);
       return;
     }
     case 0x3e: {
       auto it = files_.find(int(bx & 0xffff));
-      if (it != files_.end()) { std::fclose(it->second.f); files_.erase(it); }
+      if (it != files_.end()) files_.erase(it);
       set_carry(false);
       return;
     }
@@ -505,7 +516,7 @@ void DosMachine::int21(Cpu& c) {
       auto it = files_.find(int(bx & 0xffff));
       if (it == files_.end()) { c.r[EAX] = 6; set_carry(true); return; }
       std::vector<uint8_t> buf(cx);
-      size_t n = std::fread(buf.data(), 1, cx, it->second.f);
+      size_t n = it->second.f->read(buf.data(), cx);
       mem_.write(ds + dx, buf.data(), n);
       c.r[EAX] = uint32_t(n);
       set_carry(false);
@@ -515,7 +526,7 @@ void DosMachine::int21(Cpu& c) {
       std::vector<uint8_t> buf(cx);
       mem_.read(ds + dx, buf.data(), cx);
       if (bx == 1 || bx == 2) { console_.append(buf.begin(), buf.end()); std::fwrite(buf.data(), 1, cx, stdout); }
-      else if (auto it = files_.find(int(bx & 0xffff)); it != files_.end()) std::fwrite(buf.data(), 1, cx, it->second.f);
+      else if (auto it = files_.find(int(bx & 0xffff)); it != files_.end()) it->second.f->write(buf.data(), cx);
       c.r[EAX] = cx;
       set_carry(false);
       return;
@@ -524,8 +535,9 @@ void DosMachine::int21(Cpu& c) {
       auto it = files_.find(int(bx & 0xffff));
       if (it == files_.end()) { c.r[EAX] = 6; set_carry(true); return; }
       int32_t off = int32_t(((cx & 0xffff) << 16) | (dx & 0xffff));
-      std::fseek(it->second.f, off, al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END);
-      uint32_t pos = uint32_t(std::ftell(it->second.f));
+      File& fl = *it->second.f;
+      fl.seek(std::max<int64_t>(0, (al == 0 ? 0 : al == 1 ? fl.tell() : fl.size()) + off));
+      uint32_t pos = uint32_t(fl.tell());
       c.r[EAX] = pos & 0xffff;
       c.r[EDX] = pos >> 16;
       set_carry(false);
@@ -548,25 +560,18 @@ void DosMachine::int21(Cpu& c) {
         std::string pat = read_string(dx);
         std::replace(pat.begin(), pat.end(), '\\', '/');
         std::string dir, mask = pat;
-        if (auto s = pat.rfind('/'); s != std::string::npos) { dir = pat.substr(0, s); mask = pat.substr(s + 1); }
+        if (auto sl = pat.rfind('/'); sl != std::string::npos) { dir = pat.substr(0, sl); mask = pat.substr(sl + 1); }
         find_results_.clear();
-        for (const auto& folder : config_.data_folders) {
-          fs::path d = folder;
-          if (!dir.empty() && dir != ".") d /= dir;
-          std::vector<fs::path> found;
-          for (const auto& [name, path] : listing(d)) if (wildcard(mask, name)) found.push_back(path);
-          std::sort(found.begin(), found.end());
-          find_results_.insert(find_results_.end(), found.begin(), found.end());
-        }
+        for (const auto& [n, size] : config_.game->list(dir)) if (wildcard(mask, n)) find_results_.emplace_back(n, size);
+        std::sort(find_results_.begin(), find_results_.end());
       }
       if (find_results_.empty()) { c.r[EAX] = 18; set_carry(true); return; }
-      fs::path p = find_results_.front();
+      auto [found_name, found_size] = find_results_.front();
       find_results_.erase(find_results_.begin());
-      std::string name = p.filename().string();
+      std::string name = found_name;
       for (auto& ch : name) ch = char(std::toupper(static_cast<unsigned char>(ch)));
       name.resize(std::min<size_t>(name.size(), 12));
-      std::error_code ec;
-      uint32_t size = uint32_t(fs::file_size(p, ec));
+      uint32_t size = uint32_t(found_size);
       uint8_t rec[1 + 4 + 4 + 13] = {0x20};
       std::memcpy(rec + 5, &size, 4);
       std::memcpy(rec + 9, name.c_str(), name.size() + 1);
@@ -919,7 +924,8 @@ struct Reader {
   template <typename T> T get() { T v{}; i.read(reinterpret_cast<char*>(&v), sizeof v); if (!i) throw std::runtime_error("state file is damaged"); return v; }
   std::string str() { uint32_t n = get<uint32_t>(); std::string s(n, '\0'); i.read(s.data(), n); return s; }
 };
-constexpr uint32_t kStateMagic = 0x33534641;     // "AFS3": AFS2 + sound card and interrupt mask
+constexpr uint32_t kStateMagic = 0x34534641;     // "AFS4": AFS3 + files from the game copy (see game_files.h)
+constexpr uint32_t kStateMagic3 = 0x33534641;    // "AFS3": AFS2 + sound card and interrupt mask
 constexpr uint32_t kStateMagicOld = 0x32534641;  // "AFS2" (no sound card: loads silent)
 }  // namespace
 
@@ -948,10 +954,10 @@ void DosMachine::save_state(const fs::path& file) const {
   w.put(c.fpu.control); w.put(c.fpu.status); w.put(c.fpu.empty); w.put(int32_t(c.fpu.top));
   // DOS
   w.put(uint32_t(files_.size()));
-  for (const auto& [h, f] : files_) { w.put(int32_t(h)); w.str(f.path.u8string() == u8"" ? std::string() : std::string(reinterpret_cast<const char*>(f.path.u8string().c_str()))); w.put(uint8_t(f.write)); w.put(int64_t(std::ftell(f.f))); }
+  for (const auto& [h, f] : files_) { w.put(int32_t(h)); w.str(f.where); w.put(uint8_t(f.write)); w.put(int64_t(f.f->tell())); }
   w.put(dta_);
   w.put(uint32_t(find_results_.size()));
-  for (const auto& p : find_results_) w.str(std::string(reinterpret_cast<const char*>(p.u8string().c_str())));
+  for (const auto& [n, size] : find_results_) { w.str(n); w.put(size); }
   // DPMI
   w.put(uint32_t(blocks_.size())); for (auto [a, n] : blocks_) { w.put(a); w.put(n); }
   w.put(uint32_t(free_.size())); for (auto [a, n] : free_) { w.put(a); w.put(n); }
@@ -976,7 +982,7 @@ void DosMachine::load_state(const fs::path& file) {
   if (!i) throw std::runtime_error("cannot open " + file.string());
   Reader r{i};
   const uint32_t magic = r.get<uint32_t>();
-  if (magic != kStateMagic && magic != kStateMagicOld) throw std::runtime_error("not an OpenAFU state file");
+  if (magic != kStateMagic && magic != kStateMagic3 && magic != kStateMagicOld) throw std::runtime_error("not an OpenAFU state file");
   const uint32_t pages = r.get<uint32_t>();
   std::vector<uint8_t> buf(Memory::kPageSize);
   for (uint32_t k = 0; k < pages; ++k) {
@@ -992,22 +998,31 @@ void DosMachine::load_state(const fs::path& file) {
   for (auto& sg : c.seg) { sg.selector = r.get<uint16_t>(); sg.base = r.get<uint32_t>(); }
   for (double& v : c.fpu.st_regs) v = r.get<double>();
   c.fpu.control = r.get<uint16_t>(); c.fpu.status = r.get<uint16_t>(); c.fpu.empty = r.get<uint8_t>(); c.fpu.top = r.get<int32_t>();
-  for (auto& [h, f] : files_) std::fclose(f.f);
   files_.clear();
   for (uint32_t n = r.get<uint32_t>(); n; --n) {
     int h = r.get<int32_t>();
     std::string p = r.str();
     bool write = r.get<uint8_t>();
     int64_t pos = r.get<int64_t>();
-    fs::path path(std::u8string(p.begin(), p.end()));
-    if (std::FILE* f = std::fopen(path.string().c_str(), write ? "r+b" : "rb")) {
-      std::fseek(f, long(pos), SEEK_SET);
-      files_[h] = {f, path, write};
+    std::unique_ptr<File> f;
+    if (p.rfind("game:", 0) == 0) f = config_.game->open(p.substr(5));
+    else {
+      const std::string d = p.rfind("disk:", 0) == 0 ? p.substr(5) : p;  // AFS2/3 kept plain paths
+      if (std::FILE* fp = open_file(fs::path(std::u8string(d.begin(), d.end())), write ? "r+b" : "rb")) f = std::make_unique<DiskFile>(fp);
+    }
+    if (f) {
+      f->seek(pos);
+      files_[h] = {std::move(f), p, write};
     }
   }
   dta_ = r.get<uint32_t>();
   find_results_.clear();
-  for (uint32_t n = r.get<uint32_t>(); n; --n) { std::string p = r.str(); find_results_.emplace_back(std::u8string(p.begin(), p.end())); }
+  for (uint32_t n = r.get<uint32_t>(); n; --n) {
+    std::string p = r.str();
+    int64_t size = magic == kStateMagic ? r.get<int64_t>() : 0;
+    if (magic != kStateMagic) p = utf8(fs::path(std::u8string(p.begin(), p.end())).filename());
+    find_results_.emplace_back(p, size);
+  }
   blocks_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { uint32_t a = r.get<uint32_t>(); blocks_[a] = r.get<uint32_t>(); }
   free_.clear(); for (uint32_t n = r.get<uint32_t>(); n; --n) { uint32_t a = r.get<uint32_t>(); free_[a] = r.get<uint32_t>(); }
   dos_mem_next_ = r.get<uint32_t>(); next_descriptor_ = r.get<int32_t>();
@@ -1021,7 +1036,7 @@ void DosMachine::load_state(const fs::path& file) {
   time_ms_ = r.get<double>(); next_tick_ms_ = r.get<double>(); timer_pending_ = r.get<uint8_t>(); ticks_delivered_ = r.get<uint64_t>();
   key_port_ = r.get<uint8_t>(); key_pending_ = r.get<uint8_t>();
   console_ = r.str();
-  if (magic == kStateMagic) {
+  if (magic != kStateMagicOld) {
     sb_.set_state(r.str());
     sb_irq_pending_ = r.get<uint8_t>() != 0;
     pic_mask_ = r.get<uint8_t>();

@@ -24,6 +24,12 @@ int main(int argc, char** argv) {
   cfg.write_folder = argv[2];
   for (int i = 5; i < argc; ++i) cfg.data_folders.emplace_back(argv[i]);
   cfg.log_calls = std::getenv("AFU_LOG") != nullptr;
+  if (const char* g = std::getenv("AFU_GAME")) {  // the player's copy: folder, CD drive or CD image
+    std::string report;
+    cfg.game = afu::dos::GameFiles::detect(g, report);
+    std::fprintf(stderr, "game: %s\n", report.c_str());
+    if (!cfg.game) return 1;
+  }
   cfg.log_files = std::getenv("AFU_FILES") != nullptr;
   const double seconds = std::atof(argv[3]);
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;

@@ -1,6 +1,7 @@
 # The PC around the original game program (see docs/engine/machine.md).
 add_library(afu-dos STATIC
   dos_machine.cpp
+  game_files.cpp
   le_loader.cpp
   sound_blaster.cpp)
 target_include_directories(afu-dos PUBLIC include)
