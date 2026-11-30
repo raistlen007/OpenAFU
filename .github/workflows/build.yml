@@ -1,22 +1,79 @@
 name: build
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: write
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            package: windows
+          # The oldest supported Ubuntu, so the Linux program also runs on older systems.
+          - os: ubuntu-22.04
+            package: linux
     runs-on: ${{ matrix.os }}
+    env:
+      # v0.1.0-alpha for a release tag, otherwise "dev"
+      NAME: OpenAFU-${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }}-${{ matrix.package }}
     steps:
       - uses: actions/checkout@v4
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev libasound2-dev libpulse-dev libgl1-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libasound2-dev libpulse-dev libgl1-mesa-dev libegl1-mesa-dev
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
-      - name: Package the Windows program
+      - name: Package (Windows)
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "pkg/$env:NAME" | Out-Null
+          Copy-Item build/src/platform/Release/openafu.exe, README.md, LICENSE, CHANGELOG.md "pkg/$env:NAME/"
+          Compress-Archive -Path "pkg/$env:NAME" -DestinationPath "$env:NAME.zip"
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "pkg/$NAME"
+          cp build/src/platform/openafu README.md LICENSE CHANGELOG.md "pkg/$NAME/"
+          strip "pkg/$NAME/openafu"
+          tar -C pkg -czf "$NAME.tar.gz" "$NAME"
+      - uses: actions/upload-artifact@v4
         with:
-          name: openafu-windows
+          name: openafu-${{ matrix.package }}
+          path: |
+            ${{ env.NAME }}.zip
+            ${{ env.NAME }}.tar.gz
+          if-no-files-found: error
+      # Kept for the test folder: the bare Windows program.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: openafu-windows-exe
           path: build/src/platform/Release/openafu.exe
+
+  # A version tag (v...) makes a draft pre-release with both packages; it is published by hand.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openafu-*
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: true
+          name: OpenAFU ${{ github.ref_name }}
+          body_path: .github/release-notes.md
+          files: |
+            dist/openafu-windows/*.zip
+            dist/openafu-linux/*.tar.gz

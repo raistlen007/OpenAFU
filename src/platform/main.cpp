@@ -177,7 +177,10 @@ int main(int, char**) {
   }
   // The picture is drawn with OpenGL (gl_view.h: the space combat's 3D on the graphics card, with
   // smoothed edges); if the graphics driver cannot, with SDL's own renderer.
-  const char* title = "OpenAFU - Star Trek: The Next Generation, A Final Unity";
+#ifndef AFU_VERSION
+#define AFU_VERSION "development"
+#endif
+  const char* title = "OpenAFU " AFU_VERSION " - Star Trek: The Next Generation, A Final Unity";
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
@@ -216,6 +219,7 @@ int main(int, char**) {
     fs::rename(base / "openafu.log", base / "openafu-previous.log", ec);
   }
   g_log.open(base / "openafu.log");
+  log_line("OpenAFU " AFU_VERSION);
   const fs::path ini = base / "openafu.ini";
   // openafu.ini: "game=<what the player picked>", options, and for developers "program=" + "data=".
   std::vector<std::string> ini_lines;
