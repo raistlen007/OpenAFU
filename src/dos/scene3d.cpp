@@ -17,6 +17,7 @@ constexpr uint32_t kViewPointer = 0x2114ac;  // top-left pixel of the current 3D
 constexpr uint32_t kPolygonCount = 0x2369b8;
 constexpr uint32_t kShadeTable = 0x24e384;   // 33 rows x 256
 constexpr uint32_t kColourTable = 0x23db84;  // 15-bit RGB -> palette index
+constexpr uint32_t kBlendTables = 0x245f84;  // 16-bit colour parts for translucency, rows of 0x200 bytes
 constexpr uint32_t kBackBufferRows = 0x150350;  // row pointers of the 640 x 480 back buffer
 
 float as_float(uint32_t v) { float f; std::memcpy(&f, &v, 4); return f; }
@@ -49,12 +50,17 @@ void Scene3D::on_polygon(Cpu& c) {
   const uint32_t verts = arg(0), material = arg(1), flags = arg(2), count = arg(3);
   const int32_t shade = int32_t(arg(4));
   const int mode = int(flags & 0x1f);
-  if (shade > 0xff || (mode != 5 && mode != 7) || count < 3 || count > 64) return;  // left to the original
+  if (shade == 0x4000 || shade > 0x3fff || (mode != 5 && mode != 7 && mode != 11) || count < 3 || count > 64)
+    return;  // left to the original (0x4000 draws nothing there)
   // Only the full-detail layout (one view pixel per screen pixel, 640 bytes a row).
   if (mem_.read32(shift_ + 0x211f14) != 640 || mem_.read32(shift_ + 0x211ed8) != 0) return;
 
   Polygon p;
   p.mode = mode;
+  if (shade > 0xff) {
+    p.blend_dst = shift_ + kBlendTables + uint32_t(shade >> 8) * 0x200;
+    p.blend_src = shift_ + kBlendTables + uint32_t(0x40 - (shade >> 8)) * 0x200;
+  }
   p.view = mem_.read32(shift_ + kViewPointer);
   if (building_.polygons.empty() || p.view != last_view_) {  // a view begins: remember the back buffer
     if (building_.polygons.empty()) building_.base = mem_.read32(shift_ + kBackBufferRows);
@@ -65,7 +71,7 @@ void Scene3D::on_polygon(Cpu& c) {
     last_view_ = p.view;
   }
   p.snapshot = int(building_.snapshots.size()) - 1;
-  if (mode == 5) {
+  if (mode == 5 || mode == 11) {
     p.tex_width = int32_t(mem_.read32(material + 0xc));
     p.texture = mem_.read32(material + 0x14);
   } else {
@@ -135,6 +141,11 @@ void Scene3D::fill_depth(const Polygon& p) {
         // The span fillers keep 1/z with 11 more fraction bits than the vertices (2^31 / camera z).
         const uint32_t z = uint32_t((w0 * t[0]->z + w1 * t[1]->z + w2 * t[2]->z) / sum * 2048.0);
         const uint32_t at = row + uint32_t(x * 4);
+        if (p.mode == 11) {  // see-through texels leave the depth alone
+          const int u = int((w0 * t[0]->u + w1 * t[1]->u + w2 * t[2]->u) / sum / 65536.0);
+          const int v = int((w0 * t[0]->v + w1 * t[1]->v + w2 * t[2]->v) / sum / 65536.0);
+          if (mem_.read8(p.texture + uint32_t(std::max(0, v) * p.tex_width + std::max(0, u))) == 0) continue;
+        }
         if (mem_.read32(at) < z) mem_.write32(at, z);
       }
     }
@@ -192,22 +203,33 @@ void draw(const Scene3D::Frame& f, int scale, int width, int height, int rx, int
           const float z = float(w0 * t[0]->z + w1 * t[1]->z + w2 * t[2]->z);
           float& d = depth[size_t(y) * size_t(width) + size_t(x)];
           if (!(z > d)) continue;
-          d = z;
-          const double light = w0 * t[0]->light + w1 * t[1]->light + w2 * t[2]->light;
-          const int row = std::clamp(int((light + 0x800) / 4096.0), 0, 32);
           uint8_t index;
-          if (p.mode == 5) {
+          if (p.mode == 5 || p.mode == 11) {
             const int u = int((w0 * t[0]->u + w1 * t[1]->u + w2 * t[2]->u) / 65536.0);
             const int v = int((w0 * t[0]->v + w1 * t[1]->v + w2 * t[2]->v) / 65536.0);
             index = mem.read8(p.texture + uint32_t(std::max(0, v) * p.tex_width + std::max(0, u)));
           } else {
             index = p.colour;
           }
-          put(p, x, y, shade[row * 256 + index]);
+          if (p.mode == 11) {
+            if (index == 0) continue;  // see-through
+          } else {
+            const double light = w0 * t[0]->light + w1 * t[1]->light + w2 * t[2]->light;
+            const int row = std::clamp(int((light + 0x800) / 4096.0), 0, 32);
+            index = shade[row * 256 + index];
+          }
+          d = z;
+          put(p, x, y, index);
         }
       }
     }
   }
+}
+// A translucent polygon's colour over the colour already there (see scene3d.h).
+uint8_t blend(const machine::Memory& mem, uint32_t shift, const Scene3D::Polygon& p, uint8_t src, uint8_t dst) {
+  const uint32_t d = mem.read16(uint32_t(int64_t(p.blend_dst) + 2 * int64_t(int8_t(dst))));
+  const uint32_t s = mem.read16(p.blend_src + 2u * src);
+  return mem.read8(shift + kColourTable + ((d + s) & 0xffff));
 }
 }  // namespace
 
@@ -217,21 +239,24 @@ void Scene3D::render(const Frame& f, int scale, std::vector<uint8_t>& image, int
   mem_.read(shift_ + kShadeTable, shade, sizeof shade);
   const int64_t d = int64_t(base) - int64_t(f.base);
   draw(f, scale, width, height, int(d % pitch), int(d / pitch), shade, mem_,
-       [&](const Scene3D::Polygon&, int x, int y, uint8_t c) { image[size_t(y) * size_t(width) + size_t(x)] = c; });
+       [&](const Scene3D::Polygon& p, int x, int y, uint8_t c) {
+         uint8_t& at = image[size_t(y) * size_t(width) + size_t(x)];
+         at = p.blend_dst ? blend(mem_, shift_, p, c, at) : c;
+       });
 }
 
 void Scene3D::render_rgb(const Frame& f, int scale, std::vector<uint32_t>& rgb, int width, int height,
-                         const uint32_t palette[256]) const {
-  uint8_t shade[33 * 256];
-  mem_.read(shift_ + kShadeTable, shade, sizeof shade);
-  const bool overlay = replace_ && !f.shown.empty();
-  draw(f, scale, width, height, 0, 0, shade, mem_, [&](const Scene3D::Polygon& p, int x, int y, uint8_t c) {
-    if (overlay && p.snapshot >= 0) {
-      const size_t i = size_t(y / scale) * 640 + size_t(x / scale);
-      if (f.shown[i] != f.snapshots[size_t(p.snapshot)][i]) return;  // drawn over afterwards
+                         const uint8_t* screen, const uint32_t palette[256]) const {
+  std::vector<uint32_t> layer;
+  int rect[4];
+  if (!render_layer(f, scale, screen, palette, layer, rect)) return;
+  const int w = rect[2] * scale, h = rect[3] * scale;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const uint32_t c = layer[size_t(y) * size_t(w) + size_t(x)];
+      const int X = rect[0] * scale + x, Y = rect[1] * scale + y;
+      if (c && X < width && Y < height) rgb[size_t(Y) * size_t(width) + size_t(X)] = c;
     }
-    rgb[size_t(y) * size_t(width) + size_t(x)] = palette[c];
-  });
 }
 
 bool Scene3D::render_layer(const Frame& f, int scale, const uint8_t* screen, const uint32_t palette[256],
@@ -253,16 +278,32 @@ bool Scene3D::render_layer(const Frame& f, int scale, const uint8_t* screen, con
   if (x1 < x0 || y1 < y0) return false;
   rect[0] = x0; rect[1] = y0; rect[2] = x1 - x0 + 1; rect[3] = y1 - y0 + 1;
   const int width = rect[2] * scale, height = rect[3] * scale;
-  layer.assign(size_t(width) * size_t(height), 0);
+  // Colour indices as the game would have them, starting from the screen before the 3D (so that
+  // translucent polygons mix with what is behind them), and which pixels the 3D covers.
+  const std::vector<uint8_t>& under = f.snapshots.empty() ? f.shown : f.snapshots.back();
+  std::vector<uint8_t> idx(size_t(width) * size_t(height)), covered(idx.size(), 0);
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x)
+      idx[size_t(y) * size_t(width) + size_t(x)] = under[size_t(y0 + y / scale) * 640 + size_t(x0 + x / scale)];
   uint8_t shade[33 * 256];
   mem_.read(shift_ + kShadeTable, shade, sizeof shade);
   const bool overlay = replace_;
   draw(f, scale, width, height, x0, y0, shade, mem_, [&](const Polygon& p, int x, int y, uint8_t c) {
     const size_t i = size_t(y0 + y / scale) * 640 + size_t(x0 + x / scale);
-    if (screen && screen[i] != f.shown[i]) return;  // the screen has changed there since
     if (overlay && p.snapshot >= 0 && f.shown[i] != f.snapshots[size_t(p.snapshot)][i]) return;  // drawn over
-    layer[size_t(y) * size_t(width) + size_t(x)] = palette[c];
+    const size_t k = size_t(y) * size_t(width) + size_t(x);
+    idx[k] = p.blend_dst ? blend(mem_, shift_, p, c, idx[k]) : c;
+    covered[k] = 1;
   });
+  layer.assign(idx.size(), 0);
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x) {
+      const size_t k = size_t(y) * size_t(width) + size_t(x);
+      if (!covered[k]) continue;
+      if (screen && screen[size_t(y0 + y / scale) * 640 + size_t(x0 + x / scale)] != f.shown[size_t(y0 + y / scale) * 640 + size_t(x0 + x / scale)])
+        continue;  // the screen has changed there since
+      layer[k] = palette[idx[k]];
+    }
   return true;
 }
 

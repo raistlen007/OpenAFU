@@ -7,6 +7,7 @@
 // at the given game times.
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
@@ -54,6 +55,24 @@ int main(int argc, char** argv) {
   if (const char* r = std::getenv("AFU_R3D")) {
     r3d_scale = std::atoi(r);
     scene.attach(m.cpu(), std::string(r).find("replace") != std::string::npos);
+  }
+  // AFU_FLUSHLOG: for each screen update, how many polygons the rasterizer got, by kind
+  // (mode/translucent), so gaps in the 3D and polygons Scene3D leaves to the original show.
+  if (std::getenv("AFU_FLUSHLOG")) {
+    static std::map<std::string, int> kinds;
+    m.cpu().add_probe(0xbcd70 + 0x7ff0000, [](afu::machine::Cpu& c) {
+      const uint32_t sp = c.seg[afu::machine::SS].base + c.r[afu::machine::ESP];
+      const uint32_t flags = c.mem.read32(sp + 12), shade = c.mem.read32(sp + 20);
+      char k[32];
+      std::snprintf(k, sizeof k, "m%u%s", flags & 0x1f, shade > 0xff ? "t" : "");
+      ++kinds[k];
+    });
+    m.cpu().add_probe(0x343ee + 0x7ff0000, [&m](afu::machine::Cpu&) {
+      std::string line;
+      for (auto& [k, n] : kinds) line += " " + k + "=" + std::to_string(n);
+      std::fprintf(stderr, "%9.0f flush:%s\n", m.game_time_ms(), line.empty() ? " none" : line.c_str());
+      kinds.clear();
+    });
   }
   // AFU_POLYS=n: print the first n polygons handed to the 3D rasterizer (0xbcd70, cdecl:
   // vertices, material, flags, count, shade), with every vertex as 7 dwords.
@@ -255,7 +274,7 @@ int main(int argc, char** argv) {
         }
       }
       write(stem + ".orig.ppm", back, 640, 480);
-      std::vector<uint8_t> one = back;
+      std::vector<uint8_t> one = scene.last_frame().snapshots.empty() ? back : scene.last_frame().snapshots.back();  // before the 3D
       scene.render(scene.last_frame(), 1, one, 640, 480, base, 640);
       size_t diff = 0;
       for (size_t i = 0; i < one.size(); ++i) diff += one[i] != back[i];
@@ -275,11 +294,18 @@ int main(int argc, char** argv) {
         std::vector<uint32_t> rgb(size_t(W) * H);
         for (int y = 0; y < H; ++y)
           for (int x = 0; x < W; ++x) rgb[size_t(y) * W + x] = pal[back[size_t(y / s) * 640 + size_t(x / s)]];
-        scene.render_rgb(scene.last_frame(), s, rgb, W, H, pal);
+        std::vector<uint32_t> vga_rgb;
+        std::vector<uint8_t> vga;
+        int vw = 0, vh = 0;
+        m.frame(vga_rgb, vw, vh, &vga, nullptr);  // what the window would show under the layer
+        if (vga.size() == 640 * 480)
+          for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) rgb[size_t(y) * W + x] = pal[vga[size_t(y / s) * 640 + size_t(x / s)]];
+        scene.render_rgb(scene.last_frame(), s, rgb, W, H, vga.size() == 640 * 480 ? vga.data() : nullptr, pal);
         std::vector<uint32_t> layer;
         int rect[4] = {};
         const auto t0 = std::chrono::steady_clock::now();
-        for (int k = 0; k < 10; ++k) scene.render_layer(scene.last_frame(), s, back.data(), pal, layer, rect);
+        for (int k = 0; k < 10; ++k) scene.render_layer(scene.last_frame(), s, vga.data(), pal, layer, rect);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 10;
         std::fprintf(stderr, "layer %dx%d at %d,%d (x%d): %.2f ms\n", rect[2], rect[3], rect[0], rect[1], s, ms);
         std::FILE* f = std::fopen((stem + ".c" + std::to_string(s) + ".ppm").c_str(), "wb");

@@ -17,9 +17,13 @@
 //     lit one; light is interpolated across the polygon;
 //   - flags & 0x1f == 5: textured; material = texture record (+0x0c width, +0x14 8-bit pixels),
 //     vertex u/v 16.16, texel = pixels[v * width + u], affine;
-//   - flags & 0x1f == 7: one colour; material = 15-bit RGB, palette index from the table at 0x23db84.
-// Other modes, and polygons using the alternative shade tables (shade > 0xff), are left to the
-// original routine.
+//   - flags & 0x1f == 7: one colour; material = 15-bit RGB, palette index from the table at 0x23db84;
+//   - flags & 0x1f == 11: textured, unlit (the texel as it is), texel 0 see-through (no depth either).
+// Translucent polygons (shade 0x100..0x3fff, e.g. shields): alpha a = shade >> 8 of 64; the colour
+// becomes table[dst_word + src_word] (0x23db84), with dst_word the 16-bit entry for the colour already
+// there (signed byte index) in the row at 0x245f84 + a * 0x200 and src_word the entry for the new
+// colour in the row at 0x245f84 + (64 - a) * 0x200 (fillers 0xd14e8, 0xd2134). Shade 0x4000 draws
+// nothing. Other modes are left to the original routine.
 #pragma once
 
 #include <array>
@@ -42,7 +46,8 @@ class Scene3D {
     int32_t u, v;     // 16.16 texel coordinates
   };
   struct Polygon {
-    int mode = 0;                 // 5 textured, 7 one colour
+    int mode = 0;                 // 5 textured, 7 one colour, 11 textured unlit
+    uint32_t blend_dst = 0, blend_src = 0;  // translucent: the two 16-bit tables (guest addresses), else 0
     uint32_t texture = 0;         // texture pixels (guest address), mode 5
     int32_t tex_width = 0;
     uint8_t colour = 0;           // palette index, mode 7
@@ -76,10 +81,9 @@ class Scene3D {
   // is width x height. Pixels not covered stay as they are. Uses the game's current tables.
   void render(const Frame& f, int scale, std::vector<uint8_t>& image, int width, int height, uint32_t base,
               int pitch) const;
-  // Same, into an RGB picture (0xAARRGGBB) with the given palette, leaving pixels the game drew
-  // over its 3D view after it (overlay) as they are.
+  // render_layer() laid over an RGB picture of the whole (enlarged) screen, for tests.
   void render_rgb(const Frame& f, int scale, std::vector<uint32_t>& rgb, int width, int height,
-                  const uint32_t palette[256]) const;
+                  const uint8_t* screen, const uint32_t palette[256]) const;
 
   // For the window: draws the last frame's 3D at `scale` as a layer to lay over the (enlarged)
   // screen. rect gets the screen area it covers (x, y, width, height in screen pixels) and layer

@@ -286,7 +286,7 @@ int main(int, char**) {
   if (g_hires3d != 0) scene.attach(machine.cpu(), true);
   SDL_Texture* layer_texture = nullptr;
   int layer_w = 0, layer_h = 0;
-  std::vector<uint32_t> layer;
+  std::vector<uint32_t> layer, padded;
   std::vector<uint8_t> indices;
   uint32_t palette[256];
   SDL_HideCursor();  // the game draws its own pointer
@@ -498,16 +498,20 @@ int main(int, char**) {
       int rect[4];
       if (scene.render_layer(scene.last_frame(), scale, indices.data(), palette, layer, rect)) {
         const int w = rect[2] * scale, h = rect[3] * scale;
-        if (!layer_texture || w > layer_w || h > layer_h) {
+        // One see-through column and row more, so smoothing at the edges never picks up old pixels.
+        padded.assign(size_t(w + 1) * size_t(h + 1), 0);
+        for (int y = 0; y < h; ++y)
+          std::copy_n(layer.data() + size_t(y) * size_t(w), w, padded.data() + size_t(y) * size_t(w + 1));
+        if (!layer_texture || w + 1 > layer_w || h + 1 > layer_h) {
           if (layer_texture) SDL_DestroyTexture(layer_texture);
-          layer_w = std::max(w, layer_w);
-          layer_h = std::max(h, layer_h);
+          layer_w = std::max(w + 1, layer_w);
+          layer_h = std::max(h + 1, layer_h);
           layer_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, layer_w, layer_h);
           SDL_SetTextureBlendMode(layer_texture, SDL_BLENDMODE_BLEND);
           SDL_SetTextureScaleMode(layer_texture, SDL_SCALEMODE_LINEAR);
         }
-        const SDL_Rect area{0, 0, w, h};
-        SDL_UpdateTexture(layer_texture, &area, layer.data(), w * 4);
+        const SDL_Rect area{0, 0, w + 1, h + 1};
+        SDL_UpdateTexture(layer_texture, &area, padded.data(), (w + 1) * 4);
         const SDL_FRect from{0, 0, float(w), float(h)};
         const SDL_FRect to{float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3])};
         SDL_RenderTexture(renderer, layer_texture, &from, &to);
