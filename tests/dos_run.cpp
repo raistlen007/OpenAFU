@@ -42,6 +42,8 @@ int main(int argc, char** argv) {
   }
   cfg.log_files = std::getenv("AFU_FILES") != nullptr;
   cfg.skip_title = std::getenv("AFU_SKIPTITLE") != nullptr;
+  cfg.log_all_voices = std::getenv("AFU_VOICES") != nullptr;
+  cfg.log = [](const std::string& line) { std::fprintf(stderr, "log: %s\n", line.c_str()); };
   double seconds = std::atof(argv[3]);  // "+n": n seconds after the loaded state's time
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;
   afu::dos::DosMachine m(cfg);
@@ -342,6 +344,22 @@ int main(int argc, char** argv) {
       }
       std::fprintf(stderr, "%9.0f 3d: %zu polygons in the last frame, %zu pixels differ at 1x, %llu captured\n", ev.ms,
                    scene.last_frame().polygons.size(), diff, (unsigned long long)scene.captured());
+    }
+    else if (ev.kind == 'u') {  // "ms:u": the game's sound list (lib\\sounds.cpp) and the sound card
+      auto& mem = m.memory();
+      const uint32_t S = 0x7ff0000;
+      std::fprintf(stderr, "%9.0f sounds: on=%d, %s\n%s", ev.ms, mem.read8(S + 0x189558), m.describe_sound().c_str(),
+                   m.describe_game_sounds().c_str());
+      uint32_t node = mem.read32(S + 0x18ee78);
+      for (int n = 0; node && n < 64; ++n) {
+        const uint32_t obj = mem.read32(node);
+        char name[16] = {};
+        for (int k = 0; k < 15; ++k) name[k] = char(mem.read8(obj + 0x78 + uint32_t(k)));
+        const uint32_t idx = mem.read32(obj);
+        std::fprintf(stderr, "          %-14s state %u, slot %d, handle %x\n", name, mem.read8(obj + 0x5c), int32_t(idx),
+                     idx < 0x1000 ? mem.read32(S + 0x20ef14 + 4 * idx) : 0xffffffffu);
+        node = mem.read32(node + 8);
+      }
     }
     else if (ev.kind == 'p') {  // "ms:p": the palette (256 x 3 bytes as the DAC holds them) to <out>.pal
       std::FILE* f = std::fopen((std::string(argv[4]) + ".pal").c_str(), "wb");

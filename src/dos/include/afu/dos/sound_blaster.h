@@ -36,6 +36,8 @@ class SoundBlaster {
   // the card) - an interrupt not yet delivered must then be dropped, as the PIC does when the line
   // goes low (DOSBox: PIC_DeActivateIRQ).
   bool take_lowered();
+  // One line about what the card is doing, for diagnostics.
+  std::string describe() const;
   int irq() const { return irq_; }
 
   // Samples played so far (stereo, 16-bit), and their rate. Empties the queue.

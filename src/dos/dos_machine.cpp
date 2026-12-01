@@ -152,6 +152,101 @@ void DosMachine::boot() {
   }
 }
 
+std::string DosMachine::describe_sound() const {
+  return sb_.describe() + "; interrupt " + (sb_irq_pending_ ? "waiting for the game" : "none waiting") +
+         ((pic_mask_ & (1 << sb_.irq())) ? ", masked" : "") + ((cpu_.eflags & machine::IF) ? "" : ", CPU interrupts off");
+}
+
+// About every 50 ms: which voice files (.VAC) are in the game's sound list, and in which state.
+// A voice that leaves the list without ever playing, waits to start for over half a second, or plays
+// for under 0.3 s is reported through config_.log.
+void DosMachine::watch_voices() {
+  if (!config_.log || game_clock_ != kShift + 0x159554) return;
+  std::map<std::string, uint8_t> now;
+  try {
+    uint32_t node = mem_.read32(kShift + 0x18ee78);
+    for (int n = 0; node && n < 64; ++n) {
+      const uint32_t obj = mem_.read32(node);
+      char name[16] = {};
+      for (int k = 0; k < 15; ++k) name[k] = char(mem_.read8(obj + 0x78 + uint32_t(k)));
+      std::string nm = name;
+      for (char& ch : nm) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+      if (nm.size() > 4 && nm.compare(nm.size() - 4, 4, ".vac") == 0) now[nm] = mem_.read8(obj + 0x5c);
+      node = mem_.read32(node + 8);
+    }
+  } catch (const machine::PageFault&) {
+    return;
+  }
+  char b[200];
+  for (const auto& [name, state] : now) {
+    auto [it, added] = voices_.try_emplace(name);
+    VoiceSeen& v = it->second;
+    if (added) v.first_ms = time_ms_;
+    v.last_ms = time_ms_;
+    if (state == 2 && v.playing_ms < 0) v.playing_ms = time_ms_;
+    if (state == 3 && v.playing_ms < 0 && !v.reported && time_ms_ - v.first_ms > 500) {
+      std::snprintf(b, sizeof b, "voice %s: waiting to start for %.1f s (%d mixing slots free, %d of 30 resource files open)",
+                    name.c_str(), (time_ms_ - v.first_ms) / 1000.0, int32_t(mem_.read32(kShift + 0x20ef28)), open_resources());
+      config_.log(b + std::string("; ") + describe_sound());
+      v.reported = true;
+    }
+  }
+  for (auto it = voices_.begin(); it != voices_.end();) {
+    if (now.count(it->first)) { ++it; continue; }
+    const VoiceSeen& v = it->second;
+    if (v.playing_ms < 0) {
+      std::snprintf(b, sizeof b, "voice %s: left the sound list without playing (seen for %.1f s, %d of 30 resource files open)",
+                    it->first.c_str(), (v.last_ms - v.first_ms) / 1000.0, open_resources());
+      config_.log(b + std::string("; ") + describe_sound());
+    } else if (config_.log_all_voices) {
+      std::snprintf(b, sizeof b, "voice %s: waited %.2f s, played %.2f s", it->first.c_str(), (v.playing_ms - v.first_ms) / 1000.0,
+                    (v.last_ms - v.playing_ms) / 1000.0);
+      config_.log(b);
+    }
+    if (v.playing_ms >= 0 && v.last_ms - v.playing_ms < 300) {
+      std::snprintf(b, sizeof b, "voice %s: played for only %.2f s", it->first.c_str(), (v.last_ms - v.playing_ms) / 1000.0);
+      config_.log(b + std::string("; ") + describe_sound());
+    }
+    it = voices_.erase(it);
+  }
+}
+
+// The game's resource manager (lib\dounzip.cpp, object at 0x18aafc) has 30 slots for open files.
+int DosMachine::open_resources() const {
+  if (game_clock_ != kShift + 0x159554) return -1;
+  int used = 0;
+  try {
+    for (uint32_t k = 0; k < 30; ++k) used += mem_.read32(kShift + 0x18aafc + 0x40a8 + 0x18 * k) != 0;
+  } catch (const machine::PageFault&) {
+    return -1;
+  }
+  return used;
+}
+
+std::string DosMachine::describe_game_sounds() const {
+  if (game_clock_ != kShift + 0x159554) return "";  // not the English 1.01a: addresses unknown
+  std::string out;
+  char b[160];
+  try {
+    std::snprintf(b, sizeof b, "game sounds: %s, %d mixing slots free, %d of 30 resource files open\n",
+                  mem_.read8(kShift + 0x189558) ? "on" : "off", int32_t(mem_.read32(kShift + 0x20ef28)), open_resources());
+    out += b;
+    // States: 1 loaded, 3 waiting to start, 2 playing, 4/6 and 5 the same for looping sounds, 7 direct.
+    uint32_t node = mem_.read32(kShift + 0x18ee78);
+    for (int n = 0; node && n < 64; ++n) {
+      const uint32_t obj = mem_.read32(node);
+      char name[16] = {};
+      for (int k = 0; k < 15; ++k) name[k] = char(mem_.read8(obj + 0x78 + uint32_t(k)));
+      std::snprintf(b, sizeof b, "  %-14s state %u, slot %d\n", name, mem_.read8(obj + 0x5c), int32_t(mem_.read32(obj)));
+      out += b;
+      node = mem_.read32(node + 8);
+    }
+  } catch (const machine::PageFault&) {
+    out += "  (list not readable)\n";
+  }
+  return out;
+}
+
 uint32_t DosMachine::find_game_clock() {
   const uint32_t from = kShift + 0x10000, to = kShift + 0xf0000;
   std::vector<uint8_t> code(to - from, 0);
@@ -236,6 +331,7 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
       sb_.advance(0.25);
       if (sb_.take_irq()) sb_irq_pending_ = true;
     }
+    if (time_ms_ >= next_voice_check_ms_) { next_voice_check_ms_ = time_ms_ + 50; watch_voices(); }
     if (s == Stop::Fault) stop("the game stopped: " + cpu_.fault);
     if (cpu_.eip == kExitAddress) stop("the game ended");
     time_ms_ += 1.0;

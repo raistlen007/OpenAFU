@@ -310,6 +310,7 @@ int main(int, char**) {
   afu::dos::Config cfg;
   cfg.game = game;
   cfg.skip_title = g_skip_title;
+  cfg.log = [](const std::string& line) { log_line(line); };
   cfg.write_folder = base / "save";
   afu::dos::DosMachine machine(cfg);
   try {
@@ -416,7 +417,14 @@ int main(int, char**) {
           const bool down = e.type == SDL_EVENT_KEY_DOWN;
           const bool toggle = e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT));
           if (e.key.scancode == SDL_SCANCODE_F12) {
-            if (down && !e.key.repeat) snapshot("snapshot.state", "F12 snapshot");
+            if (down && !e.key.repeat) {
+              snapshot("snapshot.state", "F12 snapshot");
+              // What the sound side is doing right now (for "a line was silent" reports).
+              log_line("F12: " + machine.describe_sound());
+              std::string gs = machine.describe_game_sounds();
+              while (!gs.empty() && gs.back() == '\n') gs.pop_back();
+              if (!gs.empty()) log_line(gs);
+            }
             break;
           }
           if (toggle) {

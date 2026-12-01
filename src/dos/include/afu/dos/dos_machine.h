@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -29,6 +30,8 @@ struct Config {
   bool log_calls = false;                            // print every DOS/DPMI/BIOS call
   bool log_files = false;                            // print every file the game opens
   bool skip_title = false;                           // any key or click ends the "A Final Unity" title card
+  std::function<void(const std::string&)> log;       // diagnostics (voice lines that do not play, ...)
+  bool log_all_voices = false;                       // also every voice that plays normally
 };
 
 class DosMachine : public machine::Host {
@@ -48,6 +51,12 @@ class DosMachine : public machine::Host {
   uint32_t game_clock() const { return game_clock_; }
   // Sound card interrupts taken back before delivery (see SoundBlaster::take_lowered).
   uint64_t sb_irqs_dropped() const { return sb_irqs_dropped_; }
+  // The sound card and the interrupt controller, in words (diagnostics).
+  std::string describe_sound() const;
+  // The game's own list of sounds (lib\sounds.cpp: name, state, mixing slot) and its free slots;
+  // only for the English 1.01a program, whose addresses are known. Empty otherwise.
+  std::string describe_game_sounds() const;
+  int open_resources() const;  // files the game's resource manager has open (of 30), -1 if unknown
 
   bool finished() const { return !stop_reason_.empty(); }
   const std::string& stop_reason() const { return stop_reason_; }
@@ -126,6 +135,11 @@ class DosMachine : public machine::Host {
   bool skip_waiting_ = true;
   uint32_t game_clock_ = 0;
   uint64_t sb_irqs_dropped_ = 0;
+  // Voice lines followed through the game's sound list (English 1.01a only).
+  struct VoiceSeen { double first_ms = 0, playing_ms = -1, last_ms = 0; bool reported = false; };
+  std::map<std::string, VoiceSeen> voices_;
+  double next_voice_check_ms_ = 0;
+  void watch_voices();
   uint32_t find_game_clock();
   // Sound Blaster 16 at 220h, IRQ 5, DMA 1 for 8- and 16-bit sound (what the game's sttng.ini names)
   SoundBlaster sb_{mem_, 0x220, 5, 1, 1};

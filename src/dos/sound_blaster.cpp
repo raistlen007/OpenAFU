@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/dos/sound_blaster.h"
 
+#include <cstdio>
+
 #include <cstring>
 
 namespace afu::dos {
@@ -261,6 +263,14 @@ void SoundBlaster::advance(double ms) {
     if (left_in_block_ <= units) block_done();
     else left_in_block_ -= units;
   }
+}
+
+std::string SoundBlaster::describe() const {
+  char b[200];
+  std::snprintf(b, sizeof b, "card: %s%s%s, %s, %d Hz, %u of %u left in block, irq status %u%s", playing_ ? "playing" : "idle",
+                paused_ ? " (paused)" : "", autoinit_ ? " auto-init" : "", wide_ ? "16-bit" : "8-bit", rate_,
+                unsigned(left_in_block_), unsigned(block_length_), unsigned(irq_status_), irq_pending_ ? ", interrupt raised" : "");
+  return b;
 }
 
 bool SoundBlaster::take_lowered() {
