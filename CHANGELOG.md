@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.2-alpha
+
+- Other game versions (for example the German 1.0a): OpenAFU now finds the game's clock in any version of the program. Before, it watched the place where the English 1.01a keeps it, which in other versions holds something else. Waiting screens now skip properly there, and the game gets the processor time it expects.
+- The log says where the game clock was found.
+
 ## 0.1.1-alpha
 
 - Works with CD releases that have no STTNG.DIR next to STTNG.ZIP: OpenAFU now makes that file itself, in memory, from STTNG.ZIP. Before this, it said "the CD's STTNG.ZIP and STTNG.DIR are missing".

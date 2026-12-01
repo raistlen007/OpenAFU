@@ -319,6 +319,12 @@ int main(int, char**) {
     SDL_Quit();
     return 1;
   }
+  {
+    char buf[96];
+    if (machine.game_clock()) std::snprintf(buf, sizeof buf, "game clock at %08x (waiting loops are skipped)", machine.game_clock());
+    else std::snprintf(buf, sizeof buf, "game clock not found: waiting loops run in full");
+    log_line(buf);
+  }
   // Space combat: the game's 3D views drawn natively at the window's resolution (scene3d.h).
   afu::dos::Scene3D scene(machine.memory(), afu::dos::DosMachine::kProgramShift);
   if (g_hires3d != 0 && !scene.attach(machine.cpu(), true)) {

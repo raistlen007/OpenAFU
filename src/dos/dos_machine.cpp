@@ -32,7 +32,9 @@ constexpr uint32_t kHeapSize = 0x3000000;
 constexpr uint32_t kVideoMemory = 0x4100000;  // "physical" video memory as seen through DPMI 0800h
 constexpr uint32_t kFrame = kVideoMemory + 0x100000;  // the 640x480 picture (linear frame buffer)
 constexpr uint32_t kLfbPhysical = 0xe0000000;  // what VESA reports as the frame buffer address
-constexpr uint32_t kGameClock = 0x159554;     // the game's clock, counted up by its timer interrupt
+// The game's clock, counted up by its timer interrupt (0x159554 in the English 1.01a, 0x158adc in the
+// German release). Found in the loaded program by its timer handler: PUSHAD; PUSH DS; MOV DS,CS:[..];
+// ADD DWORD [clock],4; INC DWORD [clock+4].
 constexpr uint32_t kWaitingReads = 8;         // clock reads within one tick that mean "waiting"
 constexpr uint32_t kWaitingGap = 20000;       // ... with at most this many instructions between reads
 
@@ -130,7 +132,7 @@ void DosMachine::boot() {
   mem_.write32(cpu_.r[ESP], kExitAddress);
   cpu_.r[EAX] = 0;
   cpu_.eip = program_.entry;
-  cpu_.watch_address = kShift + kGameClock;
+  cpu_.watch_address = find_game_clock();
   if (config_.skip_title) install_title_skip();
   cpu_.watch_max_gap = kWaitingGap;
   fs::create_directories(config_.write_folder);
@@ -148,6 +150,30 @@ void DosMachine::boot() {
            "Voices=ON\r\nMovies=ON\r\nAdvice=0x0\r\nVolMusic=0x7fff\r\nVolSound=0x7fff\r\nDialogs=ON\r\n"
            "Scale=ON\r\nDPixel=OFF\r\nPath=.\r\nCD=.\r\nUniVESA=OFF\r\n";
   }
+}
+
+uint32_t DosMachine::find_game_clock() {
+  const uint32_t from = kShift + 0x10000, to = kShift + 0xf0000;
+  std::vector<uint8_t> code(to - from, 0);
+  for (uint32_t a = from; a < to; a += 0x1000) {  // pages that are not there stay zero
+    try {
+      mem_.read(a, &code[a - from], 0x1000);
+    } catch (const machine::PageFault&) {
+    }
+  }
+  auto le32 = [&](size_t i) { return uint32_t(code[i]) | uint32_t(code[i + 1]) << 8 | uint32_t(code[i + 2]) << 16 | uint32_t(code[i + 3]) << 24; };
+  static const uint8_t head[] = {0x60, 0x1e, 0x66, 0x2e, 0x8e, 0x1d};
+  game_clock_ = 0;
+  for (size_t i = 0; i + 24 < code.size(); ++i) {
+    if (std::memcmp(&code[i], head, sizeof head) != 0) continue;
+    if (code[i + 10] != 0x83 || code[i + 11] != 0x05 || code[i + 16] != 0x04 || code[i + 17] != 0xff || code[i + 18] != 0x05) continue;
+    const uint32_t clock = le32(i + 12);
+    if (le32(i + 19) != clock + 4) continue;
+    game_clock_ = clock;
+    break;
+  }
+  // Not found (a game version not seen yet): never treat anything as waiting.
+  return game_clock_ ? game_clock_ : 0xfffffff0u;
 }
 
 void DosMachine::stop(const std::string& why) {
@@ -1103,7 +1129,7 @@ void DosMachine::load_state(const fs::path& file) {
     pic_mask_ = r.get<uint8_t>();
   }
   bank_switch(bank_);  // the window is an alias of the frame buffer, not separate memory
-  cpu_.watch_address = kShift + kGameClock;
+  cpu_.watch_address = find_game_clock();
   cpu_.watch_max_gap = kWaitingGap;
   mouse_events_.clear();
   keys_.clear();

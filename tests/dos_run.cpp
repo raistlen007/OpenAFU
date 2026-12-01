@@ -46,6 +46,7 @@ int main(int argc, char** argv) {
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;
   afu::dos::DosMachine m(cfg);
   if (const char* st = std::getenv("AFU_LOAD")) m.load_state(st); else m.boot();
+  std::fprintf(stderr, "game clock: %08x\n", m.game_clock());
   if (std::getenv("AFU_NOSKIP")) m.set_skip_waiting(false);
   // AFU_TITLEPROBE: the title card's animation frame each time its loop polls the keyboard.
   if (std::getenv("AFU_TITLEPROBE")) {
@@ -133,7 +134,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%9.0f probe %x eax=%08x edx=%08x ebx=%08x ecx=%08x", m.game_time_ms(), orig, c.r[0], c.r[2], c.r[3], c.r[1]);
         try {
           const uint32_t sp = c.seg[afu::machine::SS].base + c.r[afu::machine::ESP];
-          std::fprintf(stderr, " stack %x %x %x", c.mem.read32(sp), c.mem.read32(sp + 4), c.mem.read32(sp + 8));
+          std::fprintf(stderr, " stack");
+          for (uint32_t k = 0; k < 6; ++k) std::fprintf(stderr, " %x", c.mem.read32(sp + 4 * k));
         } catch (...) {}
         for (int k : {0, 2, 3, 1}) {
           try { std::fprintf(stderr, " [%d+14]=%x", k, c.mem.read32(c.r[k] + 0x14)); } catch (...) {}
