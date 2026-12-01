@@ -32,6 +32,10 @@ class SoundBlaster {
 
   // End-of-block interrupt: true once per interrupt; the game acknowledges it on the card.
   bool take_irq();
+  // True once after the card stopped asking for an interrupt (the driver acknowledged it, or reset
+  // the card) - an interrupt not yet delivered must then be dropped, as the PIC does when the line
+  // goes low (DOSBox: PIC_DeActivateIRQ).
+  bool take_lowered();
   int irq() const { return irq_; }
 
   // Samples played so far (stereo, 16-bit), and their rate. Empties the queue.
@@ -75,6 +79,7 @@ class SoundBlaster {
   double frames_due_ = 0;
   // interrupts
   bool irq_pending_ = false;
+  bool lowered_ = false;
   uint8_t irq_status_ = 0;  // mixer register 82h: bit 0 8-bit, bit 1 16-bit
   // mixer
   uint8_t mixer_index_ = 0;

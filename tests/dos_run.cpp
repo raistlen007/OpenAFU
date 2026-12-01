@@ -42,11 +42,12 @@ int main(int argc, char** argv) {
   }
   cfg.log_files = std::getenv("AFU_FILES") != nullptr;
   cfg.skip_title = std::getenv("AFU_SKIPTITLE") != nullptr;
-  const double seconds = std::atof(argv[3]);
+  double seconds = std::atof(argv[3]);  // "+n": n seconds after the loaded state's time
   const uint32_t ipms = std::getenv("AFU_IPMS") ? uint32_t(std::atoi(std::getenv("AFU_IPMS"))) : 50000;
   afu::dos::DosMachine m(cfg);
   if (const char* st = std::getenv("AFU_LOAD")) m.load_state(st); else m.boot();
-  std::fprintf(stderr, "game clock: %08x\n", m.game_clock());
+  std::fprintf(stderr, "game clock: %08x, starting at %.1f s\n", m.game_clock(), m.game_time_ms() / 1000.0);
+  if (argv[3][0] == '+') seconds += m.game_time_ms() / 1000.0;
   if (std::getenv("AFU_NOSKIP")) m.set_skip_waiting(false);
   // AFU_TITLEPROBE: the title card's animation frame each time its loop polls the keyboard.
   if (std::getenv("AFU_TITLEPROBE")) {
@@ -376,6 +377,7 @@ int main(int argc, char** argv) {
   double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   std::printf("game time %.1f s, wall time %.1f s, %.1f M instructions/s, %s\n", seconds, wall,
               double(m.cpu().instructions) / wall / 1e6, m.finished() ? m.stop_reason().c_str() : "still running");
+  std::printf("sound card interrupts taken back before delivery: %llu\n", (unsigned long long)m.sb_irqs_dropped());
   std::printf("timer divisor %u (%.1f Hz), %llu timer interrupts delivered\n", m.timer_divisor(),
               1193182.0 / m.timer_divisor(), (unsigned long long)m.timer_ticks());
   save(argv[4]);

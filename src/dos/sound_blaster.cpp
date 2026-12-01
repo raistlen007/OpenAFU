@@ -61,8 +61,14 @@ uint8_t SoundBlaster::in(uint16_t port) {
         return v;
       }
       case 0xc: return 0x7f;  // DSP write status: always ready
-      case 0xe: irq_status_ &= ~1u; return uint8_t(out_queue_.empty() ? 0x7f : 0xff);  // read status, acks 8-bit IRQ
-      case 0xf: irq_status_ &= ~2u; return 0xff;                                       // acks 16-bit IRQ
+      case 0xe:  // read status, acks 8-bit IRQ
+        irq_status_ &= ~1u;
+        if (irq_status_ == 0) { irq_pending_ = false; lowered_ = true; }
+        return uint8_t(out_queue_.empty() ? 0x7f : 0xff);
+      case 0xf:  // acks 16-bit IRQ
+        irq_status_ &= ~2u;
+        if (irq_status_ == 0) { irq_pending_ = false; lowered_ = true; }
+        return 0xff;
       default: return 0xff;
     }
   }
@@ -98,6 +104,8 @@ void SoundBlaster::out(uint16_t port, uint8_t v) {
           paused_ = false;
           autoinit_ = false;
           irq_status_ = 0;
+          irq_pending_ = false;  // a reset also takes back an interrupt request
+          lowered_ = true;
         }
         return;
       case 0xc: dsp_write(v); return;
@@ -253,6 +261,12 @@ void SoundBlaster::advance(double ms) {
     if (left_in_block_ <= units) block_done();
     else left_in_block_ -= units;
   }
+}
+
+bool SoundBlaster::take_lowered() {
+  bool l = lowered_;
+  lowered_ = false;
+  return l;
 }
 
 bool SoundBlaster::take_irq() {

@@ -46,6 +46,8 @@ class DosMachine : public machine::Host {
   void set_skip_waiting(bool on) { skip_waiting_ = on; }
   // Where the game keeps its clock (found in the program); 0 when not found, then nothing is skipped.
   uint32_t game_clock() const { return game_clock_; }
+  // Sound card interrupts taken back before delivery (see SoundBlaster::take_lowered).
+  uint64_t sb_irqs_dropped() const { return sb_irqs_dropped_; }
 
   bool finished() const { return !stop_reason_.empty(); }
   const std::string& stop_reason() const { return stop_reason_; }
@@ -123,6 +125,7 @@ class DosMachine : public machine::Host {
   LastCall last_call_;
   bool skip_waiting_ = true;
   uint32_t game_clock_ = 0;
+  uint64_t sb_irqs_dropped_ = 0;
   uint32_t find_game_clock();
   // Sound Blaster 16 at 220h, IRQ 5, DMA 1 for 8- and 16-bit sound (what the game's sttng.ini names)
   SoundBlaster sb_{mem_, 0x220, 5, 1, 1};

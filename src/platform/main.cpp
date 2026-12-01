@@ -402,6 +402,7 @@ int main(int, char**) {
     }
   };
 
+  uint64_t last_dropped_irqs = 0;
   while (running) {
     heartbeat = SDL_GetTicks();
     SDL_Event e;
@@ -499,6 +500,10 @@ int main(int, char**) {
                     1193182.0 / machine.timer_divisor(), underruns, slow_frames, dropped, g_instructions_per_ms / 1000);
       underruns = slow_frames = dropped = 0;
       log_line(buf);
+      if (machine.sb_irqs_dropped() != last_dropped_irqs) {
+        last_dropped_irqs = machine.sb_irqs_dropped();
+        log_line("sound card: " + std::to_string(last_dropped_irqs) + " stale interrupts taken back so far");
+      }
       report_time = now;
       report_instr = machine.cpu().instructions;
     }
