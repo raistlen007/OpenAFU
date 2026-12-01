@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.1-alpha
+
+- Works with CD releases that have no STTNG.DIR next to STTNG.ZIP: OpenAFU now makes that file itself, in memory, from STTNG.ZIP. Before this, it said "the CD's STTNG.ZIP and STTNG.DIR are missing".
+- If the game program is a version OpenAFU doesn't know, space combat is left to the game's own drawing instead of risking a crash. The log says which program version was found.
+
 ## 0.1.0-alpha (first test release)
 
 - Runs the original *A Final Unity* (`STTNG.OVL`) in OpenAFU's own x86/DOS environment, with no DOSBox needed.

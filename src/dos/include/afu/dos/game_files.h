@@ -76,6 +76,9 @@ class GameFiles {
   void add_folder(const std::filesystem::path& folder);
   bool add_image(const std::filesystem::path& file, std::string& why);
   bool add_install_archive();  // the program files out of STTNGINS.ZIP, if it is among the files
+  // Some CD releases have no STTNG.DIR next to STTNG.ZIP; the game reads the archive's list from
+  // it, so make it (in memory) from the archive itself. True if made.
+  bool add_zip_directory(const std::string& zip, const std::string& dir);
   std::vector<uint8_t> read_all(const Entry& e) const;
   static std::string key(const std::string& dos_name);
 

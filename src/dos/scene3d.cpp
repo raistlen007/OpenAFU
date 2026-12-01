@@ -25,11 +25,22 @@ float as_float(uint32_t v) { float f; std::memcpy(&f, &v, 4); return f; }
 double as_double(uint64_t v) { double d; std::memcpy(&d, &v, 8); return d; }
 }  // namespace
 
-void Scene3D::attach(Cpu& cpu, bool replace) {
+bool Scene3D::attach(Cpu& cpu, bool replace) {
+  // The code at each listening place, as in version 1.01a (after loading).
+  struct Expect { uint32_t at; std::array<uint8_t, 9> bytes; };
+  static const Expect kExpect[] = {
+      {kDrawPolygon, {0x53, 0x56, 0x57, 0x83, 0xec, 0x04, 0x8b, 0x5c, 0x24}},
+      {kProjected, {0x8b, 0x42, 0x04, 0x39, 0xe8, 0x7d, 0x0a, 0x80, 0x4a}},
+      {kScreenFlush, {0x06, 0x55, 0x53, 0x56, 0x57, 0xc7, 0x05, 0x9c, 0x83}},
+  };
+  for (const auto& e : kExpect)
+    for (size_t i = 0; i < e.bytes.size(); ++i)
+      if (mem_.read8(shift_ + e.at + uint32_t(i)) != e.bytes[i]) return false;
   replace_ = replace;
   cpu.add_probe(shift_ + kDrawPolygon, [this](Cpu& c) { on_polygon(c); });
   cpu.add_probe(shift_ + kProjected, [this](Cpu& c) { on_projected(c); });
   cpu.add_probe(shift_ + kScreenFlush, [this](Cpu&) { end_frame(); });
+  return true;
 }
 
 // The projection routine has just rounded the vertex to whole pixels; keep the unrounded position.

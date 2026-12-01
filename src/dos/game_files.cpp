@@ -304,6 +304,42 @@ bool GameFiles::add_install_archive() {
   return true;
 }
 
+// STTNG.DIR as the CD has it: the zip's end-of-directory record without its signature (18 bytes),
+// two bytes 0x53 0x00, the zip's central directory, then the whole end record (22 bytes). The game
+// (lib\dounzip.cpp) reads its first 20 bytes and then the directory.
+bool GameFiles::add_zip_directory(const std::string& zip, const std::string& dir) {
+  if (!exists(zip) || exists(dir)) return false;
+  auto f = open(zip);
+  if (!f) return false;
+  const int64_t size = f->size();
+  const int64_t tail_size = std::min<int64_t>(size, 65536 + 22);
+  std::vector<uint8_t> tail(static_cast<size_t>(tail_size));
+  f->seek(size - tail_size);
+  if (f->read(tail.data(), tail.size()) != tail.size()) return false;
+  for (int64_t i = tail_size - 22; i >= 0; --i) {
+    const uint8_t* r = &tail[size_t(i)];
+    if (!(r[0] == 'P' && r[1] == 'K' && r[2] == 5 && r[3] == 6)) continue;
+    const uint32_t cd_size = le32(r + 12), cd_offset = le32(r + 16);
+    if (int64_t(cd_offset) + cd_size > size) continue;
+    auto out = std::make_shared<std::vector<uint8_t>>();
+    out->reserve(20 + cd_size + 22);
+    out->insert(out->end(), r + 4, r + 22);
+    out->push_back(0x53);
+    out->push_back(0x00);
+    out->resize(20 + cd_size);
+    f->seek(cd_offset);
+    if (f->read(out->data() + 20, cd_size) != cd_size) return false;
+    out->insert(out->end(), r, r + 22);
+    Entry e;
+    e.kind = 2;
+    e.data = out;
+    e.size = int64_t(out->size());
+    files_[key(dir)] = e;
+    return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- finding the game
 
 std::string GameFiles::key(const std::string& dos_name) {
@@ -361,11 +397,13 @@ std::shared_ptr<GameFiles> GameFiles::detect(const fs::path& picked, std::string
     return nullptr;
   }
   g->add_install_archive();
+  const bool made_dir = g->add_zip_directory("sttng.zip", "sttng.dir");
+  if (made_dir) found.push_back("STTNG.DIR made from STTNG.ZIP");
   // What the game needs: its program, and its data (the CD's STTNG.ZIP, or an unpacked copy).
   if (!g->exists("sttng.ovl")) { report = "STTNG.OVL (the game program) was not found there, nor the CD's STTNGINS.ZIP."; return nullptr; }
   const bool cd_data = g->exists("sttng.zip") && g->exists("sttng.dir");
   const bool unpacked = g->exists("bridge.rm") && g->exists("standard.pal");
-  if (!cd_data && !unpacked) { report = "the game program is there, but not its data: the CD's STTNG.ZIP and STTNG.DIR are missing. Pick the folder that also holds the CD image, or the CD drive."; return nullptr; }
+  if (!cd_data && !unpacked) { report = "the game program is there, but not its data: the CD's STTNG.ZIP is missing. Pick the folder that also holds the CD image, or the CD drive."; return nullptr; }
   std::string d;
   for (const auto& f : found) d += (d.empty() ? "" : " + ") + f;
   g->description_ = d;
@@ -383,6 +421,7 @@ std::shared_ptr<GameFiles> GameFiles::from_folders(const fs::path& program, cons
   g->files_["sttng.ovl"] = e;
   for (const auto& f : folders) g->add_folder(f);
   g->add_install_archive();
+  g->add_zip_directory("sttng.zip", "sttng.dir");
   g->description_ = "program " + utf8(program);
   return g;
 }

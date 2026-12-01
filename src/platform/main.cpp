@@ -296,6 +296,14 @@ int main(int, char**) {
     }
   }
   log_line("game: " + game->description());
+  {  // which build of the game program this is (1.01a: 2008455 bytes)
+    const auto prog = game->program();
+    uint32_t h = 2166136261u;
+    for (uint8_t b : prog) h = (h ^ b) * 16777619u;
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "game program STTNG.OVL: %zu bytes, fingerprint %08x", prog.size(), h);
+    log_line(buf);
+  }
   log_line(use_gl ? "drawing: OpenGL (space combat 3D on the graphics card)"
                   : "drawing: SDL renderer (OpenGL not available: " + gl_problem + ")");
 
@@ -313,7 +321,10 @@ int main(int, char**) {
   }
   // Space combat: the game's 3D views drawn natively at the window's resolution (scene3d.h).
   afu::dos::Scene3D scene(machine.memory(), afu::dos::DosMachine::kProgramShift);
-  if (g_hires3d != 0) scene.attach(machine.cpu(), true);
+  if (g_hires3d != 0 && !scene.attach(machine.cpu(), true)) {
+    log_line("space combat 3D: left to the game (this game version is not the one OpenAFU knows)");
+    g_hires3d = 0;
+  }
   SDL_Texture* layer_texture = nullptr;
   int layer_w = 0, layer_h = 0;
   std::vector<uint32_t> layer, padded;

@@ -31,6 +31,14 @@ int main(int argc, char** argv) {
     cfg.game = afu::dos::GameFiles::detect(g, report);
     std::fprintf(stderr, "game: %s\n", report.c_str());
     if (!cfg.game) return 1;
+    if (const char* out = std::getenv("AFU_SAVEDIR")) {  // write the game's STTNG.DIR (as found or made)
+      auto f = cfg.game->open("sttng.dir");
+      std::vector<uint8_t> d(f ? size_t(f->size()) : 0);
+      if (f) f->read(d.data(), d.size());
+      std::FILE* o = std::fopen(out, "wb");
+      std::fwrite(d.data(), 1, d.size(), o);
+      std::fclose(o);
+    }
   }
   cfg.log_files = std::getenv("AFU_FILES") != nullptr;
   cfg.skip_title = std::getenv("AFU_SKIPTITLE") != nullptr;
@@ -54,7 +62,8 @@ int main(int argc, char** argv) {
   int r3d_scale = 0;
   if (const char* r = std::getenv("AFU_R3D")) {
     r3d_scale = std::atoi(r);
-    scene.attach(m.cpu(), std::string(r).find("replace") != std::string::npos);
+    if (!scene.attach(m.cpu(), std::string(r).find("replace") != std::string::npos))
+      std::fprintf(stderr, "3d: unknown program version, not attached\n");
   }
   // AFU_FLUSHLOG: for each screen update, how many polygons the rasterizer got, by kind
   // (mode/translucent), so gaps in the 3D and polygons Scene3D leaves to the original show.

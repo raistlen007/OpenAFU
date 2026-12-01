@@ -103,7 +103,9 @@ class Scene3D {
 
   // Starts listening to the game. With `replace`, polygons Scene3D can draw are not drawn by the
   // original routine any more (the caller then draws them, e.g. with render()).
-  void attach(machine::Cpu& cpu, bool replace);
+  // Returns false (and listens to nothing) when the game program is not the version Scene3D knows
+  // (1.01a): its code at the listening places differs.
+  bool attach(machine::Cpu& cpu, bool replace);
 
   // The last complete frame (polygons between two screen updates of the game).
   const Frame& last_frame() const { return last_; }
