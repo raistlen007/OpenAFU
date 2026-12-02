@@ -2,7 +2,7 @@
 add_library(afu-dos STATIC
   dos_machine.cpp
   game_files.cpp
-  scene3d.cpp
+  scene3d.cpp shadow.cpp natives.cpp
   le_loader.cpp
   sound_blaster.cpp)
 target_include_directories(afu-dos PUBLIC include)

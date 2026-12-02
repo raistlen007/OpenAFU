@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace afu::machine {
@@ -71,6 +72,13 @@ class Memory {
   }
   uint64_t read64(uint32_t a) const { return uint64_t(read32(a)) | uint64_t(read32(a + 4)) << 32; }
 
+  // Recording what changes (for checking native code against the original): while a journal is
+  // set, the first write to each page keeps a copy of that page as it was before.
+  using Journal = std::unordered_map<uint32_t, std::unique_ptr<uint8_t[]>>;  // page number -> old contents
+  void start_journal(Journal* j) { journal_ = j; }
+  void stop_journal() { journal_ = nullptr; }
+  bool journaling() const { return journal_ != nullptr; }
+
   void write8(uint32_t a, uint8_t v) { *page(a, true) = v; }
   void write16(uint32_t a, uint16_t v) {
     if ((a & (kPageSize - 1)) <= kPageSize - 2) { std::memcpy(page(a, true), &v, 2); return; }
@@ -102,8 +110,17 @@ class Memory {
   uint8_t* page(uint32_t a, bool write) const {
     uint8_t* p = pages_[a >> kPageBits];
     if (!p) throw PageFault{a, write};
+    if (write && journal_) note(a >> kPageBits, p);
     return p + (a & (kPageSize - 1));
   }
+  void note(uint32_t number, const uint8_t* p) const {
+    auto [it, added] = journal_->try_emplace(number);
+    if (added) {
+      it->second = std::make_unique<uint8_t[]>(kPageSize);
+      std::memcpy(it->second.get(), p, kPageSize);
+    }
+  }
+  Journal* journal_ = nullptr;
   std::vector<uint8_t*> pages_;                    // page table: null = not mapped
   std::vector<std::unique_ptr<uint8_t[]>> owned_;  // the page storage
 };

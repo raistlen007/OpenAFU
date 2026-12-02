@@ -15,6 +15,7 @@
 
 #include "afu/dos/dos_machine.h"
 #include "afu/dos/scene3d.h"
+#include "afu/dos/shadow.h"
 
 int main(int argc, char** argv) {
   if (argc < 6) {
@@ -49,6 +50,12 @@ int main(int argc, char** argv) {
   afu::dos::DosMachine m(cfg);
   if (const char* st = std::getenv("AFU_LOAD")) m.load_state(st); else m.boot();
   std::fprintf(stderr, "game clock: %08x, starting at %.1f s\n", m.game_clock(), m.game_time_ms() / 1000.0);
+  // Native functions (AFU_NATIVE=shadow|replace): checked against the original, report at the end.
+  afu::dos::Shadow shadow(m);
+  if (const char* nv = std::getenv("AFU_NATIVE")) {
+    shadow.set_log([](const std::string& line) { std::fprintf(stderr, "log: %s\n", line.c_str()); });
+    afu::dos::add_natives(shadow, {{"*", std::string(nv) == "replace" ? afu::dos::Shadow::Mode::Replace : afu::dos::Shadow::Mode::Shadow}});
+  }
   if (argv[3][0] == '+') seconds += m.game_time_ms() / 1000.0;
   if (std::getenv("AFU_NOSKIP")) m.set_skip_waiting(false);
   // AFU_TITLEPROBE: the title card's animation frame each time its loop polls the keyboard.
@@ -396,6 +403,7 @@ int main(int argc, char** argv) {
   std::printf("game time %.1f s, wall time %.1f s, %.1f M instructions/s, %s\n", seconds, wall,
               double(m.cpu().instructions) / wall / 1e6, m.finished() ? m.stop_reason().c_str() : "still running");
   std::printf("sound card interrupts taken back before delivery: %llu\n", (unsigned long long)m.sb_irqs_dropped());
+  std::printf("%s", shadow.report().c_str());
   std::printf("timer divisor %u (%.1f Hz), %llu timer interrupts delivered\n", m.timer_divisor(),
               1193182.0 / m.timer_divisor(), (unsigned long long)m.timer_ticks());
   save(argv[4]);

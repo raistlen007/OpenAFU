@@ -289,6 +289,7 @@ void DosMachine::stop(const std::string& why) {
 bool DosMachine::deliver(FarPtr handler) {
   if (!handler.offset) return true;  // nobody listens: the interrupt is simply lost
   if (!cpu_.external_interrupt(handler.offset, handler.selector)) return false;
+  ++outside_events_;
   cpu_.watch_hits = 0;  // an interrupt handler has work to do: stop skipping
   return true;
 }
@@ -429,6 +430,7 @@ void DosMachine::mouse(int x, int y, int buttons) {
 bool DosMachine::call_mouse_handler(uint32_t events) {
   if (!mouse_handler_.offset || !(mouse_mask_ & events)) return true;
   if (!(cpu_.eflags & IF)) return false;
+  ++outside_events_;
   Cpu& c = cpu_;
   // Stack, top first: the far return to the stub, the registers for POPAD, then EIP/CS/EFLAGS
   // for the stub's IRETD (the game may have been interrupted in another code segment).
@@ -613,6 +615,7 @@ void DosMachine::bank_switch(uint32_t bank) {
 // ---------------------------------------------------------------- interrupts
 
 void DosMachine::interrupt(Cpu& c, uint8_t vector) {
+  ++outside_events_;
   const uint32_t ax = c.r[EAX];
   last_call_ = {vector, uint16_t(ax), c.eip};
   if (config_.log_calls && !(vector == 0x21 && ((ax >> 8) & 0xff) == 0x2c) && vector != 0x33)
@@ -1060,6 +1063,7 @@ void DosMachine::int33(Cpu& c) {
 // ---------------------------------------------------------------- ports
 
 uint32_t DosMachine::port_in(Cpu& c, uint16_t port, int) {
+  ++outside_events_;
   if (config_.log_calls && port != 0x3da && port != 0x3c9 && port != 0x60)
     std::fprintf(stderr, "in  %03x eip=%08x\n", port, c.eip);
   if (sb_.handles(port)) return sb_.in(port);
@@ -1077,6 +1081,7 @@ uint32_t DosMachine::port_in(Cpu& c, uint16_t port, int) {
 }
 
 void DosMachine::port_out(Cpu& c, uint16_t port, int, uint32_t value) {
+  ++outside_events_;
   if (config_.log_calls && port != 0x3c8 && port != 0x3c9)
     std::fprintf(stderr, "out %03x %02x eip=%08x\n", port, value & 0xff, c.eip);
   if (sb_.handles(port)) { sb_.out(port, uint8_t(value)); return; }

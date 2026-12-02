@@ -42,6 +42,14 @@ void Cpu::add_probe(uint32_t address, Hook fn) {
   probes_[address] = std::move(fn);
 }
 
+void Cpu::watch_return(uint32_t address, uint32_t esp_value, Hook fn) {
+  if (hook_pages_.empty()) hook_pages_.assign(1u << 20, 0);
+  hook_pages_[address >> 12] = 1;
+  return_eip_ = address;
+  return_esp_ = esp_value;
+  return_hook_ = std::move(fn);
+}
+
 Stop Cpu::run(uint64_t count) {
   stop_requested_ = false;
   exit_ = false;
@@ -50,6 +58,13 @@ Stop Cpu::run(uint64_t count) {
   try {
     while (done < count) {
       if (!hook_pages_.empty() && hook_pages_[eip >> 12]) {
+        if (return_hook_ && eip == return_eip_ && r[ESP] == return_esp_) {
+          Hook h = std::move(return_hook_);
+          return_hook_ = nullptr;
+          flags_now();
+          code_end_ = code_;
+          h(*this);
+        }
         auto it = hooks_.find(eip);
         if (it != hooks_.end()) {
           flags_now();

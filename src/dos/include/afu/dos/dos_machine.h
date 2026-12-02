@@ -96,6 +96,10 @@ class DosMachine : public machine::Host {
   machine::Cpu& cpu() { return cpu_; }
   const std::array<std::array<uint8_t, 3>, 256>& palette() const { return palette_; }
   machine::Memory& memory() { return mem_; }
+  // Counts every contact of the game with the world outside its memory: DOS and BIOS calls,
+  // hardware ports, interrupts delivered (timer, keyboard, mouse, sound card). Native code is
+  // only compared with the original over a call during which this did not change.
+  uint64_t outside_events() const { return outside_events_; }
 
   // machine::Host
   void interrupt(machine::Cpu& cpu, uint8_t vector) override;
@@ -135,6 +139,7 @@ class DosMachine : public machine::Host {
   bool skip_waiting_ = true;
   uint32_t game_clock_ = 0;
   uint64_t sb_irqs_dropped_ = 0;
+  uint64_t outside_events_ = 0;
   // Voice lines followed through the game's sound list (English 1.01a only).
   struct VoiceSeen { double first_ms = 0, playing_ms = -1, last_ms = 0; bool reported = false; };
   std::map<std::string, VoiceSeen> voices_;

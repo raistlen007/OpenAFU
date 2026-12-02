@@ -35,11 +35,13 @@
 #include <thread>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "afu/dos/dos_machine.h"
 #include "afu/dos/scene3d.h"
+#include "afu/dos/shadow.h"
 #include "gl_view.h"
 
 namespace fs = std::filesystem;
@@ -57,6 +59,8 @@ constexpr double kSoundAhead = 150.0;  // ms of sound kept queued while the game
 uint32_t g_instructions_per_ms = 30000;
 bool g_cpu_auto = true;
 bool g_skip_title = true;  // any key or click ends the title card (openafu.ini skip_title=0: only Esc, as originally)
+// Native functions: "native=shadow|replace|off" for all, "native.<name>=..." for one (see shadow.h).
+std::map<std::string, afu::dos::Shadow::Mode> g_native_modes;
 int g_hires3d = -1;        // space combat 3D: -1 as sharp as the window, 0 original, n times the original resolution
 constexpr double kCpuMin = 30000, kCpuMax = 400000;
 
@@ -239,7 +243,14 @@ int main(int, char**) {
         g_cpu_auto = false;
       } else if (line == "skip_title=1") g_skip_title = true;
       else if (line == "skip_title=0") g_skip_title = false;
-      else if (line.rfind("hires3d=", 0) == 0) {
+      else if (line.rfind("native", 0) == 0 && line.find('=') != std::string::npos) {
+        const size_t eq = line.find('=');
+        const std::string key = line.substr(0, eq), v = line.substr(eq + 1);
+        const auto mode = v == "replace" ? afu::dos::Shadow::Mode::Replace
+                          : v == "shadow" ? afu::dos::Shadow::Mode::Shadow : afu::dos::Shadow::Mode::Off;
+        if (key == "native") g_native_modes["*"] = mode;
+        else if (key.rfind("native.", 0) == 0) g_native_modes[key.substr(7)] = mode;
+      } else if (line.rfind("hires3d=", 0) == 0) {
         const std::string v = line.substr(8);
         g_hires3d = v == "auto" ? -1 : std::clamp(std::atoi(v.c_str()), 0, 6);
         if (g_hires3d == 1) g_hires3d = 0;
@@ -327,6 +338,16 @@ int main(int, char**) {
     log_line(buf);
   }
   // Space combat: the game's 3D views drawn natively at the window's resolution (scene3d.h).
+  // Native code standing in for the original's functions, checked against it (shadow.h).
+  afu::dos::Shadow shadow(machine);
+  if (!g_native_modes.empty()) {
+    if (machine.game_clock() == afu::dos::DosMachine::kProgramShift + 0x159554) {  // English 1.01a only
+      shadow.set_log([](const std::string& line) { log_line(line); });
+      afu::dos::add_natives(shadow, g_native_modes);
+    } else {
+      log_line("native functions: off (they are written for the English 1.01a program)");
+    }
+  }
   afu::dos::Scene3D scene(machine.memory(), afu::dos::DosMachine::kProgramShift);
   if (g_hires3d != 0 && !scene.attach(machine.cpu(), true)) {
     log_line("space combat 3D: left to the game (this game version is not the one OpenAFU knows)");
@@ -591,6 +612,11 @@ int main(int, char**) {
   }
   quitting = true;
   watchdog.join();
+  {
+    std::string r = shadow.report();
+    while (!r.empty() && r.back() == '\n') r.pop_back();
+    if (!r.empty()) log_line(r);
+  }
   if (audio) SDL_DestroyAudioStream(audio);
   if (layer_texture) SDL_DestroyTexture(layer_texture);
   if (texture) SDL_DestroyTexture(texture);
