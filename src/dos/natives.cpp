@@ -14,7 +14,7 @@ namespace {
 // ---------------------------------------------------------------- Watcom C runtime
 
 // rand (0xb1b57): the state lives at 0x1687f4 (0xb1b51 returns its guest address 0x81587f4).
-uint32_t native_rand(NativeCall& c) {
+uint64_t native_rand(NativeCall& c) {
   const uint32_t at = c.at(0x1687f4);
   const uint32_t state = c.mem.r32(at) * 0x41c64e6du + 0x3039u;
   c.mem.w32(at, state);
@@ -41,9 +41,9 @@ int32_t stricmp_guest(Guest& m, uint32_t a, uint32_t b) {
 
 // Random(n) (0x281dd): ((rand() & 0xff) * n + 0x80) >> 8. The original stops the game if that is
 // larger than n (cannot happen for sensible n); left to the original.
-uint32_t native_random(NativeCall& c) {
+uint64_t native_random(NativeCall& c) {
   const uint32_t n = c.arg(0);
-  const uint32_t v = ((native_rand(c) & 0xff) * n + 0x80) >> 8;
+  const uint32_t v = ((uint32_t(native_rand(c)) & 0xff) * n + 0x80) >> 8;
   if (v > n) throw NotHandled{"Random: result above n"};
   return v;
 }
@@ -64,7 +64,7 @@ uint32_t zip_hash(Guest& m, uint32_t name) {
 
 // ZipFind(table, name) (0x15f90): the bucket list at table + 4 x hash; entries start with their
 // name, the next entry is at +0x1c. Returns the entry or 0.
-uint32_t native_zip_find(NativeCall& c) {
+uint64_t native_zip_find(NativeCall& c) {
   const uint32_t table = c.arg(0), name = c.arg(1);
   uint32_t link = table + 4 * zip_hash(c.mem, name);
   while (c.mem.r32(link) != 0) {
@@ -78,13 +78,14 @@ uint32_t native_zip_find(NativeCall& c) {
 struct Known {
   uint32_t address;
   const char* name;
+  Signature sig;
   NativeFn fn;
 };
 
 const Known kNatives[] = {
-    {0xb1b57, "rand", native_rand},
-    {0x281dd, "Random", native_random},
-    {0x15f90, "ZipFind", native_zip_find},
+    {0xb1b57, "rand", {0, Signature::Returns::Eax, false}, native_rand},
+    {0x281dd, "Random", {1, Signature::Returns::Eax, false}, native_random},
+    {0x15f90, "ZipFind", {2, Signature::Returns::Eax, false}, native_zip_find},
 };
 
 }  // namespace
@@ -93,7 +94,7 @@ void add_natives(Shadow& shadow, const std::map<std::string, Shadow::Mode>& mode
   for (const Known& k : kNatives) {
     auto it = modes.find(k.name);
     if (it == modes.end()) it = modes.find("*");
-    shadow.add(k.address, k.name, k.fn, it == modes.end() ? Shadow::Mode::Off : it->second);
+    shadow.add(k.address, k.name, k.sig, k.fn, it == modes.end() ? Shadow::Mode::Off : it->second);
   }
 }
 

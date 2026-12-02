@@ -51,13 +51,22 @@ struct NativeCall {
   uint32_t at(uint32_t original) const { return original + shift; }    // guest address of a program address
 };
 
-using NativeFn = std::function<uint32_t(NativeCall&)>;  // returns EAX
+// Returns EAX, and EDX in the upper half for functions that return EDX:EAX.
+using NativeFn = std::function<uint64_t(NativeCall&)>;
+
+// How a function is called, so that the comparison knows what belongs to the caller.
+struct Signature {
+  enum class Returns { Nothing, Eax, EdxEax };
+  int stack_args = 0;            // dword arguments on the stack (the function may change these slots)
+  Returns returns = Returns::Eax;
+  bool callee_pops = false;      // the function removes its stack arguments (else the caller: cdecl)
+};
 
 class Shadow {
  public:
   enum class Mode { Off, Shadow, Replace };
   struct Stats {
-    uint64_t calls = 0, same = 0, different = 0, outside = 0, nested = 0, not_handled = 0, replaced = 0;
+    uint64_t calls = 0, same = 0, different = 0, outside = 0, nested = 0, not_handled = 0, replaced = 0, abandoned = 0;
   };
 
   explicit Shadow(DosMachine& machine) : m_(machine) {}
@@ -65,7 +74,12 @@ class Shadow {
   void set_log(std::function<void(const std::string&)> log) { log_ = std::move(log); }
 
   // Register a native stand-in for the original function at `original` (program address).
-  void add(uint32_t original, std::string name, NativeFn fn, Mode mode);
+  void add(uint32_t original, std::string name, Signature sig, NativeFn fn, Mode mode);
+  // Call regularly (each frame): gives up a comparison whose call has not returned within 2 s of
+  // game time (the game shut down inside it, a long loop of its own, ...).
+  void tick();
+  // After loading a machine state: forget a comparison in progress.
+  void reset();
   // One line per function with calls: counts.
   std::string report() const;
   const std::map<uint32_t, Stats>& stats() const;
@@ -73,6 +87,7 @@ class Shadow {
  private:
   struct Entry {
     std::string name;
+    Signature sig;
     NativeFn fn;
     Mode mode = Mode::Off;
     Stats stats;
@@ -90,11 +105,12 @@ class Shadow {
   uint32_t active_fn_ = 0, entry_esp_ = 0;
   uint32_t entry_regs_[4] = {};
   uint64_t entry_outside_ = 0;
+  double entry_ms_ = 0;
   machine::Memory::Journal journal_;
 };
 
-// The native functions written so far (see natives.cpp), registered in the given mode, or the mode
-// chosen for each by name in `modes` ("name" -> mode; "*" for all others).
+// The native functions written so far (see natives.cpp), each in the mode chosen for it by name in
+// `modes` ("name" -> mode; "*" for all others; none: off).
 void add_natives(Shadow& shadow, const std::map<std::string, Shadow::Mode>& modes);
 
 }  // namespace afu::dos

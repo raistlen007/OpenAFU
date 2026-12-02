@@ -231,7 +231,10 @@ int main(int argc, char** argv) {
   double last_a = m.game_time_ms();
   for (const Ev& ev : evs) {
     if (ev.ms < m.game_time_ms()) continue;  // event before the loaded state
-    if (ev.ms > m.game_time_ms()) m.run(ev.ms - m.game_time_ms(), ipms);
+    while (ev.ms > m.game_time_ms() && !m.finished()) {
+      m.run(std::min(100.0, ev.ms - m.game_time_ms()), ipms);
+      shadow.tick();
+    }
     if (m.finished()) break;
     if (ev.kind == 'm') m.mouse(ev.a, ev.b, ev.c);
     else if (ev.kind == 'k') m.key(uint8_t(ev.a));
@@ -398,7 +401,10 @@ int main(int argc, char** argv) {
     }
     std::fclose(pf);
   }
-  if (!m.finished() && seconds * 1000 > m.game_time_ms()) m.run(seconds * 1000 - m.game_time_ms(), ipms);
+  while (!m.finished() && seconds * 1000 > m.game_time_ms()) {
+    m.run(std::min(100.0, seconds * 1000 - m.game_time_ms()), ipms);
+    shadow.tick();
+  }
   double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   std::printf("game time %.1f s, wall time %.1f s, %.1f M instructions/s, %s\n", seconds, wall,
               double(m.cpu().instructions) / wall / 1e6, m.finished() ? m.stop_reason().c_str() : "still running");

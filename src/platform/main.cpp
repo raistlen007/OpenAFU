@@ -500,6 +500,7 @@ int main(int, char**) {
     while (machine.game_time_ms() < game_target && !machine.finished()) {
       try {
         machine.run(1.0, g_instructions_per_ms);
+        shadow.tick();
       } catch (const std::exception& e) {
         fail(window, std::string("OpenAFU stopped because of an internal error: ") + e.what());
         running = false;

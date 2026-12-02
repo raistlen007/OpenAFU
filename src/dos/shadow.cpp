@@ -49,9 +49,10 @@ const char* mode_name(Shadow::Mode m) {
 
 }  // namespace
 
-void Shadow::add(uint32_t original, std::string name, NativeFn fn, Mode mode) {
+void Shadow::add(uint32_t original, std::string name, Signature sig, NativeFn fn, Mode mode) {
   Entry& e = entries_[original];
   e.name = std::move(name);
+  e.sig = sig;
   e.fn = std::move(fn);
   e.mode = mode;
   if (mode == Mode::Off) return;
@@ -63,17 +64,27 @@ void Shadow::on_entry(uint32_t original) {
   Cpu& c = m_.cpu();
   ++e.stats.calls;
   if (e.mode == Mode::Replace) {
-    RealGuest g(m_.memory());
+    // On a scratch area first; the writes reach the game only if the native code finished.
+    static const Memory::Journal none;
+    ScratchGuest g(m_.memory(), none);
     NativeCall call{g, c.r[machine::ESP], c.r[machine::EAX], c.r[machine::EDX], c.r[machine::EBX], c.r[machine::ECX],
                     DosMachine::kProgramShift};
+    uint64_t result = 0;
     try {
-      const uint32_t result = e.fn(call);
-      c.r[machine::EAX] = result;
-      c.eip = c.pop32();  // return to the caller (cdecl: the caller removes the arguments)
-      ++e.stats.replaced;
+      result = e.fn(call);
     } catch (const NotHandled&) {
       ++e.stats.not_handled;  // the original runs this time
+      return;
+    } catch (const machine::PageFault&) {
+      ++e.stats.not_handled;
+      return;
     }
+    for (const auto& [a, v] : g.writes) m_.memory().write8(a, v);
+    if (e.sig.returns != Signature::Returns::Nothing) c.r[machine::EAX] = uint32_t(result);
+    if (e.sig.returns == Signature::Returns::EdxEax) c.r[machine::EDX] = uint32_t(result >> 32);
+    c.eip = c.pop32();  // back to the caller
+    if (e.sig.callee_pops) c.r[machine::ESP] += 4 * uint32_t(e.sig.stack_args);
+    ++e.stats.replaced;
     return;
   }
   if (active_) {  // inside another call being compared: compared only on its own
@@ -88,10 +99,12 @@ void Shadow::on_entry(uint32_t original) {
   entry_regs_[2] = c.r[machine::EBX];
   entry_regs_[3] = c.r[machine::ECX];
   entry_outside_ = m_.outside_events();
+  entry_ms_ = m_.game_time_ms();
   journal_.clear();
   m_.memory().start_journal(&journal_);
   const uint32_t ret = m_.memory().read32(entry_esp_);
-  c.watch_return(ret, entry_esp_ + 4, [this, original](Cpu&) { on_return(original); });
+  const uint32_t after = entry_esp_ + 4 + (e.sig.callee_pops ? 4 * uint32_t(e.sig.stack_args) : 0);
+  c.watch_return(ret, after, [this, original](Cpu&) { on_return(original); });
 }
 
 void Shadow::on_return(uint32_t original) {
@@ -105,7 +118,7 @@ void Shadow::on_return(uint32_t original) {
   }
   ScratchGuest g(mem, journal_);
   NativeCall call{g, entry_esp_, entry_regs_[0], entry_regs_[1], entry_regs_[2], entry_regs_[3], DosMachine::kProgramShift};
-  uint32_t result = 0;
+  uint64_t result = 0;
   try {
     result = e.fn(call);
   } catch (const NotHandled&) {
@@ -115,23 +128,29 @@ void Shadow::on_return(uint32_t original) {
     ++e.stats.different;  // the native code read memory that is not there
     return;
   }
-  const uint32_t expected = m_.cpu().r[machine::EAX];
-  // What the original changed, outside its own stack frame (below the return address).
-  std::map<uint32_t, uint8_t> changed;
+  // Not compared: the function's own stack frame (below the return address) and its argument slots,
+  // which belong to it during the call.
   const uint32_t frame_low = entry_esp_ >= 0x10000 ? entry_esp_ - 0x10000 : 0;
+  const uint32_t frame_high = entry_esp_ + 4 + 4 * uint32_t(e.sig.stack_args);
+  std::map<uint32_t, uint8_t> changed;
   for (const auto& [page, before] : journal_) {
     const uint32_t base = page << Memory::kPageBits;
     for (uint32_t k = 0; k < Memory::kPageSize; ++k) {
       const uint32_t a = base + k;
-      if (a >= frame_low && a < entry_esp_) continue;
+      if (a >= frame_low && a < frame_high) continue;
       const uint8_t now = mem.read8(a);
       if (now != before[k]) changed[a] = now;
     }
   }
   std::vector<std::string> diffs;
   char b[160];
-  if (result != expected) {
-    std::snprintf(b, sizeof b, "returned %x, the original %x", result, expected);
+  const uint32_t eax = m_.cpu().r[machine::EAX], edx = m_.cpu().r[machine::EDX];
+  if (e.sig.returns != Signature::Returns::Nothing && uint32_t(result) != eax) {
+    std::snprintf(b, sizeof b, "returned %x, the original %x", uint32_t(result), eax);
+    diffs.push_back(b);
+  }
+  if (e.sig.returns == Signature::Returns::EdxEax && uint32_t(result >> 32) != edx) {
+    std::snprintf(b, sizeof b, "returned edx %x, the original %x", uint32_t(result >> 32), edx);
     diffs.push_back(b);
   }
   for (const auto& [a, v] : changed) {
@@ -145,7 +164,7 @@ void Shadow::on_return(uint32_t original) {
     }
   }
   for (const auto& [a, v] : g.writes) {
-    if (a >= frame_low && a < entry_esp_) continue;
+    if (a >= frame_low && a < frame_high) continue;
     if (!changed.count(a) && v != g.original(a)) {
       std::snprintf(b, sizeof b, "%08x: native wrote %02x, original left %02x", a - DosMachine::kProgramShift, v, g.original(a));
       diffs.push_back(b);
@@ -170,6 +189,25 @@ void Shadow::on_return(uint32_t original) {
   }
 }
 
+void Shadow::tick() {
+  if (!active_ || m_.game_time_ms() - entry_ms_ < 2000) return;
+  Entry& e = entries_[active_fn_];
+  ++e.stats.abandoned;
+  if (log_ && e.logged < 5) {
+    ++e.logged;
+    log_("native " + e.name + ": the original did not return within 2 s of game time; that call is not compared");
+  }
+  reset();
+}
+
+void Shadow::reset() {
+  if (!active_) return;
+  m_.memory().stop_journal();
+  m_.cpu().clear_return_watch();
+  journal_.clear();
+  active_ = false;
+}
+
 std::string Shadow::report() const {
   std::string out;
   char b[256];
@@ -178,11 +216,11 @@ std::string Shadow::report() const {
     if (!s.calls) continue;
     std::snprintf(b, sizeof b,
                   "native %s (%x, %s): %llu calls, %llu same, %llu different, %llu skipped (outside world %llu, "
-                  "nested %llu, not handled %llu), %llu replaced\n",
+                  "nested %llu, not handled %llu, abandoned %llu), %llu replaced\n",
                   e.name.c_str(), addr, mode_name(e.mode), (unsigned long long)s.calls, (unsigned long long)s.same,
-                  (unsigned long long)s.different, (unsigned long long)(s.outside + s.nested + s.not_handled),
+                  (unsigned long long)s.different, (unsigned long long)(s.outside + s.nested + s.not_handled + s.abandoned),
                   (unsigned long long)s.outside, (unsigned long long)s.nested, (unsigned long long)s.not_handled,
-                  (unsigned long long)s.replaced);
+                  (unsigned long long)s.abandoned, (unsigned long long)s.replaced);
     out += b;
   }
   return out;
