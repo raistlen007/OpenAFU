@@ -195,8 +195,8 @@ void DosMachine::watch_voices() {
     if (now.count(it->first)) { ++it; continue; }
     const VoiceSeen& v = it->second;
     if (v.playing_ms < 0) {
-      std::snprintf(b, sizeof b, "voice %s: left the sound list without playing (seen for %.1f s, %d of 30 resource files open)",
-                    it->first.c_str(), (v.last_ms - v.first_ms) / 1000.0, open_resources());
+      std::snprintf(b, sizeof b, "voice %s: left the sound list without playing (seen for %.1f s, %d mixing slots free, %d of 30 resource files open)",
+                    it->first.c_str(), (v.last_ms - v.first_ms) / 1000.0, int32_t(mem_.read32(kShift + 0x20ef28)), open_resources());
       config_.log(b + std::string("; ") + describe_sound());
     } else if (config_.log_all_voices) {
       std::snprintf(b, sizeof b, "voice %s: waited %.2f s, played %.2f s", it->first.c_str(), (v.playing_ms - v.first_ms) / 1000.0,

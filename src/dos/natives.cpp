@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 
+#include "afu/dos/natives_script.h"
 #include "afu/dos/shadow.h"
 
 namespace afu::dos {
@@ -86,6 +87,11 @@ const Known kNatives[] = {
     {0xb1b57, "rand", {0, Signature::Returns::Eax, false}, native_rand},
     {0x281dd, "Random", {1, Signature::Returns::Eax, false}, native_random},
     {0x15f90, "ZipFind", {2, Signature::Returns::Eax, false}, native_zip_find},
+    {0xa5939, "EvaluateCondition", {2, Signature::Returns::Eax, false}, native_evaluate_condition},
+    {0xa49bb, "ExecBeamDown", {2, Signature::Returns::Eax, false}, native_exec_beam_down},
+    {0xa4a86, "ExecTrigger", {2, Signature::Returns::Eax, false}, native_exec_trigger},
+    {0xa5047, "ExecPlanet", {2, Signature::Returns::Eax, false}, native_exec_planet},
+    {0xa50a6, "ExecEncounter", {0, Signature::Returns::Eax, false}, native_exec_encounter},
 };
 
 }  // namespace

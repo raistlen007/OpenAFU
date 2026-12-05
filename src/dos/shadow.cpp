@@ -79,6 +79,12 @@ void Shadow::on_entry(uint32_t original) {
       ++e.stats.not_handled;
       return;
     }
+    try {  // every write must land in the game's memory, or the original runs instead
+      for (const auto& [a, v] : g.writes) (void)m_.memory().read8(a);
+    } catch (const machine::PageFault&) {
+      ++e.stats.not_handled;
+      return;
+    }
     for (const auto& [a, v] : g.writes) m_.memory().write8(a, v);
     if (e.sig.returns != Signature::Returns::Nothing) c.r[machine::EAX] = uint32_t(result);
     if (e.sig.returns == Signature::Returns::EdxEax) c.r[machine::EDX] = uint32_t(result >> 32);
@@ -165,8 +171,17 @@ void Shadow::on_return(uint32_t original) {
   }
   for (const auto& [a, v] : g.writes) {
     if (a >= frame_low && a < frame_high) continue;
-    if (!changed.count(a) && v != g.original(a)) {
-      std::snprintf(b, sizeof b, "%08x: native wrote %02x, original left %02x", a - DosMachine::kProgramShift, v, g.original(a));
+    if (changed.count(a)) continue;
+    uint8_t was = 0;
+    try {
+      was = g.original(a);
+    } catch (const machine::PageFault&) {  // the native code wrote where the game has no memory
+      std::snprintf(b, sizeof b, "%08x: native wrote %02x outside the game's memory", a - DosMachine::kProgramShift, v);
+      diffs.push_back(b);
+      continue;
+    }
+    if (v != was) {
+      std::snprintf(b, sizeof b, "%08x: native wrote %02x, original left %02x", a - DosMachine::kProgramShift, v, was);
       diffs.push_back(b);
     }
   }
