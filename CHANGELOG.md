@@ -2,6 +2,7 @@
 
 ## 0.1.2-alpha
 
+- Fixed a freeze: the game could get stuck on a black screen, for example when moving to another screen on an away mission. It happened when OpenAFU skipped one of the game's waiting loops just as the game briefly paused its interrupts; nothing could then wake it up. OpenAFU now only skips waiting while interrupts are on.
 - Other game versions (for example the German 1.0a): OpenAFU now finds the game's clock in any version of the program. Before, it watched the place where the English 1.01a keeps it, which in other versions holds something else. Waiting screens now skip properly there, and the game gets the processor time it expects.
 - The log says where the game clock was found.
 
