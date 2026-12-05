@@ -325,7 +325,10 @@ void DosMachine::run(double milliseconds, uint32_t instructions_per_ms) {
     // spent emulating the waiting loop is saved.
     Stop s = Stop::Budget;
     for (int part = 0; part < 4 && s == Stop::Budget; ++part) {
-      if (!(skip_waiting_ && cpu_.watch_hits >= kWaitingReads)) s = cpu_.run(instructions_per_ms / 4);
+      // Only while interrupts are on: with them off (the game briefly turns them off, e.g. around a
+      // screen update) no tick can arrive to end the skipping, and the game would freeze for good.
+      const bool waiting = skip_waiting_ && cpu_.watch_hits >= kWaitingReads && (cpu_.eflags & machine::IF);
+      if (!waiting) s = cpu_.run(instructions_per_ms / 4);
       // The card stopped asking (acknowledged or reset) before the interrupt was delivered: drop it,
       // or the driver gets a stale "block finished" for the next sound it starts.
       if (sb_.take_lowered() && sb_irq_pending_) { sb_irq_pending_ = false; ++sb_irqs_dropped_; }
