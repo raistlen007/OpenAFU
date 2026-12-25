@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Starbases repair the ship again. Flying to Starbase 45 or Starbase 131 now plays the docking film, brings the starbase on the viewer and repairs every system, as in the original. OpenAFU had taken the starbase for an ordinary star system and only went into orbit. Tactical shows the starbase while the ship is there.
+
 ## 0.3.2-alpha
 
 - Windows: started from a command line such as PowerShell, OpenAFU no longer writes over the prompt. Its message about the update check goes to `openafu.log`.

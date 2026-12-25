@@ -412,9 +412,7 @@ class ScriptHost : public script::EventHost {
   void f76c9() override;  // 0xa76c9: every running timer trigger (type 1) starts its count again
   // general result 7000: 0x6ed42(0, 0x100e, 1) then 0x70173: every unit of the ship repaired
   void f6ed42(std::int32_t, std::int32_t, std::int32_t) override {}
-  void f70173() override {
-    if (ship) engineering::repair_all(*ship, r_.room.clock);
-  }
+  void f70173() override;
   // astro/computer.cpp with table 0x15a1f6: 0x5732a the computer learns the reading of that library entry,
   // 0x572f8 / 0x572c9 the entry's "new" bit on / off
   void f5732a(std::int32_t, std::int32_t idx) override;
