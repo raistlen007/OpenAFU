@@ -86,9 +86,12 @@ void SceneView::picture_rect(const std::string& aspect, int ww, int wh, int& x, 
   else { h = int(float(ww) / a); y = (wh - h) / 2; }
 }
 
-void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows,
+void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
                      int lod) const {
   if (w < 1 || h < 1) return;
+  RenderQuality q = quality;
+  q.shadow_size = std::max(q.shadow_size, 4096);  // scenes show ships close up
+  q.shadow_softness = std::max(q.shadow_softness, 1.5f);
   enhance::SceneState st;
   enhance::evaluate(scene_, t, st);
   RenderCamera cam;

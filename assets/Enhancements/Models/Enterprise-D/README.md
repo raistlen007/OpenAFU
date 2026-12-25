@@ -8,6 +8,8 @@ The conversion uses Kuhn’s geometry and original textures. Changes include rem
 
 OpenAFU changes (2026-12-19): the bow turned to +Z and the origin moved to the original game model's pivot (one node added above the ship; geometry and textures unchanged); the attachment nodes renamed from `HP_` to OpenAFU's `AP_<Kind>_<Name>` and turned so each points along its local +Y; the engine and light materials renamed to `EM_<Group>`, and the cabin-lit hull materials given an `afu_emission` group. Conversion script: `tools/assets/convert_entd.py`.
 
+OpenAFU changes (2026-12-25), cinematic.glb only: the hull repainted from Kuhn's original masks (the first conversion had his light and dark paint swapped and outlined the panels), fewer cabins lit, and the registry on the pylons and under the saucer redrawn after photos of the show's filming models. Script: `tools/assets/paint_entd.py`.
+
 ## Files and use
 
 | File | Use | Triangles | Hull maps |

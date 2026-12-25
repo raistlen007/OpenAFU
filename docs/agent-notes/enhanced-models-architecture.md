@@ -116,7 +116,8 @@ the two, the table should move into a shared `gl_api.h` so that one context is l
 **Shading.** Metallic-roughness GGX (Smith height-correlated, Schlick Fresnel), normal maps
 (tangent space, glTF +Y), occlusion, emission (× group level), alpha mask and blend, double-sided
 parts, `KHR_materials_unlit`. Lights: up to four directional lights, the first with a shadow map
-(PCF 3x3, slope bias, texel snapping against shimmer), up to 8 point lights with range falloff,
+(PCF 3x3, slope bias, texel snapping against shimmer; scenes use a 4096 map and a wide 7x7
+edge, `RenderQuality::shadow_softness`, because light grazing the hull stretches texels into teeth), up to 8 point lights with range falloff,
 ambient. Ambient and reflections come either from a simple analytic surrounding (sky / ground
 colours, the viewer and cinematics so far) or, in combat, from the generated sky's cube map (L2
 spherical harmonics for the diffuse part, its mip levels for reflections), with Karis'
@@ -335,7 +336,7 @@ an `Enhancements` folder exists, dimmed with classic drawing):
 | Bloom | `bloom` | on / off (combat keeps `glow` for the original polygons) | on |
 | Emissive lighting | `emission` | on / off | on |
 | Anti-aliasing | existing `antialiasing` | off / 4 / 8 | 4 |
-| Cinematic quality | `cinematicquality` | standard (MSAA 4, shadows 2048) / high (MSAA 8, shadows 4096) | standard |
+| Cinematic quality | `cinematicquality` | standard (MSAA 4) / high (MSAA 8); shadows 4096 in both | standard |
 
 Classic mode ignores all of them. Without an Enhancements folder nothing changes.
 

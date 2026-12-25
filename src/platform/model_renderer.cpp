@@ -253,6 +253,7 @@ uniform vec3 u_dir[4];          // towards each light
 uniform vec3 u_dcol[4];
 uniform bool u_shadow;
 uniform float u_shadow_texel;
+uniform float u_shadow_soft;     // width of the shadow's edge (1: three texels)
 uniform int u_npoint;
 uniform vec3 u_ppos[8];
 uniform vec3 u_pcol[8];
@@ -297,6 +298,17 @@ float shadow_at(vec3 n, vec3 l) {
   if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
   float bias = u_shadow_texel * (1.5 + 3.0 * (1.0 - clamp(dot(n, l), 0.0, 1.0)));
   float s = 0.0;
+  if (u_shadow_soft > 1.0) {
+    // a wide, smooth edge: light that grazes the hull stretches the map's steps into long teeth
+    float sum = 0.0;
+    for (int y = -3; y <= 3; ++y)
+      for (int x = -3; x <= 3; ++x) {
+        float w = (4.0 - abs(float(x))) * (4.0 - abs(float(y)));
+        s += w * texture(t_shadow, vec3(p.xy + vec2(x, y) * u_shadow_texel * u_shadow_soft, p.z - bias));
+        sum += w;
+      }
+    return s / sum;
+  }
   for (int y = -1; y <= 1; ++y)
     for (int x = -1; x <= 1; ++x) s += texture(t_shadow, vec3(p.xy + vec2(x, y) * u_shadow_texel, p.z - bias));
   return s / 9.0;
@@ -1651,6 +1663,7 @@ static void model_uniforms(ModelRenderer::Impl& P, const RenderQuality& q, int o
   }
   gl.Uniform1i(pr["u_shadow"], shadow && P.shadow_ready ? 1 : 0);
   gl.Uniform1f(pr["u_shadow_texel"], P.shadow_size ? 1.0f / float(P.shadow_size) : 0.001f);
+  gl.Uniform1f(pr["u_shadow_soft"], q.shadow_softness);
   bind_texture(5, P.shadow_tex);  // (made at init: a sampler2DShadow needs a depth texture bound)
   gl.Uniform1i(pr["u_npoint"], int(points.size()));
   for (std::size_t i = 0; i < points.size(); ++i) {
