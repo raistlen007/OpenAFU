@@ -32,6 +32,10 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
       {"GENERAL", "TNG TRANSPORTER", [g] { return std::string(g->tng_transporter ? "ON" : "OFF"); },
        [g] { g->tng_transporter = !g->tng_transporter; },
        "Fine rays sweep down and dissolve into a silver shimmer that follows each figure as it fades. Off restores the original pixel dissolve."},
+      {"GENERAL", "PIXEL-STYLE EFFECTS", [g] { return std::string(g->pixel_effects ? "ON" : "OFF"); },
+       [g] { g->pixel_effects = !g->pixel_effects; },
+       "The new transporter's light is drawn in the game's own 640 x 480 pixels, so it blends in with the original artwork.",
+       [g] { return g->enhanced && g->tng_transporter; }},
       {"GENERAL", "UPSCALING", [g] { return std::string(g->upscaling == 1 ? "LANCZOS" : g->upscaling == 2 ? "XBR" : "OFF"); },
        [g] { g->upscaling = (g->upscaling + 1) % 3; },
        "How rooms, panels, dialogue and films are enlarged. Lanczos: smooth and natural. xBR: clean curves instead of "
@@ -175,6 +179,10 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
       {"SAVED GAMES", "ITEM ORDER", [g] { return std::string(g->remember_items ? "ON" : "OFF"); },
        [g] { g->remember_items = !g->remember_items; },
        "Keep the order of your carried items when you load a saved game.",
+       [g] { return g->enhanced; }, "GAMEPLAY"},
+      {"SOUND", "SMOOTH LOOPS", [g] { return std::string(g->smooth_loops ? "ON" : "OFF"); },
+       [g] { g->smooth_loops = !g->smooth_loops; },
+       "Repeating background sounds, such as the bridge's hum, go round without a click. The original clicks.",
        [g] { return g->enhanced; }, "GAMEPLAY"},
   };
 }

@@ -30,3 +30,7 @@ With `crt` on, `frame_target` gives a window-sized texture to draw into instead 
 ## Checking
 
 `afu-gl-test --filters <prefix> <width> <height>` shows a made-up picture (plain, layered and as a widescreen away mission with side panels) with every combination in a hidden window, saves the pictures, prints the times and fails if "off" is not the classic picture. In the game, `AFU_LAYER_SHOT="ms,file.bmp"` saves the window as shown. `AFU_SHOTS` saves the 640 x 480 picture, without the filters. Its prefix cannot contain a colon, so no `C:/`.
+
+## Pixel-style effects
+
+`pixeleffects=on` (off by default) draws the new transporter's light in the game's own pixels, like ST25 Refit's switch of the same name. `beamLight` in `kLayersFs` averages `energize` over 3 x 3 points of the game pixel, found through `roomAt` and `roomStep`, so it lines up with the room in every layout. The figure and its fade keep their own detail. For the 3D, **3D Resolution** at 640 x 480 is the matching setting.

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests that need no game files.
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -7,6 +9,7 @@
 
 #include "afu/astro/astro.h"
 #include "afu/audio.h"
+#include "afu/away/ambient.h"
 #include "afu/away/script_host.h"
 #include "afu/background.h"
 #include "afu/conversation/store.h"
@@ -439,6 +442,30 @@ int main() {
   CHECK(a.samples[0] == 0);
   CHECK(!afu::decode_audio_by_extension(one, ".wav"));
   CHECK(afu::decode_audio_by_extension(one, ".RAC")->channels == 2);
+
+  // A repeating sound: no jump from its end to where it goes on, and the rest untouched.
+  for (std::size_t from : {std::size_t(0), std::size_t(5000)}) {
+    afu::AudioClip hum;
+    hum.channels = 2;
+    for (int i = 0; i < 20000; ++i) {
+      const double t = i * 0.02;
+      hum.samples.push_back(std::int16_t(9000 * std::sin(t + 1)));
+      hum.samples.push_back(std::int16_t(9000 * std::cos(t)));
+    }
+    const auto before = hum.samples;
+    const std::size_t again = afu::smooth_loop(hum, from);
+    CHECK(again == (from ? from : 1024) && hum.samples.size() == before.size());
+    CHECK(std::equal(before.begin(), before.begin() + 2 * (20000 - 1024), hum.samples.begin()));
+    for (std::size_t c = 0; c < 2; ++c) {
+      CHECK(hum.samples[2 * 19999 + c] == before[2 * (again - 1) + c]);
+      for (std::size_t i = 20000 - 1025; i < 19999; ++i)
+        CHECK(std::abs(hum.samples[2 * (i + 1) + c] - hum.samples[2 * i + c]) < 400);
+    }
+  }
+  afu::AudioClip tiny;
+  tiny.samples = {1, 2, 3};
+  CHECK(afu::smooth_loop(tiny, 1) == 1 && afu::smooth_loop(tiny, 9) == 0 && tiny.samples[2] == 3);
+  CHECK(afu::away::ambient_sound(4, 2, false).loop_from == 0x3160);  // lbbigfar.rac (0x3b791)
 
   // Background: unsupported size is rejected.
   std::vector<std::uint8_t> small(100, 0);

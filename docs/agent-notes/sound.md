@@ -23,6 +23,10 @@ Stage 2 (later, for enhancements): replace the game's own sound calls ("play voi
 - Machine save states do not include the Sound Blaster/DMA state yet.
 - (Note: the native engine, openafu, plays sound on SDL streams through its own mixer, SdlSounds, not through this emulation; this document describes the emulator build, openafu-emu.exe.)
 
+## Repeating sounds (2026-12-23)
+- The sound bed 0x22828(name, repeat, from, volume): after its end a repeating sound goes on from frame `from`, not from its start (astro.rac 0x1b140, compute.rac 0x19740, one value per away ambient in 0x3b486, bridgamb.rac 0). Measured in afu-dos-run (AFU_WAV): astro.rac comes round every 727,582 frames, compute.rac every 730,668; openafu the same (recorded with SDL_AUDIO_DRIVER=disk).
+- The original clicks at the seam too: bridgamb.rac jumps from about -4420 to 0 on the right channel every 1.48 s. Classic keeps that; Enhanced blends the last 1024 frames into those before `from` (`afu::smooth_loop`, `smoothloops=`).
+
 ## Films
 - Video=HIxx: 320x200 film drawn in a box in a 640x480 mode. Video=LO15: 320x200 15-bit mode, film fills the screen (matches DOSBox, per the maintainer). The film decoder writes 5-5-5 pixels even in 16-bit modes, so HI16/LO16 look green. Default LO15.
 - Remaining slight green in dark film pixels is what the original decoder computes (lockstep-verified); possibly authentic.

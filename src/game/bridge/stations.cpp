@@ -325,12 +325,22 @@ struct Deck {
     slice(10,0,378,19,left+10,0);
     int x=left+(span-378)/2;
     if(mode==2) {
-      // The suns sit at the chart edges. Planet and moon hit regions move
-      // together with the connecting lines and the selected planet below.
-      slice(10,19,28,145,left+10,19+shift);
-      slice(350,19,38,145,right-38,19+shift);
-      slice(38,19,312,145,x+28,19+shift);
-      scene(10,164,378,201,x,164+shift,378,201);
+      // The star sits at the chart's left edge, its sister at the right one. The planets, their
+      // moons, letters and the selection's mark stay in one piece: with planets in the sister's
+      // place, that whole side moves to the right edge together with the picture below.
+      const int move=s.sister && s.crowded ? right-388 : x-10;
+      const int last=s.sister && !s.crowded ? 350 : 388;
+      struct Band { int y,h,star; };
+      for(const Band& b : {Band{19,108,38},Band{127,37,48}}) {  // the star's magnitude is wider than the star
+        slice(10,b.y,b.star-10,b.h,left+10,b.y+shift);
+        slice(b.star,b.y,last-b.star,b.h,b.star+move,b.y+shift);
+        if (last<388) slice(last,b.y,388-last,b.h,right-388+last,b.y+shift);
+      }
+      slice(38,76,1,1,left+38,76+shift,move-left,1,false);  // the planets' line goes on to the star
+      slice(10,164,378,201,10+move,164+shift);
+      // Only the planet and its air come from the graphics card: a wider part would bring the
+      // chart's frame along, blended in by the upscaling, and cover the ultrawide position display.
+      scene(130,164,140,140,130+move,164+shift,140,140);
     } else {
       if (mode==3) {
         // The GPU can reproject the sector to the wider field at native

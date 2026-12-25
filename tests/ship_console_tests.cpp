@@ -150,6 +150,22 @@ int main() {
       }
       CHECK(layers.scenes.size()==1);
     }
+    // The system view: planets in the sister star's place are never cut in two.
+    for(int kind=0;kind<4;++kind) {
+      s.sister=(kind&1)!=0;
+      s.crowded=(kind&2)!=0;
+      paint(Stations::Astrogation,2);
+      const int left=u?182:0,right=s.view.cols-252,y=76+(u?24:0);
+      const int centred=left+(right-left-378)/2-10;
+      const int move=kind==3?right-388:centred;
+      CHECK(s.map({left+20,y}).x==20);
+      CHECK(s.map({move+60,y}).x==60 && s.map({move+349,y}).x==349);
+      CHECK(s.map({(kind==1?right-388:move)+351,y}).x==351);
+      CHECK(s.map({left+45,y+70}).x==45);  // all of the star's magnitude
+      CHECK(layers.scenes.front().x==move+130);
+      CHECK(!u || layers.scenes.front().y+layers.scenes.front().h<=369);  // the ship's position stays free
+    }
+    s.sister=s.crowded=false;
     for(int page=0;page<6;++page) for(int full : {0,8}) {
       paint(Stations::Tactical,page|full);
       CHECK(layers.scenes.size()==1);

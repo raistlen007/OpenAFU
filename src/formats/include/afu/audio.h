@@ -24,4 +24,9 @@ AudioClip decode_audio(std::span<const std::uint8_t> file, int channels);
 std::optional<AudioClip> decode_audio_by_extension(std::span<const std::uint8_t> file,
                                                    std::string_view extension);
 
+// Makes a sound that repeats from frame `start` to its end go round without a click: its last frames
+// (at most 1024, 46 ms) blend into the frames that lead up to the place it goes on from. Returns that
+// place: `start`, or a little later when there is too little before it.
+std::size_t smooth_loop(AudioClip& clip, std::size_t start);
+
 }  // namespace afu

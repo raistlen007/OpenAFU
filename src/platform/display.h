@@ -56,11 +56,13 @@ struct GraphicsSettings {
   bool wide_canvas = true;
   bool sprite_scaling = true;
   bool tng_transporter = true;
+  bool pixel_effects = false;   // pixeleffects=on | off: the new transporter's light in the game's own 640 x 480 pixels
   bool side_controls = true;
   bool expanded_choices = true;
   bool extra_slots = true;
   bool remember_crew = true;
   bool remember_items = true;
+  bool smooth_loops = true;     // smoothloops=on | off: repeating background sounds blend over their seam, no click
   bool wheel_zoom = true;       // wheelzoom=on | off: (star maps) the mouse wheel brings the charts nearer
   bool smooth_turning = true;   // smoothturning=on | off: (star maps) the charts turn in parts of a degree
   bool planets = true;          // planets=on | off: astrogation's turning planet drawn by the card as a sphere

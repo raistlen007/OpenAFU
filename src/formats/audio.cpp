@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <string>
 
 namespace afu {
@@ -74,6 +75,33 @@ std::optional<AudioClip> decode_audio_by_extension(std::span<const std::uint8_t>
   if (ext == ".vac" || ext == ".mac") return decode_audio(file, 1);
   if (ext == ".rac") return decode_audio(file, 2);
   return std::nullopt;
+}
+
+std::size_t smooth_loop(AudioClip& clip, std::size_t start) {
+  const std::size_t channels = std::size_t(std::max(1, clip.channels)), frames = clip.samples.size() / channels;
+  if (start >= frames) start = 0;
+  const std::size_t n = std::min<std::size_t>(1024, (frames - start) / 8);
+  if (n < 2) return start;
+  start = std::max(start, n);
+  std::int16_t* out = &clip.samples[(frames - n) * channels];
+  const std::int16_t* in = &clip.samples[(start - n) * channels];
+  // How alike the two parts are decides how loud their sum is; the blend keeps the loudness even.
+  double both = 0, a2 = 0, b2 = 0;
+  for (std::size_t i = 0; i < n * channels; ++i) {
+    both += double(out[i]) * in[i];
+    a2 += double(out[i]) * out[i];
+    b2 += double(in[i]) * in[i];
+  }
+  const double alike = a2 > 0 && b2 > 0 ? std::max(0.0, both / std::sqrt(a2 * b2)) : 1.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const double b = double(i + 1) / double(n), a = 1.0 - b;
+    const double level = 1.0 / std::sqrt(a * a + b * b + 2 * a * b * alike);
+    for (std::size_t c = 0; c < channels; ++c) {
+      const std::size_t k = i * channels + c;
+      out[k] = std::int16_t(std::lround(std::clamp((out[k] * a + in[k] * b) * level, -32768.0, 32767.0)));
+    }
+  }
+  return start;
 }
 
 }  // namespace afu

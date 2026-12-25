@@ -765,13 +765,28 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         if (page != 5 && std::string(option.group) == (page == 1 ? "GENERAL" : pages[page])) ++on_page;
       const int rows = (on_page + 1) / 2;
       const float row_step = rows > 5 ? std::floor(455.f / float(rows)) : 91.f, row_h = rows > 5 ? row_step - 20 : 68.f;
+      // GAMEPLAY has its groups' names between the rows: closer together too when they would reach the bottom bar
+      int heads = 0, group_rows = 0, in_group = 0;
+      std::string counted;
+      for (const auto& option : toggles) {
+        if (std::string(option.section) != pages[5]) continue;
+        if (counted != option.group) {
+          counted = option.group;
+          ++heads;
+          in_group = 0;
+        }
+        if (in_group++ % 2 == 0) ++group_rows;
+      }
+      const float game_step =
+          std::min(73.f, std::floor((780.f - y - float(heads * 14 + (heads - 1) * 24) + 16) / float(std::max(1, group_rows))));
+      const float game_h = std::min(52.f, game_step - 16);
       for (int i = 0; i < int(toggles.size()); ++i) {
         const auto& option = toggles[i];
         const std::string name = option.group;
         if (page == 5 ? std::string(option.section) != pages[5] : name != (page == 1 ? "GENERAL" : pages[page])) continue;
         if (name != group) {
           if (page == 5) {
-            if (count % 2) y += 73;
+            if (count % 2) y += game_step;
             if (!group.empty()) y += 24;
             const std::string shown = ui(name);
             label(small, shown, left, y, kSky);
@@ -782,7 +797,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           count = 0;
         }
         const float bw = (field - 16) / 2;
-        const SDL_FRect b{left + (count % 2) * (bw + 16), y, bw, page == 5 ? 52.f : row_h};
+        const SDL_FRect b{left + (count % 2) * (bw + 16), y, bw, page == 5 ? game_h : row_h};
         const std::string value = option.value();
         const bool enabled = live(i);
         Colour base = value == "OFF" ? kLilac : kPeach;
@@ -822,7 +837,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
             about = ui(first) + " " + about;
           }
         }
-        if (++count % 2 == 0) y += page == 5 ? 73 : row_step;
+        if (++count % 2 == 0) y += page == 5 ? game_step : row_step;
       }
       globe.draw(aside + span / 2, 295, std::min(112.f, span / 3.66f), time);
       stripe(aside, 490, span, kBlue);

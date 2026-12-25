@@ -41,12 +41,12 @@ void ask_for_gl33() {
 
 namespace {
 const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
-                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=",
+                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=", "pixeleffects=",
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
                                     "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
-                                    "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
+                                    "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "smoothloops=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 // The values of upscaling= and crt=, by the settings' numbers.
 const char* const kUpscaling[] = {"off", "lanczos", "xbr"};
 const char* const kCrt[] = {"off", "soft", "strong"};
@@ -83,6 +83,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "upscaling=")) upscaling = choice(value_of(line, "upscaling="), kUpscaling);
   else if (starts_with(line, "crt=")) crt = choice(value_of(line, "crt="), kCrt);
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
+  else if (starts_with(line, "pixeleffects=")) pixel_effects = on("pixeleffects=");
   else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
   else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
@@ -93,6 +94,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "extraslots=")) extra_slots = on("extraslots=");
   else if (starts_with(line, "remembercrew=")) remember_crew = on("remembercrew=");
   else if (starts_with(line, "rememberitems=")) remember_items = on("rememberitems=");
+  else if (starts_with(line, "smoothloops=")) smooth_loops = on("smoothloops=");
   else if (starts_with(line, "wheelzoom=")) wheel_zoom = on("wheelzoom=");
   else if (starts_with(line, "smoothturning=")) smooth_turning = on("smoothturning=");
   else if (starts_with(line, "planets=")) planets = on("planets=");
@@ -159,6 +161,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("depthfade=", depth_fade, d.depth_fade);
   onoff("widecanvas=", wide_canvas, d.wide_canvas);
   onoff("tngtransporter=", tng_transporter, d.tng_transporter);
+  onoff("pixeleffects=", pixel_effects, d.pixel_effects);
   onoff("spritescaling=", sprite_scaling, d.sprite_scaling);
   onoff("sidecontrols=", side_controls, d.side_controls);
   onoff("launchermotion=", launcher_motion, d.launcher_motion);
@@ -168,6 +171,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("extraslots=", extra_slots, d.extra_slots);
   onoff("remembercrew=", remember_crew, d.remember_crew);
   onoff("rememberitems=", remember_items, d.remember_items);
+  onoff("smoothloops=", smooth_loops, d.smooth_loops);
   onoff("wheelzoom=", wheel_zoom, d.wheel_zoom);
   onoff("smoothturning=", smooth_turning, d.smooth_turning);
   onoff("planets=", planets, d.planets);
@@ -1093,6 +1097,7 @@ void Display::set_settings(const GraphicsSettings& s) {
 // The check compares with the classic picture pixel by pixel, so it runs without the filters.
 void Display::set_filters() {
   if (gl_) gl_->set_filters(check_report_ ? 0 : settings_.upscaling, check_report_ ? 0 : settings_.crt);
+  if (gl_) gl_->set_pixel_effects(settings_.pixel_effects);
 }
 
 void Display::set_check(std::function<void(const std::string&)> report) {

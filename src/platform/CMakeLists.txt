@@ -23,8 +23,22 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
   COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp -DNAME=afu_font_antonio
           -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
+# The window's icon: on Windows a resource with a picture for each size (SDL finds it by itself); elsewhere
+# a PNG built into the program, which game.cpp gives to the window.
+if(WIN32)
+  enable_language(RC)
+  set(AFU_ICON openafu.rc)
+  set_source_files_properties(openafu.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/openafu.ico)
+else()
+  set(AFU_ICON_PNG ${CMAKE_CURRENT_SOURCE_DIR}/assets/openafu-icon.png)
+  set(AFU_ICON ${CMAKE_CURRENT_BINARY_DIR}/window_icon.cpp)
+  add_custom_command(OUTPUT ${AFU_ICON}
+    COMMAND ${CMAKE_COMMAND} -DIN=${AFU_ICON_PNG} -DOUT=${AFU_ICON} -DNAME=afu_window_icon
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
+    DEPENDS ${AFU_ICON_PNG} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
+endif()
 add_executable(openafu WIN32 game.cpp language_export.cpp film_player.cpp film_subtitles.cpp combat_screen.cpp watchdog.cpp source_picker.cpp update_check.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
-  ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
+  ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp ${AFU_ICON})
 # HEAD can change without reconfiguring. Only rewrite the header when its contents change.
 find_package(Git QUIET)
 add_custom_target(afu-build-info

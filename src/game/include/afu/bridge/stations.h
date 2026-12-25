@@ -28,6 +28,8 @@ class Stations {
   void choose(int index);
   int root_row(Point p) const;
   bool branch = false;
+  // Astrogation's system view: a second star at the chart's right edge, and planets that reach into its place.
+  bool sister = false, crowded = false;
   bool scroll_text(int step);
  private:
   std::vector<sprite::Layers::SceneRect> slices_;

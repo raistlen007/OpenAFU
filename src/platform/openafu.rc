@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The program's icon. SDL gives its windows the first icon in the program.
+// Starfleet combadge by Shisma & Tetryon, CC BY 3.0 (see README.md, License).
+1 ICON "assets/openafu.ico"

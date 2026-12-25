@@ -332,6 +332,7 @@ uniform int interfaceOnly;
 uniform int spriteOrder;
 uniform vec3 transport; // elapsed seconds (-1 for normal sprites), opacity, fade progress
 uniform vec3 transportShape; // seed, reference height in source texels, residual glitter progress
+uniform int pixelEffects;    // the light in steps of the game's own 640 x 480 pixels
 uniform vec2 spriteOrigin, spriteOffset, spriteStep, spritePitch;
 uniform sampler2D palette;
 uniform vec2 origin, sizePx;
@@ -391,13 +392,13 @@ float glints(vec2 p, float t, float size) {
   float r = dot(d,d)/(size*size);
   return (exp(-r)+.11*exp(-.24*r))*pulse*pulse*(.5+1.6*n);
 }
-vec4 energize(vec4 body, ivec2 at) {
+vec4 energize(vec4 body, vec2 at) {
   float t = transport.x, progress = transport.z, tail = transportShape.z;
   vec4 result = body*transport.y;
   if (tail >= 1. || t <= 0.) return result;
 
   vec2 dim = vec2(textureSize(background,0));
-  vec2 texel = ((vec2(at)+.5)*spriteStep+spriteOffset)/spritePitch;
+  vec2 texel = ((at+.5)*spriteStep+spriteOffset)/spritePitch;
   vec2 uv = (texel-vec2(dim.x*.5,0))/dim.y;
   float seed = transportShape.x*.137;
   float pixel = spriteStep.y/(dim.y*spritePitch.y);
@@ -494,6 +495,18 @@ vec4 energize(vec4 body, ivec2 at) {
   }
   return result;
 }
+// Pixel-style: one light for the whole game pixel this point is in, the average of 3 x 3 points in it
+// (a single one would sparkle as the strands pass). The figure and its fade keep their own detail.
+vec4 beamLight(vec4 body, ivec2 at, vec2 roomAt, vec2 roomStep) {
+  if (pixelEffects == 0) return energize(body,vec2(at));
+  vec4 sum = vec4(0);
+  for (int j = 0; j < 3; ++j)
+    for (int i = 0; i < 3; ++i) {
+      vec2 tap = floor(roomAt)+(vec2(i,j)+.5)/3.;
+      sum += energize(body,vec2(at)+(tap-roomAt)/roomStep);
+    }
+  return sum/9.;
+}
 void main() {
   // Exact pixel centres. A floating-point reciprocal can round a texel
   // boundary down by one row at common fractional scales such as 1080p.
@@ -556,7 +569,7 @@ void main() {
     if (upscaling == 0) {
       if (actor > uint(spriteOrder)*256u) discard;
       colour = spritePixel(at);
-      if (transport.x >= 0.) colour = energize(colour,at);
+      if (transport.x >= 0.) colour = beamLight(colour,at,roomAt,roomStep);
       return;
     }
     // What stands in front (the interface, nearer scenery) keeps its soft edges.
@@ -565,7 +578,7 @@ void main() {
     vec2 texels = spriteStep/spritePitch;  // per screen pixel: a reduced sprite keeps the exact average
     colour = all(lessThan(texels,vec2(1))) ? scaleSprite(((vec2(at)+.5)*spriteStep+spriteOffset)/spritePitch, texels)
                                            : spritePixel(at);
-    if (transport.x >= 0.) colour = energize(colour,at);
+    if (transport.x >= 0.) colour = beamLight(colour,at,roomAt,roomStep);
     colour *= (1.-overlay.a)*(1.-hidden);
     return;
   }
@@ -1490,6 +1503,7 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   gl.Uniform1i(interface_only,0);
   const int sprite_order = gl.GetUniformLocation(layers_prog_, "spriteOrder");
   gl.Uniform1i(sprite_order,0);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "pixelEffects"),pixel_effects_);
   const auto& thumb = layers.preview;
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "previewAt"),float(thumb.x-view.x),thumb.w ? float(thumb.y) : -1.f);
   gl.ActiveTexture(GL_TEXTURE5);
