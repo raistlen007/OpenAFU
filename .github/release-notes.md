@@ -1,16 +1,22 @@
-**OpenAFU v0.3.1-alpha** brings a new Enterprise-D to Enhanced Tactical and adds support for community language packs.
+**OpenAFU v0.3.2-alpha** makes language packs far more complete, adds new display options and fixes wide-screen astrogation and clicking background sounds.
 
 ### What changed
 
-- **Enhanced space combat** features a new Enterprise-D model, ship lighting and shadows, phasers that fire from the ship’s arrays, animated photon torpedoes and shield impacts. You can switch off New Ship Models and New Weapon Effects individually under **Enhancements → Space Combat**. The Enterprise-D is adapted from [Big D by Chris Kuhn](https://www.blendswap.com/blends/view/81407) under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/).
-- **Language packs** let you choose text and voices separately on **Game Source**. Try **Deutsch (Demo)** with English voices and speak to Data on the bridge. The sample is a partial translation. It includes no German recordings. See the [translator guide](https://github.com/raistlen007/OpenAFU/blob/main/assets/languages/README.md) for the template exporter, graphics and voice replacements.
-- **The launcher** can load a saved game directly and check for new releases. Disable **Update Check** on Game Source to turn off the check.
-- **Fixes** cover German CD Tactical startup, crew recovery after beam-up, floor triggers on Frigis and transporter timing.
+- **Language packs** can now be made from a translated release you own: choose **Install Language Pack** in the launcher. They cover conversations, consoles, star charts, engineering, Tactical, pictures and film subtitles. The launcher is available in German. If you made a pack from a translated release before, make it again to get the new parts.
+- **New display options**, all off by default, under **Enhancements → Display** in Enhanced mode:
+  - **Upscaling** smooths enlarged rooms, characters, panels and films with Lanczos or xBR.
+  - **CRT Screen** adds the scan lines and glow of a 1990s monitor.
+  - **Pixel-Style Effects** draws the new transporter's light in the game's own 640 × 480 pixels, so it blends in with the original artwork.
+- **Astrogation on wide screens** no longer cuts systems with many planets apart or shows a second pointer.
+- **Background sounds** repeat from the right place, and no longer click in Enhanced mode.
+- **Other fixes:** space combat with German copies that lack some model files, the bottom row of combat's F1 menu, and the PowerShell prompt on Windows. OpenAFU also has its own icon.
+
+Many thanks to **Scavanger**, who contributed the language pack work, the upscaling and CRT options, the icon and most of these fixes, and to **Taktloss** for a Linux build fix.
 
 ### Download and upgrade
 
-- **Windows 64-bit** — `OpenAFU-v0.3.1-alpha-windows.zip`
-- **Linux, experimental** — `OpenAFU-v0.3.1-alpha-linux.tar.gz`
+- **Windows 64-bit** — `OpenAFU-v0.3.2-alpha-windows.zip`
+- **Linux, experimental** — `OpenAFU-v0.3.2-alpha-linux.tar.gz`
 
 You need your own copy of *Star Trek: The Next Generation – A Final Unity*. To upgrade, close OpenAFU and extract the contents into your existing OpenAFU folder. Include both the `Enhancements` and `languages` folders. Keep your `openafu.ini`, saves, companion files and any custom packs.
 
