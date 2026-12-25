@@ -8,6 +8,17 @@ OpenAFU is a new engine written from scratch that plays the original game's own 
 
 On **Game Source**, use **Text** and **Voices** to choose a language pack or return to **Original**. The included **Deutsch (Demo)** is a partial translation for an English game copy. Try talking to Data on the bridge. See the [translator guide](https://github.com/raistlen007/OpenAFU/blob/main/assets/languages/README.md) for the catalogue exporter, custom graphics and voice recordings. In a player download, the guide is in `languages/README.md`.
 
+If you own a translated release of the game, you can install it as a language pack for your English copy:
+
+1. Select the English copy on **Game Source**.
+2. Click **Install Language Pack** and choose the translated copy: its folder, CD drive or CD image.
+3. OpenAFU shows what it found and asks before it makes the pack. Both copies stay unchanged.
+4. Choose the new pack under **Text**.
+
+The pack takes over the texts, the pictures with lettering and the film subtitles, but not the voices. It is for your own use only, so please do not pass it on.
+
+**This is the recommended way to play in another language, especially in German.** The German release has bugs of its own. With the English copy and a German language pack you play the English version of the game with German texts, and avoid them.
+
 ## Getting started
 
 1. Download the zip for your system from the [Releases](https://github.com/raistlen007/OpenAFU/releases) page.
@@ -210,5 +221,7 @@ GPL-3.0-or-later. See `LICENSE`.
 OpenAFU's own screens use the Antonio typeface by Vernon Adams (SIL Open Font License 1.1, `src/platform/assets/Antonio-OFL.txt`; the Thin, Light, Regular, SemiBold and Bold weights are in `src/platform/assets`) and stb_truetype by Sean Barrett (public domain).
 
 The Enterprise-D model in `Enhancements/Models/Enterprise-D` is "Big D" by Chris Kuhn (Kuhn Industries), [Blend Swap #81407](https://www.blendswap.com/blends/view/81407), adapted under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial fan art, under its own licence (not the GPL), with its credits and changes in that folder's `README.md`. Models load with cgltf by Johannes Kuhlmann (MIT) and stb_image by Sean Barrett (public domain).
+
+The program's icon is ["Starfleet Combadge TNG"](https://commons.wikimedia.org/wiki/File:Starfleet_Combadge_TNG.svg) by [Shisma](https://commons.wikimedia.org/wiki/User:Shisma) & [Tetryon](https://memory-alpha.fandom.com/de/wiki/Benutzer:Tetryon), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changes: converted from SVG to PNG and ICO at several sizes, with the small sizes cropped slightly.
 
 *Star Trek* and *Star Trek: The Next Generation* are trademarks of CBS Studios / Paramount. *A Final Unity* was published by Spectrum HoloByte. OpenAFU is a fan project. It is not affiliated with or endorsed by any of them, and it contains none of their files.

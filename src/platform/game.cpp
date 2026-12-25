@@ -56,6 +56,7 @@
 #include "afu/away/tricorder.h"
 #include "afu/away/pause_menu.h"
 #include "afu/maps.h"
+#include "afu/enhance/image_io.h"
 #include "film_player.h"
 #include "film_subtitles.h"
 #include "watchdog.h"
@@ -403,11 +404,30 @@ class CombatSoundsOn final : public CombatSounds {
   SdlSounds& s_;
 };
 
+#ifndef _WIN32
+extern "C" const unsigned char afu_window_icon[];  // assets/openafu-icon.png
+extern "C" const unsigned int afu_window_icon_size;
+#endif
+
+// On Windows SDL takes the icon from the program's resources (openafu.rc). Without an icon the game still runs.
+static void set_window_icon([[maybe_unused]] SDL_Window* window) {
+#ifndef _WIN32
+  int w = 0, h = 0;
+  std::vector<std::uint8_t> rgba;
+  if (!afu::enhance::decode_image({afu_window_icon, afu_window_icon + afu_window_icon_size}, w, h, rgba)) return;
+  if (SDL_Surface* icon = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rgba.data(), w * 4)) {
+    SDL_SetWindowIcon(window, icon);
+    SDL_DestroySurface(icon);
+  }
+#endif
+}
+
 // The window (640 x 480 game pictures scaled into it); made once, by the launcher or the first session.
 static void make_window(const std::string& title) {
   if (g.window) return;
   g.display.open(title);
   g.window = g.display.window();
+  if (g.window) set_window_icon(g.window);
 }
 
 static fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
