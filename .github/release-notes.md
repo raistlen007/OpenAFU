@@ -12,8 +12,6 @@
 - **Background sounds** repeat from the right place, and no longer click in Enhanced mode.
 - **Other fixes:** space combat with German copies that lack some model files, the bottom row of combat's F1 menu, and the PowerShell prompt on Windows. OpenAFU also has its own icon.
 
-**Please note:** the new cutscenes have only been tested on Linux without a real graphics card, not on Windows. The title sequence is demanding, most of all at 4K. If it stutters, turn New Cutscenes off, and please tell us which graphics card you have.
-
 Many thanks to **Scavanger**, who contributed the language pack work, the upscaling and CRT options, the icon and most of these fixes, and to **Taktloss** for a Linux build fix.
 
 ### Download and upgrade
