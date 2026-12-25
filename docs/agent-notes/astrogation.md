@@ -52,6 +52,8 @@ Entry: main loop 0x1319a room 4 → 0x4828f(6 shorts target or -1). Code: astro/
 - 0x4fe29: progress = (clock − start)·0.005219887772·0.658333/ETA; position chopped; arrival copies the destination, marks the system scanned (|0xc), trigger 8 at a starbase, 10 at a system. Speech boxes put GameClock back when they close (0x1cc98): native shifts the start instead.
 - Bridge 0x625c7: every 0x246 ticks WARP/LY swap ("LY:%5.1f" = (1−progress)·length, "IMPL: %.1f" = speed/10); arrival turns the viewer off; a new sector: encounter triggers 0x5036d and the alignment voice 0x159e2c.
 
+- The kind stored with a course (+0x7a, on arrival +0x6a) is what was picked inside the system (0x4dd14): 0x21 planet, 0x22 moon, 0x83 starbase, 0x84 outpost, -1 the star itself; not the system's own 0x20. Only 0x83 gives trigger 8 (object 0x5f0308: docking film 19, general result 7000 repairs everything). Both starbases (45 and 131) lie inside systems. Arriving there also sets the encounter 0x50 (0x167f8c); setting off clears it and the ship's viewer picture (0x625c7).
+
 ## Random encounters (0x5036d) — follow the campaign
 - On entering a sector of another alignment (or any Romulan sector): triggers 0xd0+k whose end alignment (table 0x15a12c) is the one left are switched off; then one is picked by the new alignment and two story flags, read as the state byte at +8 of the objects:
   - 0x5f0605 "-Did Rom. Invasion-" (1 = Romulan invasion completed; set by the invasion's ending scripts, e.g. o_5f062d "Rom Invade ending").

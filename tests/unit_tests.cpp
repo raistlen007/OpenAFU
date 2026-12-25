@@ -827,6 +827,56 @@ int main() {
     afu::astro::close_astro(astro);
   }
 
+  // Arriving at a starbase inside a star system asks for trigger 8 (docking and repairs, 0x4fe29); an outpost,
+  // a planet or the system itself asks for trigger 10 (standard orbit).
+  {
+    afu::astro::Universe u;
+    u.sectors.resize(512);
+    for (int i = 0; i < 512; ++i) u.sectors[std::size_t(i)].index = i;
+    for (int k = 0; k < 2; ++k) {
+      afu::astro::SpecialPlace place;
+      place.kind = k == 0 ? 0x83 : 0x84;
+      place.name = k == 0 ? "Starbase" : "Outpost";
+      place.sector = 89;
+      place.system = k;
+      u.places_b.push_back(place);
+      afu::astro::StarSystem system{};
+      system.id = std::int16_t(10 + k);
+      system.kind = 0x20;
+      system.seed = 1;
+      system.x = 25 + k; system.y = 65; system.z = 25;
+      system.flags = k == 0 ? 0xc : 4;
+      system.place_kind = place.kind;
+      system.place = k;
+      u.sectors[89].systems.push_back(system);
+    }
+    const std::vector<std::uint8_t> bg(640 * 480, 0);
+    const std::vector<afu::IndexedBitmap> pics(0x60);
+    auto arrive = [&](int system, int planet, int special) {
+      std::vector<std::uint8_t> block(0x1d00, 0);
+      const std::int32_t from = 90;
+      for (std::size_t at : {0x14, 0x18, 0x1c}) std::memcpy(&block[at], &from, 4);
+      block[0x25c + (0x2102d4 - 0x210258)] = 1;  // fresh
+      block[0x6e2 + 10 * 2] = block[0x6e2 + 11 * 2] = 1;  // charted
+      afu::astro::Astro astro;
+      afu::astro::Selection to;
+      to.sector = 89;
+      to.system = std::int16_t(system);
+      to.planet = std::int16_t(planet);
+      to.special = std::int16_t(special);
+      CHECK(afu::astro::open_astro(astro, u, block, bg, pics, 100, &to));
+      afu::astro::start_autowarp(astro, 500);
+      CHECK(afu::astro::astro_engage(astro, 200));
+      afu::astro::close_astro(astro);
+      CHECK(afu::astro::travel_tick(block, 201) == 0);  // under way
+      return afu::astro::travel_tick(block, 200 + 100000000);
+    };
+    CHECK(arrive(0, 0, 0) == 8);
+    CHECK(arrive(0, 0, -1) == 10);
+    CHECK(arrive(0, -1, -1) == 10);
+    CHECK(arrive(1, 0, 0) == 10);
+  }
+
   // A screen change replaces only the screen's part of the room (0xa139a): the session's hooks, clock and
   // random state stay. (The sprites' link to their objects was once lost on every screen change.)
   {

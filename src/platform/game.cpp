@@ -4313,6 +4313,13 @@ static int session(int argc, char** argv) {
             start += 4;
             std::memcpy(&(*block)[0], &start, 4);
           } else {
+            if (!travel_seen) {  // 0x625c7: setting off, the ship leaves what it was at (a starbase, a planet)
+              if (afu::script::Object* o = host.object_find(0x5f0100)) {
+                const std::int16_t none = -1;
+                std::memcpy(&o->m[0x0c], &none, 2);
+              }
+              if (host.ship) host.ship->encounter = -1;
+            }
             travel_seen = true;
             bridge.dest_seen = true;  // 0x60ac3 (0x21096a): ARR: stays after arriving
             if (r.room.clock > ly_switch_at) {  // every 0x246 ticks the status line swaps WARP and LY
@@ -4325,6 +4332,10 @@ static int session(int argc, char** argv) {
               o->m[0x104] |= 2;
             }
             bridge.ship = afu::bridge::parse_ship_state(*block);
+            if (arrived == 8) {  // 0x4fe29: Tactical shows the starbase
+              if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
+              host.ship->encounter = 0x50;
+            }
             if (arrived > 1)
               if (auto* t = host.trigger_find(arrived)) {
                 (*t)[0x10] = 1;

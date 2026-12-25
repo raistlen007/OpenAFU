@@ -1714,6 +1714,12 @@ void ScriptHost::f505e4(std::int32_t idx) {
   if (at < b->size()) (*b)[at] |= 0x10;
 }
 
+void ScriptHost::f70173() {
+  if (!ship) return;
+  engineering::repair_all(*ship, r_.room.clock);
+  if (auto level = find_game_file(r_.folders, "level0.dat")) engineering::apply_level(*ship, *level, 0);  // 0x7a2cc(0)
+}
+
 void ScriptHost::f76c9() {
   if (!triggers_loaded_) load_triggers();
   for (Trigger& t : triggers_) {

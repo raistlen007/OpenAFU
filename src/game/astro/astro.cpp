@@ -1346,7 +1346,9 @@ void set_course(Astro& a, int clock) {
   const std::int32_t gx = dest.gx, gy = dest.gy, gz = dest.gz;
   const int os = dest.os, om = dest.om, oh = dest.oh;
   const std::string& name = dest.name;
-  const int kind = dest.kind;
+  // 0x44880: for a system the kind is what was picked in it (0x4dd14): a planet 0x21, a moon 0x22, a
+  // starbase 0x83 or an outpost 0x84, and -1 for the star itself. Arriving looks for 0x83 (0x4fe29).
+  const int kind = a.sel.system != -1 ? system_pick_kind(a, a.sel) : dest.kind;
   w32(st8, 0x20, r32(st8, 0x14));
   w32(st8, 0x24, r32(st8, 0x18));
   w32(st8, 0x28, r32(st8, 0x1c));
