@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.2-alpha
 
 - Windows: started from a command line such as PowerShell, OpenAFU no longer writes over the prompt. Its message about the update check goes to `openafu.log`.
 - Background sounds on away missions, in astrogation and in the library computer now repeat from the same place as in the original. They used to start over from their quiet beginning, so the sound dipped each time round.
