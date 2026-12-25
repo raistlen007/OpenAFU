@@ -630,12 +630,34 @@ in vec2 v_p;
 out vec4 o_col;
 uniform vec3 u_colour;
 uniform float u_size, u_vertical, u_horizontal;
+uniform bool u_beam;
 float spike(float along, float across, float reach, float width) {
   float t = 1.0 - clamp(abs(along) / max(reach, 1e-4), 0.0, 1.0);
   float w = width * (0.12 + 0.88 * t * t);
   return t * t * exp(-across * across / (w * w));
 }
+// the burst of the television titles: a white shaft, wide at the middle, in a coloured haze with a fan of faint rays
+const vec4 kRays[8] = vec4[](vec4(3.30, 0.045, 0.30, 1.0), vec4(3.46, 0.060, 0.36, 1.2), vec4(3.66, 0.050, 0.30, 0.9),  // angle, width,
+                             vec4(3.92, 0.070, 0.20, 0.6), vec4(2.04, 0.035, 0.34, 0.9), vec4(2.27, 0.045, 0.22, 0.5),  // length, strength
+                             vec4(6.05, 0.060, 0.24, 0.7), vec4(1.02, 0.050, 0.20, 0.5));
+vec3 beam() {
+  float t = clamp(abs(v_p.y) / max(u_vertical, 1e-4), 0.0, 1.0), r = length(v_p), fade = (1.0 - t) * (1.0 - t);
+  float w = u_size * (0.30 + 1.05 * exp(-t * 4.0));
+  float core = 3.2 * exp(-v_p.x * v_p.x / (w * w)) * (1.0 - t) * (0.25 + 0.75 * exp(-t * 2.2)) + 1.6 * exp(-r * r / (u_size * u_size * 2.6));
+  core += 1.1 * exp(-v_p.y * v_p.y / (u_size * u_size * 0.22)) * exp(-abs(v_p.x) / max(u_horizontal * 0.20, 1e-4));
+  float haze = 0.62 * exp(-v_p.x * v_p.x / (w * w * 7.0)) * fade + 0.34 * exp(-r / (u_size * 3.6));
+  float a = atan(v_p.y, v_p.x);
+  if (a < 0.0) a += 6.2831853;
+  for (int i = 0; i < 8; ++i) {
+    float d = (a - kRays[i].x) / (kRays[i].y * 1.7);
+    haze += 0.13 * kRays[i].w * exp(-d * d) * exp(-r / (kRays[i].z * u_vertical)) * smoothstep(0.0, u_size * 2.0, r);
+  }
+  vec2 edge = smoothstep(vec2(1.0), vec2(0.7), abs(v_p) / vec2(max(max(u_horizontal, u_size * 10.0), u_vertical), max(u_vertical, u_size * 10.0)));
+  float most = max(u_colour.r, max(u_colour.g, u_colour.b));
+  return (u_colour * haze + mix(u_colour, vec3(most), 0.75) * core) * edge.x * edge.y;
+}
 void main() {
+  if (u_beam) { o_col = vec4(beam(), 1.0); return; }
   float r2 = dot(v_p, v_p) / (u_size * u_size);
   float k = 3.0 * exp(-r2) + 0.30 / (1.0 + r2) * exp(-r2 * 0.05);
   k += 1.6 * spike(v_p.y, v_p.x, u_vertical, u_size * 0.42);
@@ -1983,12 +2005,13 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     if (c[3] <= 0 || f.size <= 0 || f.colour[0] + f.colour[1] + f.colour[2] <= 0) continue;
     gl.UseProgram(P.flare.id);
     gl.Uniform4f(P.flare["u_centre"], c[0], c[1], c[2], c[3]);
-    gl.Uniform2f(P.flare["u_reach"], std::max(f.horizontal, f.size * 10), std::max(f.vertical, f.size * 10));
+    gl.Uniform2f(P.flare["u_reach"], std::max({f.horizontal, f.size * 10, f.beam ? f.vertical : 0.0f}), std::max(f.vertical, f.size * 10));
     gl.Uniform1f(P.flare["u_aspect"], float(w) / float(h));
     gl.Uniform3f(P.flare["u_colour"], f.colour[0], f.colour[1], f.colour[2]);
     gl.Uniform1f(P.flare["u_size"], f.size);
     gl.Uniform1f(P.flare["u_vertical"], f.vertical);
     gl.Uniform1f(P.flare["u_horizontal"], f.horizontal);
+    gl.Uniform1i(P.flare["u_beam"], f.beam);
     gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
     gl.BlendFunc(GL_ONE, GL_ONE);

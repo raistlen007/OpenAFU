@@ -71,6 +71,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   across, north at the top). Without one, `colour` is used.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
+  `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their

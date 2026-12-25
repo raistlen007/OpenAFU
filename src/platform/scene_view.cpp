@@ -199,6 +199,7 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       f.size = o.flare.size * o.scale.x;
       f.vertical = o.flare.vertical * o.scale.y;
       f.horizontal = o.flare.horizontal * o.scale.x;
+      f.beam = o.flare.beam;
       r.add(f);
       continue;
     }
