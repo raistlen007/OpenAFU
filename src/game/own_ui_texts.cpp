@@ -22,6 +22,8 @@ constexpr OwnText kTexts[] = {
     {"launcher", "How rooms, panels, dialogue and films are enlarged. Lanczos: smooth and natural. xBR: clean curves instead of stair-steps, like a drawing. Off: the original's square dots.", "So werden R\xe4ume, Anzeigen, Dialoge und Filme vergr\xf6\xdf" "ert. Lanczos: glatt und nat\xfcrlich. xBR: klare Kurven statt Treppenstufen, wie gezeichnet. Aus: die eckigen Punkte des Originals."},
     {"launcher", "CRT SCREEN", "R\xd6HRENMONITOR"},
     {"launcher", "The look of a 1990s tube monitor: scan lines, coloured stripes and a soft glow. Works with every upscaling setting. Best on large windows.", "Das Bild eines R\xf6hrenmonitors der 90er: Bildzeilen, farbige Streifen und ein sanftes Leuchten. Passt zu jeder Einstellung von Upscaling. Am sch\xf6nsten in gro\xdf" "en Fenstern."},
+    {"launcher", "NEW CUTSCENES", "NEUE FILMSZENEN"},
+    {"launcher", "Films of the Enterprise that have been made anew are drawn live in 3D at your screen's full size, with the original sound. Off: the original films.", "Neu gemachte Filme der Enterprise werden live in 3D in voller Bildschirmgr\xf6\xdf" "e gezeichnet, mit dem Originalton. Aus: die Originalfilme."},
     {"launcher", "PERSPECTIVE", "PERSPEKTIVE"},
     {"launcher", "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships turn (the original's shortcut).", "Texturen und Schattierung folgen der Form des Schiffs in die Tiefe, statt beim Drehen zu rutschen und sich zu verbiegen (die Vereinfachung des Originals)."},
     {"launcher", "SMOOTH MOTION", "FL\xdcSSIGE BEWEGUNG"},

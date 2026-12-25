@@ -41,9 +41,18 @@ struct ScenePlanet {
   float light_wrap = 0.05f;      // night side ambient
 };
 
+// A burst of light: a hot core with spikes, always facing the camera (the flash as a ship goes to warp).
+struct SceneFlare {
+  float colour[3] = {1, 1, 1};
+  float brightness = 1;
+  float size = 0.03f;            // the core's radius, as a part of the picture's height
+  float vertical = 0.6f;         // the spikes' lengths, also as parts of the picture's height
+  float horizontal = 0.2f;
+};
+
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -55,6 +64,7 @@ struct SceneObject {
   bool animation_loop = true;
   std::map<std::string, float> emission;  // group pattern -> level (multiplies ship.json's)
   ScenePlanet planet;
+  SceneFlare flare;
 };
 
 struct SceneLight {
@@ -85,6 +95,11 @@ struct SceneEnvironment {
   int star_count = 6000;
   unsigned star_seed = 1;
   float star_brightness = 1;
+  // stars that drift past as the ship travels: a box of them this many metres deep around the camera
+  int drift_count = 0;
+  float drift_depth = 20000;
+  Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
+  float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
   float warp = 0;                // 0..1: star streaks
   float exposure = 1;
   float bloom = 1;               // strength multiplier
@@ -121,6 +136,10 @@ struct CinematicScene {
   int find_object(const std::string& id) const;
   int find_light(const std::string& id) const;
 };
+
+// The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
+// side of a "cut" event (a new shot).
+double shutter_open(const CinematicScene& scene, double t);
 
 // The scene at one moment.
 struct SceneState {

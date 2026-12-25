@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A real-time cinematic scene (afu::enhance::CinematicScene) on the graphics card: its models and planet
+// textures loaded, and its picture at any time drawn with a ModelRenderer. Used by the game
+// (cinematic_player.*) and by the model viewer, so both show the same picture.
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "afu/enhance/cinematic.h"
+#include "afu/enhance/ship_config.h"
+#include "model_renderer.h"
+
+namespace afu::platform {
+
+class SceneView {
+ public:
+  // A model already read by someone else (a loading thread); null: read it now.
+  using Ready = std::function<std::unique_ptr<enhance::ModelAsset>(const std::string& glb)>;
+
+  // Loads what the scene shows. False if a model is missing or broken (problems says why; the rest is still
+  // shown). `library` must outlive this object; `root` is the Enhancements folder.
+  bool load(ModelRenderer& r, const enhance::CinematicScene& scene, const enhance::EnhancementLibrary& library, const std::string& root,
+            const enhance::LoadOptions& options, const Ready& ready, std::vector<std::string>& problems);
+  // Lets go of the planet textures (the models stay with the renderer).
+  void unload(ModelRenderer& r);
+
+  // The picture at time t into target_fbo's rectangle (x, y from the bottom left).
+  void draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows = true,
+            int lod = -1) const;
+
+  const enhance::CinematicScene& scene() const { return scene_; }
+  int first_model() const { return handles_.empty() ? -1 : handles_[0]; }
+
+  // The file of a scene object's model ("" if there is none).
+  static std::string model_file(const enhance::SceneObject& o, const enhance::EnhancementLibrary& library);
+  // The picture's rectangle in a window (from the top left): "fill", or bars around a fixed shape.
+  static void picture_rect(const std::string& aspect, int ww, int wh, int& x, int& y, int& w, int& h);
+
+ private:
+  enhance::CinematicScene scene_;
+  std::vector<int> handles_;  // per object (-1: not a model, or missing)
+  std::vector<const enhance::ShipConfig*> configs_;
+  std::vector<unsigned> textures_;  // per object (planets)
+};
+
+}  // namespace afu::platform

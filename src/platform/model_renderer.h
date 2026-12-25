@@ -28,6 +28,7 @@ struct RenderQuality {
   int samples = 4;               // MSAA (1: none)
   bool shadows = true;
   int shadow_size = 2048;        // shadow map (texels per side)
+  float shadow_softness = 1;     // >1 smooths the shadow's edge over more of the map (slower)
   bool bloom = true;
   float bloom_strength = 0.6f;
   float bloom_threshold = 1.0f;  // HDR brightness above which light blooms
@@ -64,6 +65,12 @@ struct RenderEnvironment {
   unsigned star_seed = 1;
   float star_brightness = 1;
   float warp = 0;                // 0..1 star streaks
+  // stars the camera flies through (render_hdr): a box of them, drift_depth metres a side, around the eye. Each is
+  // a streak from where it stood when the shutter opened (the `open` values) to where it stands now.
+  int drift_count = 0;
+  float drift_depth = 20000;
+  enhance::Vec3 star_travel, open_travel, open_eye;
+  enhance::Mat4 open_view;
   float fade = 0, flash = 0;     // to black / to white (0..1)
   float exposure = 1;            // multiplies RenderQuality::exposure
   float bloom = 1;               // multiplies RenderQuality::bloom_strength
@@ -78,6 +85,13 @@ struct RenderPlanet {
   float spin = 0;                // radians about +Y
   float night = 0.05f;
   unsigned texture = 0;          // 0: plain colour (equirectangular otherwise)
+};
+
+// A burst of light facing the camera (enhance::SceneFlare): sizes are parts of the picture's height.
+struct RenderFlare {
+  enhance::Vec3 position;
+  float colour[3] = {1, 1, 1};   // linear, brightness included
+  float size = 0.03f, vertical = 0.6f, horizontal = 0.2f;
 };
 
 class ModelRenderer {
@@ -117,6 +131,7 @@ class ModelRenderer {
   void begin(const RenderCamera& camera, const RenderEnvironment& env, const std::vector<RenderLight>& lights);
   void add(const Instance& instance);
   void add(const RenderPlanet& planet);
+  void add(const RenderFlare& flare);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).
   void render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q);
