@@ -1180,6 +1180,14 @@ void Display::expect_film(const std::string& film) {
   if (gl_ && cinematics_ && settings_.new_cutscenes) cinematics_->expect(film, settings_.model_textures);
 }
 
+bool Display::prepare_film(const std::string& film) {
+  if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(film)) return true;
+  Cinematics::Options o;
+  o.texture_cap = settings_.model_textures;
+  o.samples = settings_.antialiasing;
+  return cinematics_->prepare(film, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [] {}}, o);
+}
+
 FilmResult Display::play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
                                    const FilmOptions& options) {
   if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(film)) return {};

@@ -57,6 +57,7 @@ void Cinematics::expect(const std::string& film, int cap) {
   }
   if (files.empty()) return;
   read_cap_ = cap;
+  read_done_ = false;
   reader_ = std::thread([this, files, cap] {
     for (const std::string& f : files) {
       auto a = std::make_unique<enhance::ModelAsset>();
@@ -69,7 +70,71 @@ void Cinematics::expect(const std::string& film, int cap) {
       std::lock_guard<std::mutex> lock(mutex_);
       read_[f] = std::move(a);
     }
+    read_done_ = true;
   });
+}
+
+bool Cinematics::load_scene(const std::string& film, const enhance::CinematicScene& scene, int cap, SceneView& view) {
+  if (reader_.joinable()) reader_.join();
+  if (texture_cap_ != cap) {
+    renderer_->unload_all();
+    on_card_.clear();
+    texture_cap_ = cap;
+  }
+  enhance::LoadOptions lo;
+  lo.max_texture_size = cap;
+  std::vector<std::string> notes;
+  const bool whole = view.load(*renderer_, scene, ships_, root_, lo, [&](const std::string& file) {
+    std::unique_ptr<enhance::ModelAsset> a;
+    const auto it = read_.find(file);
+    if (it != read_.end() && read_cap_ == cap && !on_card_.count(file)) a = std::move(it->second);
+    return a;
+  }, notes);
+  read_.clear();
+  for (const std::string& n : notes) say(n);
+  if (!whole) {
+    view.unload(*renderer_);
+    say(film + ": the original film plays");
+    return false;
+  }
+  for (const enhance::SceneObject& o : scene.objects) {
+    const std::string f = SceneView::model_file(o, ships_);
+    if (!f.empty()) on_card_.insert(f);
+  }
+  return true;
+}
+
+bool Cinematics::prepare(const std::string& film, const Screen& screen, const Options& options) {
+  if (reader_.joinable() && !read_done_) return false;
+  if (prepared_ && prepared_film_ == film && texture_cap_ == options.texture_cap) return true;
+  const std::string path = library_.for_film(film);
+  enhance::CinematicScene scene;
+  std::vector<std::string> notes;
+  std::string err;
+  if (path.empty() || !enhance::read_cinematic(path, scene, notes, err) || !ensure_renderer()) return true;  // (play() says why)
+  const Uint64 t0 = SDL_GetTicks();
+  drop_prepared();
+  auto view = std::make_unique<SceneView>();
+  if (!load_scene(film, scene, options.texture_cap, *view)) return true;
+  // pictures from the whole film, none of them shown: the driver sets up each shader and texture at its first use
+  RenderQuality q;
+  q.samples = std::max(1, options.samples);
+  for (int k = 0; k < 12; ++k) {
+    int w = 0, h = 0, x = 0, y = 0, pw = 0, ph = 0;
+    const unsigned target = screen.begin(w, h);
+    SceneView::picture_rect(scene.aspect, w, h, x, y, pw, ph);
+    view->draw(*renderer_, scene.duration * (k + 0.5) / 12, target, x, h - y - ph, pw, ph, q, options.shadows);
+  }
+  prepared_ = std::move(view);
+  prepared_film_ = film;
+  say(film + ": prepared in " + std::to_string(SDL_GetTicks() - t0) + " ms");
+  return true;
+}
+
+void Cinematics::drop_prepared() {
+  if (prepared_) prepared_->unload(*renderer_);
+  prepared_.reset();
+  prepared_film_.clear();
 }
 
 FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
@@ -91,33 +156,16 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   screen.begin(w, h);
   screen.end();
   const Uint64 t0 = SDL_GetTicks();
-  if (reader_.joinable()) reader_.join();
-  if (texture_cap_ != options.texture_cap) {
-    renderer_->unload_all();
-    on_card_.clear();
-    texture_cap_ = options.texture_cap;
+  std::unique_ptr<SceneView> loaded;
+  if (prepared_ && prepared_film_ == film && texture_cap_ == options.texture_cap) {
+    loaded = std::move(prepared_);
+  } else {
+    drop_prepared();
+    loaded = std::make_unique<SceneView>();
+    if (!load_scene(film, scene, options.texture_cap, *loaded)) return result;
   }
-  enhance::LoadOptions lo;
-  lo.max_texture_size = options.texture_cap;
-  notes.clear();
-  SceneView view;
-  const bool whole = view.load(*renderer_, scene, ships_, root_, lo, [&](const std::string& file) {
-    std::unique_ptr<enhance::ModelAsset> a;
-    const auto it = read_.find(file);
-    if (it != read_.end() && read_cap_ == options.texture_cap && !on_card_.count(file)) a = std::move(it->second);
-    return a;
-  }, notes);
-  read_.clear();
-  for (const std::string& n : notes) say(n);
-  if (!whole) {
-    view.unload(*renderer_);
-    say(film + ": the original film plays");
-    return result;
-  }
-  for (const enhance::SceneObject& o : scene.objects) {
-    const std::string f = SceneView::model_file(o, ships_);
-    if (!f.empty()) on_card_.insert(f);
-  }
+  prepared_film_.clear();
+  SceneView& view = *loaded;
 
   // the film's own sound, whole
   SDL_AudioStream* sound = nullptr;
@@ -159,10 +207,10 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   SDL_GL_GetSwapInterval(&interval);
   SDL_GL_SetSwapInterval(1);
   if (sound) {
-    SDL_SetAudioStreamGain(sound, film_options.volume * scene.audio.volume);
-    SDL_PutAudioStreamData(sound, samples.data(), int(samples.size()));
-    SDL_FlushAudioStream(sound);
-    SDL_BindAudioStream(device, sound);
+    // bound first: until then the stream has no output format, and SDL refuses its data
+    if (!SDL_SetAudioStreamGain(sound, film_options.volume * scene.audio.volume) || !SDL_BindAudioStream(device, sound) ||
+        !SDL_PutAudioStreamData(sound, samples.data(), int(samples.size())) || !SDL_FlushAudioStream(sound))
+      say(film + ": no sound (" + SDL_GetError() + ")");
   }
   result.played = true;
   const Uint64 start = SDL_GetTicksNS();
