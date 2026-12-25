@@ -325,7 +325,9 @@ float v_smith(float nv, float nl, float a) {
   float gl = nv * sqrt(nl * nl * (1.0 - a2) + a2);
   return 0.5 / max(gv + gl, 1e-5);
 }
-vec3 f_schlick(vec3 f0, float vh) { return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0); }
+// (vh can round to just above 1 where the light comes from right behind the camera: pow of a negative number is
+// not a number, and the bloom would spread that one pixel into a white spot)
+vec3 f_schlick(vec3 f0, float vh) { return f0 + (1.0 - f0) * pow(clamp(1.0 - vh, 0.0, 1.0), 5.0); }
 
 vec3 light(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 base, float metal, float rough) {
   float nl = max(dot(n, l), 0.0);

@@ -311,10 +311,11 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   Vertical sync is on while a scene plays and put back afterwards.
 - Test hooks: `AFU_FILM=warpout4.fvf` plays a film at the start; `AFU_SCENEAT=sec,...` shows only
   these times; `AFU_SCENESHOTS=prefix` saves every picture as `prefix_<n>.bmp`; `AFU_FILMSKIP` skips.
-- The warp sequences: the camera paths were recovered from the films by fitting the ship's outline
-  (with the red and blue engine parts) in single frames, 30° lens, then smoothed. After the jump the
-  camera turns so that straight ahead of the ship lands where the film has its flash. The ship leaves
-  by position and `scale.z` tracks (the bow leaps, the stern follows), nacelles flare, a `flare` object is the burst.
+- The warp sequences take only the shot idea, the length and the timing of the sound from the films. The
+  camera is new: one even glide per shot, at most about 20 degrees of turn a second, which ends astern of
+  the ship so that the point it warps to is already in the picture. The burst comes 0.85 s after the
+  jump, on the loudest part of the sound. The ship leaves by position and `scale.z` tracks (the bow
+  leaps, the stern follows), nacelles flare, a `flare` object is the burst.
 
 Not built yet:
 
