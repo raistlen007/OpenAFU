@@ -159,10 +159,10 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   SDL_GL_GetSwapInterval(&interval);
   SDL_GL_SetSwapInterval(1);
   if (sound) {
-    SDL_SetAudioStreamGain(sound, film_options.volume * scene.audio.volume);
-    SDL_PutAudioStreamData(sound, samples.data(), int(samples.size()));
-    SDL_FlushAudioStream(sound);
-    SDL_BindAudioStream(device, sound);
+    // bound first: until then the stream has no output format, and SDL refuses its data
+    if (!SDL_SetAudioStreamGain(sound, film_options.volume * scene.audio.volume) || !SDL_BindAudioStream(device, sound) ||
+        !SDL_PutAudioStreamData(sound, samples.data(), int(samples.size())) || !SDL_FlushAudioStream(sound))
+      say(film + ": no sound (" + SDL_GetError() + ")");
   }
   result.played = true;
   const Uint64 start = SDL_GetTicksNS();
