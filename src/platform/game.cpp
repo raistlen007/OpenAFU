@@ -1168,10 +1168,14 @@ static int session(int argc, char** argv) {
     afu::FilmSubtitles subtitles(text_on ? afu::language::pack.subtitles(name) : std::vector<afu::Subtitle>{}, folders, r.palette, g.display.enhanced());
     if (subtitles) opt.overlay_changed = [&](std::uint64_t ms) { return subtitles.at(ms); };
     watchdog->hold(true);
-    const afu::FilmResult res = afu::play_film(window, [&](const std::uint32_t* p, int w, int h) {
-      if (subtitles) subtitles.draw(p, w, h);
-      g.display.present(p, w, h);
-    }, sound_device, std::move(*f), opt);
+    // made anew as a real-time scene, if there is one (a film with subtitles stays the film: scenes cannot show them yet)
+    afu::FilmResult res;
+    if (!subtitles) res = g.display.play_cinematic(name, *f, sound_device, opt);
+    if (!res.played)
+      res = afu::play_film(window, [&](const std::uint32_t* p, int w, int h) {
+        if (subtitles) subtitles.draw(p, w, h);
+        g.display.present(p, w, h);
+      }, sound_device, std::move(*f), opt);
     watchdog->hold(false);
     const long ticks = long(double(res.ms) * 72.8 / 1000.0);
     r.room.clock += std::int32_t(ticks * 4);
@@ -1962,6 +1966,8 @@ static int session(int argc, char** argv) {
     return t;
   };
   auto open_astro = [&](const afu::astro::Selection* target = nullptr) {
+    for (int k = 1; k <= 5 && k <= host.warp_films + (host.warp_film_new ? 1 : 0); ++k)  // the warp films that may follow
+      g.display.expect_film("warpout" + std::to_string(k) + ".fvf");
     afu::astro::Selection pending_target;
     if (host.autowarp_pending != 0) {  // 0x60823 / 0x55723 / 0x1319a: a pending script autowarp keeps its target
       pending_target = autowarp_place();
@@ -2497,6 +2503,8 @@ static int session(int argc, char** argv) {
   auto play_holofilm = [&](int pick) {
     if (pick < 0 || pick >= int(holo.ids.size()) || holo.phase != 2) return;
     holo.film = holo.ids[std::size_t(pick)];
+    for (const auto& m : movies)
+      if (m.id == holo.film) g.display.expect_film(m.file);
     holo.door = sounds ? sounds->play_file("baknwlgd.mac", 0, 0x7fff) : 0;
     holo.phase = 4;
   };

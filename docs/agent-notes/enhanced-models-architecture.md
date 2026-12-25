@@ -23,7 +23,7 @@ models only. The original models keep the table-faithful drawing of stage 2.
 | 4 | Materials, lighting, HDR and bloom | **done** (in the renderer): PBR, sun, point and ambient light, shadows, HDR, bloom, tone mapping, MSAA, culling, LOD |
 | 5 | Tactical replacement integration | **done** (2026-12-19): the Enterprise-D in combat; see §4 |
 | 6 | Cinematic scene and camera infrastructure | **timeline done** (`cinematic.*`: format, tracks, easing, camera, events); scrubbable preview in the viewer |
-| 7 | Cinematic playback integration (film lifecycle) | designed below; not started |
+| 7 | Cinematic playback integration (film lifecycle) | **done 2026-12-25** (`cinematic_player.*`, section 5); first scene: `warpout4.json` |
 | 8 | Launcher settings, optimisation, regression | **started**: NEW SHIP MODELS, MODEL TEXTURES and NEW STARS (launcher and F1); models read ahead, a loading picture at battle start; the rest designed below |
 
 ## 1. What the investigation found
@@ -294,19 +294,28 @@ blooms. Only the picture changes: where and while each effect shows is the origi
 - Not yet: torpedoes still leave from the original's launch point (not `AP_Torpedo_*`); no impact sparks on the
   hull; the bubble ignores the shield facing that took the hit.
 
-## 5. Stage 7 design: cinematic playback (not started)
+## 5. Stage 7: cinematic playback (done 2026-12-25)
 
-- `play_cinematic(window, display, scene, film_bytes, options) -> FilmResult`, the same contract as
-  `play_film`: blocking, Esc skips, F11, window closing quits, returns the time played.
-- Hook inside `film_by_name`, after the seen mark and the `movies` check: if real-time cinematics
-  are on, drawing is enhanced and `CinematicLibrary::for_film(name)` names a scene, play it. On any
-  failure (scene invalid, model missing, OpenGL problem), log the reason and play the FVF. The game
-  clock, sound bed and trace lines stay exactly as for the film.
-- Audio: `SceneAudio::Source::Film` decodes the replaced FVF's own sound track (`FvfDecoder`, frame by
-  frame) into an SDL audio stream. The scene's time follows the audio's played position, so pictures
-  stay in step at any frame rate. `File` plays a WAV from `Enhancements/Cinematics`.
-- Picture: `ModelRenderer::render_hdr` into the window. The scene's `aspect` letterboxes, and `fill`
-  uses the whole window (wide and ultrawide monitors).
+- `Cinematics::play` (`src/platform/cinematic_player.*`) has the same contract as `play_film`:
+  blocking, Esc skips, F11, closing the window quits, returns the time played.
+  `Display::play_cinematic` calls it. `SceneView` (`scene_view.*`) draws a scene at a time, for the
+  game and the model viewer alike.
+- Hook in `film_by_name`, after the seen mark and the `movies` check. On any failure (scene invalid,
+  model missing, OpenGL problem) the reason is logged and the FVF plays. The FVF also plays when the
+  language pack has subtitles for that film. Game clock and trace lines stay as for the film.
+- `Display::expect_film` reads a scene's models ahead on a thread (astrogation, the holodeck's list).
+- Sound: the replaced FVF's own track, decoded whole and started with the first timed picture. The
+  scene runs on `SDL_GetTicksNS`, not the audio position. `File` sounds are not played yet.
+- Picture: `aspect` letterboxes, `fill` uses the whole window. It passes through the CRT filter.
+  Vertical sync is on while a scene plays and put back afterwards.
+- Test hooks: `AFU_FILM=warpout4.fvf` plays a film at the start; `AFU_SCENEAT=sec,...` shows only
+  these times; `AFU_SCENESHOTS=prefix` saves every picture as `prefix_<n>.bmp`; `AFU_FILMSKIP` skips.
+- Warp Sequence 4: the camera path was recovered from the film by fitting the ship's pose to points
+  in single frames, then smoothed. The ship leaves by position and `scale.z` tracks (the bow leaps,
+  the stern follows), nacelles flare, a `flare` object is the burst.
+
+Not built yet:
+
 - Planets: a scene planet may name a game planet (system, planet). Its surface map comes from the
   same generator as astrogation (`fractal.cpp`), as an equirectangular texture. The stage 5 extras
   of the 3D plan (relief from the height bits, clouds as their own layer from `byte & 7`) carry over.
@@ -319,7 +328,7 @@ an `Enhancements` folder exists, dimmed with classic drawing):
 | Setting | ini | Values | Default |
 |---|---|---|---|
 | Enhanced ship models | `shipmodels` | on / off | on |
-| Real-time cinematics | `realtimefilms` | on / off | on |
+| Real-time cinematics | `newcutscenes` (built: **New Cutscenes**, Display group) | on / off | on |
 | Model detail | `modeldetail` | low / medium / high (LOD bias 0.6 / 1 / 1.6) | medium |
 | Texture quality | `texturequality` | full / 2k / 1k | full |
 | Shadows | `shadows` | off / low (1024) / high (2048) / ultra (4096) | high (cinematic), off (tactical) |
@@ -359,7 +368,7 @@ Classic mode ignores all of them. Without an Enhancements folder nothing changes
   with near 1 m and far 2,000 km keep ships and planets apart, but a ship flying very close in
   front of a distant planet's limb is not exact. Planets could get their own depth range if needed.
 - Planet textures: PNG and JPEG, 8 bits. No height or cloud layers yet.
-- The viewer draws ASCII text only and plays no sound (scenes' audio comes with stage 7).
+- The viewer draws ASCII text only and plays no sound.
 - Point lights: 8 per draw, no shadows.
 
 ## Smooth motion (`smoothframes`, default on)

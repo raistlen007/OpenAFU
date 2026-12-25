@@ -5,7 +5,8 @@ file `warpout1.json` replaces `WARPOUT1.FVF` unless `"replaces"` says otherwise.
 still decides which film plays, when it counts as seen and how long the game clock moves on.
 
 The parser and timeline are in `src/enhance/cinematic.*`. Open a scene in `openafu-modelview` to play,
-pause and scrub it. Playback inside the game is stage 7 of `enhanced-models-architecture.md`.
+pause and scrub it. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
+`warpout4.json` is the first scene that ships.
 
 ## Coordinates and units
 
@@ -25,7 +26,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   "aspect": "fill",                       // fill (whole window), 4:3, 16:9, 1.85:1, 2.39:1 (bars around)
   "audio": { "source": "film" },          // film: the replaced FVF's own sound; file: {"file": "x.wav"}; none
   "environment": {
-    "starfield": { "count": 6000, "seed": 7, "brightness": 1.0 },   // or false
+    "starfield": { "count": 6000, "seed": 7, "brightness": 1.0,    // or false
+                   "drift": 0, "depth": 20000, "shutter": 0.0333 },          // stars that pass by (below)
     "background": [0, 0, 0],
     "ambient": [0.02, 0.025, 0.035],      // linear sky light
     "exposure": 1.0,
@@ -45,7 +47,9 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
       "emission": { "Tractor*": 0 } },
     { "id": "planet", "planet": { "radius": 6371000, "colour": [0.2, 0.26, 0.36], "texture": "",
       "atmosphere": [0.4, 0.6, 1.0], "atmosphere_thickness": 0.015, "spin_period": 0, "night_light": 0.05 },
-      "position": [-30000, -42000, -60000] }
+      "position": [-30000, -42000, -60000] },
+    { "id": "burst", "flare": { "colour": [1, 1, 1], "brightness": 0, "size": 0.03,
+      "vertical": 0.6, "horizontal": 0.2 }, "position": [0, 0, 4000] }
   ],
   "camera": { "position": [700, 120, 900], "look_at": "enterprise", "target": [0, 0, 0],
               "fov": 35, "roll": 0, "near": 1, "far": 2000000 },
@@ -61,6 +65,12 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `emission`: levels per group pattern, multiplying `ship.json`'s (§13 of the asset contract).
 - `planet.texture`: an equirectangular PNG or JPEG in `Enhancements/Environments` (longitude
   across, north at the top). Without one, `colour` is used.
+- `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
+  warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
+- `starfield.drift`: this many stars in a box `depth` metres across around the camera. They wrap
+  round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
+  keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
+  `shutter` (seconds) is open, from the camera's and the stars' real movement.
 - `camera.look_at`: aims at an object, and `target` is then an offset from it. Without `look_at`,
   `target` is a point. `follow`: the camera rides with an object, and `position` and `target` are in
   its frame (chase and bridge shots). `focal_length` (millimetres on a 36 × 24 mm frame) can replace
@@ -95,17 +105,17 @@ for its keys.
 | `step` | holds the earlier value, jumps at the key |
 | `smooth` | gentle start and stop (smoothstep) |
 | `in` / `out` / `in_out` | cubic: accelerate / decelerate / both |
-| `spline` | Catmull-Rom through the neighbouring keys (smooth camera paths that pass through every key) |
+| `spline` | Catmull-Rom through the neighbouring keys, by time (smooth camera paths that pass through every key, with an even speed when the keys are not evenly spaced) |
 
 Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along the shortest arc
 (spherical interpolation) with the key's ease.
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>` |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares) |
 | `camera` | `position`, `target` (3), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
-| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `background` (3), `ambient` (3) |
+| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `background` (3), `ambient` (3) |
 
 ## Events
 
@@ -117,8 +127,9 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 ```
 
 Events fire once when playback passes their time, and again after a rewind. The viewer lists them
-as they fire and marks them on the timeline. `marker` is for authors. `sound` and `music` are
-**(reserved)**: they will play during in-game playback, stage 7.
+as they fire and marks them on the timeline. `marker` is for authors. `cut` marks a new camera shot:
+the drifting stars' streaks do not reach across it. `sound` and `music` are **(reserved)**: they do
+not play yet. The game plays only the replaced film's own sound.
 
 ## Errors
 

@@ -36,6 +36,7 @@
 #include "afu/enhance/ship_config.h"
 #include "afu/enhance/test_ship.h"
 #include "model_renderer.h"
+#include "scene_view.h"
 #include "window_state.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -137,11 +138,8 @@ struct Viewer {
   Loaded model;
   std::string ship_folder;
   int texture_cap = 0;               // 0 full, 2048, 1024
-  enhance::CinematicScene scene;
+  platform::SceneView scene;
   enhance::EnhancementLibrary library;
-  std::vector<int> scene_handles;    // per scene object (-1: planet / missing)
-  std::vector<const enhance::ShipConfig*> scene_configs;
-  std::vector<unsigned> planet_textures;
   double scene_time = 0;
   bool playing = true;
   std::vector<std::string> event_log;
@@ -167,11 +165,8 @@ struct Viewer {
   void set_message(const std::string& m) { message = m; std::fprintf(stderr, "%s\n", m.c_str()); }
 
   void clear() {
+    scene.unload(r);
     r.unload_all();
-    for (unsigned t : planet_textures) r.delete_texture(t);
-    planet_textures.clear();
-    scene_handles.clear();
-    scene_configs.clear();
     model = Loaded{};
     mode = Mode::Empty;
     report.clear();
@@ -229,36 +224,12 @@ struct Viewer {
     std::string err;
     enhance::CinematicScene sc;
     if (!enhance::read_cinematic(p, sc, warn, err)) { set_message(err); return false; }
-    scene = sc;
     const fs::path root = fs::path(enhance::utf8_path(p)).parent_path().parent_path();
-    library.scan(opt.enh.empty() ? u8(root) : opt.enh);
-    scene_handles.assign(scene.objects.size(), -1);
-    scene_configs.assign(scene.objects.size(), nullptr);
-    for (std::size_t i = 0; i < scene.objects.size(); ++i) {
-      const enhance::SceneObject& o = scene.objects[i];
-      if (o.kind != enhance::SceneObject::Kind::Model) continue;
-      std::string glb;
-      const enhance::ShipConfig* cfg = library.by_name(o.model);
-      if (cfg) glb = cfg->variant_path(o.variant);
-      else if (fs::exists(enhance::utf8_path(o.model))) glb = o.model;
-      if (glb.empty()) { set_message("scene object \"" + o.id + "\": no model \"" + o.model + "\""); continue; }
-      const int h = r.load(glb, load_options(), err);
-      if (h < 0) { set_message(err); continue; }
-      scene_handles[i] = h;
-      scene_configs[i] = cfg;
-    }
-    for (std::size_t i = 0; i < scene.objects.size(); ++i) {
-      const enhance::SceneObject& o = scene.objects[i];
-      unsigned tex = 0;
-      if (o.kind == enhance::SceneObject::Kind::Planet && !o.planet.texture.empty()) {
-        std::vector<std::uint8_t> bytes, rgba;
-        int w = 0, h = 0;
-        const fs::path tp = root / "Environments" / enhance::utf8_path(o.planet.texture);
-        if (enhance::read_binary_file(u8(tp), bytes) && enhance::decode_image(bytes, w, h, rgba)) tex = r.texture_rgba(rgba.data(), w, h, true, true, true);
-        else set_message("planet \"" + o.id + "\": cannot read Environments/" + o.planet.texture + "; plain colour shown");
-      }
-      planet_textures.push_back(tex);
-    }
+    const std::string from = opt.enh.empty() ? u8(root) : opt.enh;
+    library.scan(from);
+    std::vector<std::string> problems;
+    scene.load(r, sc, library, from, load_options(), {}, problems);
+    for (const std::string& t : problems) set_message(t);
     mode = Mode::Scene;
     scene_time = opt.time >= 0 ? opt.time : 0;
     playing = opt.shot.empty();
@@ -293,7 +264,7 @@ struct Viewer {
       check_report(p);
     } else if (ext == ".json") {
       ok = open_scene(p);
-      title = scene.name;
+      title = scene.scene().name;
       check_report(p);
     } else set_message("Not a .glb, ship folder, ship.json or scene .json: " + p);
     if (ok) message.clear();
@@ -352,21 +323,10 @@ struct Viewer {
     return -to;
   }
 
-  // the picture's rectangle inside the window (letterbox for scenes with an aspect)
-  void picture_rect(int ww, int wh, int& x, int& y, int& w, int& h) const {
-    x = 0, y = 0, w = ww, h = wh;
-    if (mode != Mode::Scene || scene.aspect == "fill") return;
-    float a = 16.0f / 9.0f;
-    if (scene.aspect == "4:3") a = 4.0f / 3.0f;
-    else if (scene.aspect == "2.39:1") a = 2.39f;
-    else if (scene.aspect == "1.85:1") a = 1.85f;
-    if (float(ww) / float(wh) > a) { w = int(float(wh) * a); x = (ww - w) / 2; }
-    else { h = int(float(ww) / a); y = (wh - h) / 2; }
-  }
-
   void render(int ww, int wh, bool with_ui) {
     int px, py, pw, ph;
-    picture_rect(ww, wh, px, py, pw, ph);
+    px = 0, py = 0, pw = ww, ph = wh;
+    if (mode == Mode::Scene) platform::SceneView::picture_rect(scene.scene().aspect, ww, wh, px, py, pw, ph);
     platform::RenderCamera cam;
     platform::RenderEnvironment env;
     std::vector<platform::RenderLight> lights;
@@ -374,74 +334,9 @@ struct Viewer {
     cam.height = ph;
     r.debug.view = opt.view;
     if (mode == Mode::Scene) {
-      enhance::SceneState st;
-      enhance::evaluate(scene, scene_time, st);
-      cam.fov_y = st.fov_deg * kDeg;
-      cam.eye = st.eye;
-      cam.view = Mat4::look_at(st.eye, st.look, st.up);
-      cam.projection = Mat4::perspective(cam.fov_y, float(pw) / float(ph), st.camera.near_m, st.camera.far_m);
-      const auto& e = st.environment;
-      std::copy(e.background, e.background + 3, env.background);
-      std::copy(e.ambient, e.ambient + 3, env.sky);
-      for (int k = 0; k < 3; ++k) env.ground[k] = e.ambient[k] * 0.35f;
-      env.star_count = e.star_count;
-      env.star_seed = e.star_seed;
-      env.star_brightness = e.star_brightness;
-      env.warp = e.warp;
-      env.exposure = e.exposure;
-      env.bloom = e.bloom;
-      env.fade = e.fade;
-      env.flash = e.flash;
-      for (const enhance::SceneLight& l : st.lights) {
-        platform::RenderLight rl;
-        rl.type = l.type == enhance::SceneLight::Type::Point ? platform::RenderLight::Type::Point
-                : l.type == enhance::SceneLight::Type::Ambient ? platform::RenderLight::Type::Ambient : platform::RenderLight::Type::Directional;
-        rl.direction = l.direction;
-        rl.position = l.position;
-        for (int k = 0; k < 3; ++k) rl.colour[k] = l.colour[k] * l.intensity;
-        rl.range = l.range;
-        rl.shadows = l.shadows && shadows;
-        lights.push_back(rl);
-      }
-      r.begin(cam, env, lights);
-      for (std::size_t i = 0; i < st.objects.size(); ++i) {
-        const enhance::SceneObject& o = st.objects[i];
-        if (!o.visible) continue;
-        if (o.kind == enhance::SceneObject::Kind::Planet) {
-          platform::RenderPlanet p;
-          p.position = o.position;
-          p.radius = o.planet.radius * o.scale.x;
-          std::copy(o.planet.colour, o.planet.colour + 3, p.colour);
-          std::copy(o.planet.atmosphere, o.planet.atmosphere + 3, p.atmosphere);
-          p.atmosphere_thickness = o.planet.atmosphere_thickness;
-          p.night = o.planet.light_wrap;
-          p.spin = o.planet.spin_period > 0 ? float(scene_time / o.planet.spin_period * 6.283185307) : 0;
-          p.texture = i < planet_textures.size() ? planet_textures[i] : 0;
-          r.add(p);
-          continue;
-        }
-        if (scene_handles[i] < 0) continue;
-        platform::ModelRenderer::Instance in;
-        in.model = scene_handles[i];
-        in.world = Mat4::trs(o.position, o.rotation, o.scale);
-        in.config = scene_configs[i];
-        in.time = scene_time;
-        in.emission = o.emission;
-        in.lod = lod;
-        const enhance::ModelAsset* a = r.asset(in.model);
-        if (a && !o.animation.empty())
-          for (std::size_t k = 0; k < a->animations.size(); ++k)
-            if (a->animations[k].name == o.animation) {
-              in.animation = int(k);
-              const float d = std::max(1e-3f, a->animations[k].duration);
-              in.animation_time = o.animation_loop ? std::fmod(st.animation_time[i], d) : std::min(st.animation_time[i], d);
-            }
-        if (in.config) {
-          const auto it = in.config->variants.find(o.variant);
-          if (it != in.config->variants.end()) in.lod_rules = &it->second.lods;
-        }
-        r.add(in);
-      }
+      scene.draw(r, scene_time, 0, px, wh - py - ph, pw, ph, q, shadows, lod);
+      if (with_ui) ui(ww, wh, px, py, pw, ph);
+      return;
     } else {
       const float cy = std::cos(pitch * kDeg), sy = std::sin(pitch * kDeg);
       const Vec3 focus = target + pan;
@@ -486,7 +381,7 @@ struct Viewer {
     if (mode == Mode::Empty) lines.push_back({"Drop a .glb, a ship folder or a scene .json here, or press O to open one (T: built-in test ship)", 0});
     lines.push_back({title.empty() ? std::string("OpenAFU Model Viewer") : title, 2});
     const auto& st = r.stats();
-    const enhance::ModelAsset* a = r.asset(mode == Mode::Model ? model.handle : (scene_handles.empty() ? -1 : scene_handles[0]));
+    const enhance::ModelAsset* a = r.asset(mode == Mode::Model ? model.handle : (scene.first_model()));
     std::snprintf(b, sizeof b, "%.0f fps   %.2f ms frame   GPU %s   %zu triangles drawn   %zu draw calls   %zu culled", fps, frame_ms,
                   st.gpu_ms >= 0 ? (std::to_string(st.gpu_ms).substr(0, 5) + " ms").c_str() : "n/a", st.triangles, st.draw_calls, st.culled);
     lines.push_back({b, 0});
@@ -506,7 +401,7 @@ struct Viewer {
                   q.emission ? "on" : "off", q.emission_scale, q.exposure, tones[int(q.tone_map)], q.samples);
     lines.push_back({b, 1});
     if (mode == Mode::Scene) {
-      std::snprintf(b, sizeof b, "scene %.2f / %.2f s %s   (Space play/pause, R restart, arrows scrub, click the bar)", scene_time, scene.duration, playing ? "playing" : "paused");
+      std::snprintf(b, sizeof b, "scene %.2f / %.2f s %s   (Space play/pause, R restart, arrows scrub, click the bar)", scene_time, scene.scene().duration, playing ? "playing" : "paused");
       lines.push_back({b, 0});
       for (std::size_t k = event_log.size() > 3 ? event_log.size() - 3 : 0; k < event_log.size(); ++k) lines.push_back({event_log[k], 2});
     }
@@ -534,10 +429,10 @@ struct Viewer {
     if (mode == Mode::Scene) {  // the timeline bar
       const float x0 = 40 * s, x1 = float(ww) - 40 * s, yb = float(wh) - 34 * s, h = 10 * s;
       rect(bg, x0, yb, x1, yb + h, 0.15f, 0.17f, 0.22f, 0.8f);
-      const float f = float(std::clamp(scene_time / scene.duration, 0.0, 1.0));
+      const float f = float(std::clamp(scene_time / scene.scene().duration, 0.0, 1.0));
       rect(bg, x0, yb, x0 + (x1 - x0) * f, yb + h, 1, 0.6f, 0.2f, 0.9f);
-      for (const auto& ev : scene.events) {
-        const float ex = x0 + (x1 - x0) * float(ev.t / scene.duration);
+      for (const auto& ev : scene.scene().events) {
+        const float ex = x0 + (x1 - x0) * float(ev.t / scene.scene().duration);
         rect(bg, ex - 1.5f * s, yb - 4 * s, ex + 1.5f * s, yb + h + 4 * s, 0.6f, 0.8f, 1, 0.9f);
       }
     }
@@ -550,7 +445,7 @@ struct Viewer {
     if (mode != Mode::Scene) return false;
     const float s = ui_scale, x0 = 40 * s, x1 = float(ww) - 40 * s, yb = float(wh) - 34 * s;
     if (y < yb - 10 * s || y > yb + 20 * s || x < x0 - 10 * s || x > x1 + 10 * s) return false;
-    t = std::clamp(double((x - x0) / (x1 - x0)), 0.0, 1.0) * scene.duration;
+    t = std::clamp(double((x - x0) / (x1 - x0)), 0.0, 1.0) * scene.scene().duration;
     return true;
   }
 
@@ -558,7 +453,7 @@ struct Viewer {
     render(ww, wh, false);
     std::vector<std::uint8_t> px;
     int x, y, w, h;
-    picture_rect(ww, wh, x, y, w, h);
+    platform::SceneView::picture_rect(scene.scene().aspect, ww, wh, x, y, w, h);
     if (!r.read_pixels(0, x, wh - y - h, w, h, px)) return;
     std::string file = opt.shot;
     if (file.empty()) {
@@ -744,9 +639,9 @@ int main(int argc, char** argv) {
           else if (k == SDLK_SPACE) v.playing = !v.playing;
           else if (k == SDLK_R) { v.scene_time = 0; v.event_log.clear(); }
           else if (k == SDLK_LEFT) v.scene_time = std::max(0.0, v.scene_time - (shift ? 0.1 : 1.0));
-          else if (k == SDLK_RIGHT) v.scene_time = std::min(v.scene.duration, v.scene_time + (shift ? 0.1 : 1.0));
+          else if (k == SDLK_RIGHT) v.scene_time = std::min(v.scene.scene().duration, v.scene_time + (shift ? 0.1 : 1.0));
           else if (k == SDLK_HOME) v.scene_time = 0;
-          else if (k == SDLK_END) v.scene_time = v.scene.duration;
+          else if (k == SDLK_END) v.scene_time = v.scene.scene().duration;
           break;
         }
         default: break;
@@ -760,13 +655,13 @@ int main(int argc, char** argv) {
       const double before = v.scene_time;
       v.scene_time += dt;
       std::vector<const enhance::SceneEvent*> ev;
-      enhance::events_between(v.scene, before, v.scene_time, ev);
+      enhance::events_between(v.scene.scene(), before, v.scene_time, ev);
       for (const auto* x : ev) {
         char b[160];
         std::snprintf(b, sizeof b, "%.2f s  event %s %s", x->t, x->type.c_str(), x->params.str("name").c_str());
         v.event_log.push_back(b);
       }
-      if (v.scene_time >= v.scene.duration) { v.scene_time = v.scene.duration; v.playing = false; }
+      if (v.scene_time >= v.scene.scene().duration) { v.scene_time = v.scene.scene().duration; v.playing = false; }
     }
     const auto t0 = std::chrono::steady_clock::now();
     v.render(ww, wh, true);

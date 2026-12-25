@@ -155,6 +155,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `planetrelief=on` or `off` | With planet light: the surface's light and dark parts catch the light as heights |
 | `planetair=on` or `off` | Not in the original: a glowing rim on planets with air |
 | `shipmodels=on` or `off` | Not in the original: ships that have a new model in the `Enhancements` folder (the Enterprise-D) are drawn with it in space combat |
+| `newcutscenes=on` or `off` | Enhanced: films that have a new version in the `Enhancements` folder (so far Warp Sequence 4) are drawn live with the new ship models, at the window's resolution and shape and with the original's sound. Off: the original films |
 | `modeltextures=full`, `2048` or `1024` | The new ship models' largest texture size: smaller needs less graphics memory |
 | `smoothframes=on` or `off` | Not in the original: space combat drawn at the screen's refresh rate, ships and camera gliding between the game's 20 steps a second (the picture is 50 ms behind) |
 | `newstars=on` or `off` | Not in the original: space combat's stars made by OpenAFU, a whole sky that turns with the view and lights the new ship models (off: the game's own stars) |
@@ -179,7 +180,7 @@ Turn it off under **Enhancements → Space Combat → New Ship Models**. Behind 
 sky made by OpenAFU (stars, the galaxy's band, faint clouds) that also lights the new ships. The models live in the `Enhancements`
 folder beside `openafu.exe`. Without that folder the original ships are drawn. **OpenAFU Model Viewer**
 (`openafu-modelview.exe`) shows any model there: drag a `.glb` file or a ship folder onto it. Modellers
-will find the rules for new ships in `docs/agent-notes/enhanced-models-asset-contract.md`.
+will find the rules for new cutscenes in `docs/agent-notes/cinematic-format.md` and for new ships in `docs/agent-notes/enhanced-models-asset-contract.md`.
 
 ## Community and reporting problems
 

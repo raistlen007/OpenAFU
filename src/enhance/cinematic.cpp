@@ -47,14 +47,14 @@ Quat rotation_of(const Json& obj, bool& found) {
 int width_of(const std::string& object_kind, const std::string& prop, bool& rotation) {
   rotation = false;
   if (prop == "position" || prop == "target" || prop == "direction" || prop == "colour" || prop == "color" ||
-      prop == "background" || prop == "ambient" || prop == "scale")
+      prop == "background" || prop == "ambient" || prop == "scale" || prop == "star_travel")
     return 3;
   if (prop == "rotation") { rotation = true; return 3; }
   if (prop == "orientation") { rotation = true; return 4; }
   if (prop == "look_at" || prop == "follow" || prop == "animation") return 0;
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
-                                  "star_brightness", "visible", "animation_time", "animation_speed"};
+                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -82,6 +82,7 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
     else if (prop == "fade") e.fade = v[0];
     else if (prop == "flash") e.flash = v[0];
     else if (prop == "star_brightness") e.star_brightness = v[0];
+    else if (prop == "star_travel") e.star_travel = v3();
     else if (prop == "background") std::copy(v.begin(), v.begin() + 3, e.background);
     else if (prop == "ambient") std::copy(v.begin(), v.begin() + 3, e.ambient);
     return;
@@ -102,6 +103,7 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   if (prop == "position") o.position = v3();
   else if ((prop == "rotation" || prop == "orientation") && q) o.rotation = *q;
   else if (prop == "scale") o.scale = v3();
+  else if (prop == "brightness") o.flare.brightness = v[0];
   else if (prop == "visible") o.visible = v[0] >= 0.5f;
   else if (prop == "animation_time") st.animation_time[std::size_t(oi)] = v[0];
   else if (prop == "animation_speed") o.animation_speed = v[0];
@@ -180,9 +182,17 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.planet.atmosphere_thickness = float(p.num("atmosphere_thickness", 0));
       so.planet.spin_period = float(p.num("spin_period", 0));
       so.planet.light_wrap = float(p.num("night_light", 0.05));
+    } else if (o["flare"].is_object()) {
+      so.kind = SceneObject::Kind::Flare;
+      const Json& f = o["flare"];
+      f.vec("colour", so.flare.colour, 3) || f.vec("color", so.flare.colour, 3);
+      so.flare.brightness = float(f.num("brightness", 1));
+      so.flare.size = float(f.num("size", 0.03));
+      so.flare.vertical = float(f.num("vertical", 0.6));
+      so.flare.horizontal = float(f.num("horizontal", 0.2));
     } else {
       so.model = o.str("model");
-      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name) or \"planet\""; return false; }
+      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\" or \"flare\""; return false; }
       so.variant = o.str("variant", "cinematic");
     }
     read_vec3(o["position"], so.position);
@@ -242,6 +252,9 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       e.star_count = int(stars.num("count", 6000));
       e.star_seed = unsigned(stars.num("seed", 1));
       e.star_brightness = float(stars.num("brightness", 1));
+      e.drift_count = int(stars.num("drift", 0));
+      e.drift_depth = std::max(1.0f, float(stars.num("depth", 20000)));
+      e.shutter = std::max(0.0f, float(stars.num("shutter", 1.0 / 30)));
     } else if (stars.is_bool() && !stars.as_bool()) e.star_count = 0;
     e.warp = float(env.num("warp", 0));
     e.exposure = float(env.num("exposure", 1));
@@ -335,6 +348,13 @@ bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<st
   return true;
 }
 
+double shutter_open(const CinematicScene& sc, double t) {
+  double from = std::max(0.0, t - double(sc.environment.shutter));
+  for (const SceneEvent& e : sc.events)
+    if (e.type == "cut" && e.t <= t) from = std::max(from, e.t);
+  return from;
+}
+
 void evaluate(const CinematicScene& sc, double t, SceneState& st) {
   st.t = t;
   st.objects = sc.objects;
@@ -369,10 +389,13 @@ void evaluate(const CinematicScene& sc, double t, SceneState& st) {
       } else if (b.ease == Ease::Spline && !tr.rotation) {
         const Key& p0 = ks[k > 0 ? k - 1 : k];
         const Key& p3 = ks[k + 2 < ks.size() ? k + 2 : k + 1];
+        // tangents by time, so the speed stays even where the keys are not evenly spaced
         const float u = u0, u2 = u * u, u3 = u2 * u;
+        const float s1 = span / float(b.t - p0.t), s2 = span / float(p3.t - a.t);
         for (int c = 0; c < tr.width; ++c) {
           const float P0 = p0.v[std::size_t(c)], P1 = a.v[std::size_t(c)], P2 = b.v[std::size_t(c)], P3 = p3.v[std::size_t(c)];
-          v[std::size_t(c)] = 0.5f * ((2 * P1) + (-P0 + P2) * u + (2 * P0 - 5 * P1 + 4 * P2 - P3) * u2 + (-P0 + 3 * P1 - 3 * P2 + P3) * u3);
+          const float m1 = (P2 - P0) * s1, m2 = (P3 - P1) * s2;
+          v[std::size_t(c)] = P1 + m1 * u + (3 * (P2 - P1) - 2 * m1 - m2) * u2 + (2 * (P1 - P2) + m1 + m2) * u3;
         }
       } else {
         const float u = b.ease == Ease::Spline ? ease(Ease::Smooth, u0) : ease(b.ease, u0);

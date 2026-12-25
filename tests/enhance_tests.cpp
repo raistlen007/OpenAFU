@@ -244,6 +244,43 @@ static void cinematic_tests() {
   CHECK(near(f.x, std::sin(3.14159265f / 4), 1e-3f) && st.camera.look_at == "b");
   evaluate(sc, 0.5, st);
   CHECK(st.camera.look_at == "a");
+  // stars that drift past, the warp burst and the shutter
+  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "shutter": 0.05}},
+    "objects": [{"id":"burst","flare":{"brightness": 0, "size": 0.05, "vertical": 0.9}}],
+    "tracks": [{"target":"env.star_travel","keys":[[0,[0,0,0]],[4,[0,0,400]]]}, {"target":"burst.brightness","keys":[[1,0],[2,8]]}],
+    "events": [{"t": 2, "type": "cut"}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects.size() == 1 && sc.objects[0].kind == SceneObject::Kind::Flare && near(sc.objects[0].flare.vertical, 0.9f));
+  CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.shutter, 0.05f));
+  evaluate(sc, 1.5, st);
+  CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
+  CHECK(near(float(shutter_open(sc, 1.5)), 1.45f) && shutter_open(sc, 0.01) == 0);
+  CHECK(shutter_open(sc, 2.01) == 2 && near(float(shutter_open(sc, 2.5)), 2.45f));  // no streak across the cut
+  // a spline keeps an even speed through unevenly spaced keys
+  CHECK(Json::parse(R"({"duration": 6, "objects": [{"id":"a","model":"x"}],
+    "tracks": [{"target":"a.position","ease":"spline","keys":[[0,[0,0,0]],[1,[10,0,0]],[1.5,[15,0,0]],[5,[50,0,0]],[6,[60,0,0]]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  for (const double t : {0.5, 1.2, 2.0, 4.0, 5.5}) {
+    evaluate(sc, t, st);
+    CHECK(near(st.objects[0].position.x, float(t * 10), 1e-2f));
+  }
+}
+
+// The scenes that come with OpenAFU.
+static void shipped_scene_tests() {
+  CinematicLibrary cl;
+  cl.scan(AFU_SOURCE_ENHANCEMENTS);
+  CHECK(cl.messages.empty());
+  CinematicScene sc;
+  std::vector<std::string> warn;
+  std::string err;
+  CHECK(read_cinematic(cl.for_film("WARPOUT4.FVF"), sc, warn, err) && warn.empty());
+  CHECK(near(float(sc.duration), 11.7f) && sc.audio.source == SceneAudio::Source::Film);
+  SceneState st;
+  evaluate(sc, 0, st);
+  CHECK(near(st.environment.fade, 1));  // black at both ends
+  evaluate(sc, sc.duration, st);
+  CHECK(near(st.environment.fade, 1));
 }
 
 static void convention_tests() {
@@ -263,6 +300,7 @@ int main() {
   damaged_tests();
   config_tests();
   cinematic_tests();
+  shipped_scene_tests();
   convention_tests();
   std::printf("enhance tests: %d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

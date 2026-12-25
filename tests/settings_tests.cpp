@@ -42,6 +42,9 @@ int main() {
   CHECK(!s.pixel_effects && s.read_line("pixeleffects=on") && s.pixel_effects && has(s, "pixeleffects=on"));
   s.reset_enhancements();
   CHECK(!s.pixel_effects);
+  CHECK(s.new_cutscenes && s.read_line("newcutscenes=off") && !s.new_cutscenes && has(s, "newcutscenes=off"));
+  s.reset_enhancements();
+  CHECK(s.new_cutscenes);
   CHECK(s.upscaling == 0 && s.crt == 0);
   if (!failures) std::puts("settings: ok");
   return failures != 0;
