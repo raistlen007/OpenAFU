@@ -50,9 +50,32 @@ struct SceneFlare {
   float horizontal = 0.2f;
 };
 
+// A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
+struct SceneBackdrop {
+  std::string shader;            // file name
+  float progress = 0;            // the shader's own clock (usually animated)
+  Vec3 sun{0, 0, 1};             // the way to the sun
+};
+
+struct SceneTextLine {
+  std::string text;              // UTF-8
+  std::string glyph;             // or one named shape of the lettering (a logo)
+  std::string style;             // the lettering's spacing
+  float size = 0.05f;            // a capital letter's height; all sizes are parts of the picture's height
+  float x = 0;                   // the line's middle, from the picture's middle (right is positive)
+  float y = 0.5f;                // the baseline, from the picture's top
+};
+
+// Flat letters over the finished picture: no light, bloom or tone mapping changes their colour.
+struct SceneText {
+  std::string font;              // file name in Enhancements/Fonts
+  float colour[3] = {1, 1, 1};   // as shown on the screen (sRGB)
+  std::vector<SceneTextLine> lines;
+};
+
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -65,6 +88,9 @@ struct SceneObject {
   std::map<std::string, float> emission;  // group pattern -> level (multiplies ship.json's)
   ScenePlanet planet;
   SceneFlare flare;
+  SceneBackdrop backdrop;
+  SceneText text;
+  float opacity = 1;             // backdrops and texts
 };
 
 struct SceneLight {
@@ -82,6 +108,8 @@ struct SceneCamera {
   Vec3 position{0, 50, -800};
   Vec3 target;
   std::string look_at;           // object id: aims at it (target becomes an offset from it)
+  bool turned = false;           // orientation says where it looks; target, look_at and roll do not
+  Quat orientation;              // looks along its +Z with +Y up, like a ship
   std::string follow;            // object id: position is in that object's frame
   float fov_deg = 40;            // vertical
   float focal_mm = 0;            // >0: overrides fov with a 36 x 24 mm camera's focal length
@@ -133,6 +161,8 @@ struct CinematicScene {
   std::vector<SceneEvent> events;  // sorted by time
   SceneAudio audio;
 
+  // The largest value a track gives an object's scale (its own scale if none does).
+  float largest_scale(const SceneObject& o) const;
   int find_object(const std::string& id) const;
   int find_light(const std::string& id) const;
 };

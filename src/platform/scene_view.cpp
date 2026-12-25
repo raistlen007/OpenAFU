@@ -35,6 +35,9 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
   handles_.assign(scene_.objects.size(), -1);
   configs_.assign(scene_.objects.size(), nullptr);
   textures_.assign(scene_.objects.size(), 0);
+  backdrops_.assign(scene_.objects.size(), -1);
+  letters_.assign(scene_.objects.size(), {});
+  drawn_.assign(scene_.objects.size(), {});
   bool whole = true;
   for (std::size_t i = 0; i < scene_.objects.size(); ++i) {
     const SceneObject& o = scene_.objects[i];
@@ -54,6 +57,27 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
         whole = false;
       }
       configs_[i] = library.by_name(o.model);
+    } else if (o.kind == SceneObject::Kind::Backdrop) {
+      const std::string file = u8(enhance::utf8_path(root) / "Backdrops" / enhance::utf8_path(o.backdrop.shader));
+      std::vector<std::uint8_t> source;
+      std::string err;
+      if (!enhance::read_binary_file(file, source)) err = "cannot be read";
+      else backdrops_[i] = r.load_backdrop(std::string(source.begin(), source.end()), err);
+      if (backdrops_[i] < 0) {
+        problems.push_back(file + ": " + err);
+        whole = false;
+      }
+    } else if (o.kind == SceneObject::Kind::Text) {
+      std::string err;
+      const std::string file = u8(enhance::utf8_path(root) / "Fonts" / enhance::utf8_path(o.text.font));
+      if (enhance::read_lettering(file, letters_[i], err)) {
+        const std::string c = enhance::missing_glyph(letters_[i], o.text.lines);
+        if (!c.empty()) err = file + " has no \"" + c + "\"";
+      }
+      if (!err.empty()) {
+        problems.push_back(err);
+        whole = false;
+      }
     } else if (o.kind == SceneObject::Kind::Planet && !o.planet.texture.empty()) {
       std::vector<std::uint8_t> bytes, rgba;
       int w = 0, h = 0;
@@ -70,6 +94,12 @@ void SceneView::unload(ModelRenderer& r) {
   for (unsigned t : textures_)
     if (t) r.delete_texture(t);
   textures_.clear();
+  for (int b : backdrops_) r.delete_backdrop(b);
+  backdrops_.clear();
+  for (const DrawnText& d : drawn_)
+    if (d.texture) r.delete_texture(d.texture);
+  drawn_.clear();
+  letters_.clear();
   handles_.clear();
   configs_.clear();
 }
@@ -153,6 +183,15 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       r.add(p);
       continue;
     }
+    if (o.kind == SceneObject::Kind::Backdrop) {
+      RenderBackdrop b;
+      b.shader = i < backdrops_.size() ? backdrops_[i] : -1;
+      b.progress = o.backdrop.progress;
+      b.opacity = o.opacity;
+      b.sun = o.backdrop.sun;
+      r.add(b);
+      continue;
+    }
     if (o.kind == SceneObject::Kind::Flare) {
       RenderFlare f;
       f.position = o.position;
@@ -186,6 +225,40 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
     r.add(in);
   }
   r.render_hdr(target_fbo, x, y, w, h, q);
+  draw_texts(r, st, target_fbo, x, y, w, h);
+}
+
+void SceneView::draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const {
+  for (std::size_t i = 0; i < st.objects.size() && i < drawn_.size(); ++i) {
+    const SceneObject& o = st.objects[i];
+    if (o.kind != SceneObject::Kind::Text || !o.visible || o.opacity <= 0 || o.scale.x <= 0) continue;
+    DrawnText& d = drawn_[i];
+    if (d.height != h) {
+      if (d.texture) r.delete_texture(d.texture);
+      d = DrawnText{};
+      d.height = h;
+      d.detail = std::clamp(scene_.largest_scale(scene_.objects[i]), 1.0f, 3.0f);
+      const enhance::TextPicture pic = enhance::draw_text(letters_[i], o.text.lines, float(h) * d.detail);
+      if (pic.w < 1) continue;
+      d.texture = r.texture_r8(pic.coverage.data(), pic.w, pic.h, true);
+      d.left = float(pic.left) / d.detail;
+      d.top = float(pic.top) / d.detail;
+      d.w = float(pic.w) / d.detail;
+      d.h = float(pic.h) / d.detail;
+    }
+    if (!d.texture) continue;
+    // whole pixels from the middle, so a still text is as sharp as it was drawn
+    const float cx = float(w / 2) + o.position.x * float(h), cy = float(h) / 2 - o.position.y * float(h);
+    const float x0 = cx + d.left * o.scale.x, y0 = cy + d.top * o.scale.y, x1 = x0 + d.w * o.scale.x, y1 = y0 + d.h * o.scale.y;
+    float c[4] = {0, 0, 0, std::min(1.0f, o.opacity)};
+    for (int k = 0; k < 3; ++k) {
+      const float dark = o.text.colour[k] * (1 - std::clamp(st.environment.fade, 0.0f, 1.0f));
+      c[k] = dark + (1 - dark) * std::clamp(st.environment.flash, 0.0f, 1.0f);
+    }
+    auto v = [&](float px, float py, float u, float t) { return ModelRenderer::Vertex2D{px, py, u, t, c[0], c[1], c[2], c[3]}; };
+    r.draw_2d_at(target_fbo, x, y, w, h,
+                 {v(x0, y0, 0, 0), v(x1, y0, 1, 0), v(x0, y1, 0, 1), v(x1, y0, 1, 0), v(x1, y1, 1, 1), v(x0, y1, 0, 1)}, d.texture, false);
+  }
 }
 
 }  // namespace afu::platform

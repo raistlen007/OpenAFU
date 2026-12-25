@@ -47,14 +47,14 @@ Quat rotation_of(const Json& obj, bool& found) {
 int width_of(const std::string& object_kind, const std::string& prop, bool& rotation) {
   rotation = false;
   if (prop == "position" || prop == "target" || prop == "direction" || prop == "colour" || prop == "color" ||
-      prop == "background" || prop == "ambient" || prop == "scale" || prop == "star_travel")
+      prop == "background" || prop == "ambient" || prop == "scale" || prop == "sun" || prop == "star_travel")
     return 3;
   if (prop == "rotation") { rotation = true; return 3; }
   if (prop == "orientation") { rotation = true; return 4; }
   if (prop == "look_at" || prop == "follow" || prop == "animation") return 0;
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
-                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed"};
+                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -69,6 +69,7 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
     SceneCamera& c = st.camera;
     if (prop == "position") c.position = v3();
     else if (prop == "target") c.target = v3();
+    else if ((prop == "orientation" || prop == "rotation") && q) { c.orientation = *q; c.turned = true; }
     else if (prop == "fov") c.fov_deg = v[0];
     else if (prop == "focal_length") c.focal_mm = v[0];
     else if (prop == "roll") c.roll_deg = v[0];
@@ -103,11 +104,44 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   if (prop == "position") o.position = v3();
   else if ((prop == "rotation" || prop == "orientation") && q) o.rotation = *q;
   else if (prop == "scale") o.scale = v3();
+  else if (prop == "colour" || prop == "color") std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.flare.colour);
   else if (prop == "brightness") o.flare.brightness = v[0];
+  else if (prop == "opacity") o.opacity = v[0];
+  else if (prop == "progress") o.backdrop.progress = v[0];
+  else if (prop == "sun") o.backdrop.sun = v3();
   else if (prop == "visible") o.visible = v[0] >= 0.5f;
   else if (prop == "animation_time") st.animation_time[std::size_t(oi)] = v[0];
   else if (prop == "animation_speed") o.animation_speed = v[0];
   else if (prop.rfind("emission.", 0) == 0) o.emission[prop.substr(9)] = v[0];
+}
+
+// The neighbours a spline takes its tangents from. Two keys at the same time are a jump: the curve does not reach across it.
+std::size_t before(const std::vector<Key>& ks, std::size_t k) { return k > 0 && ks[k - 1].t < ks[k].t ? k - 1 : k; }
+std::size_t after(const std::vector<Key>& ks, std::size_t k) { return k + 1 < ks.size() && ks[k + 1].t > ks[k].t ? k + 1 : k; }
+
+Quat rotation_key(const Key& k, int width) {
+  return width == 4 ? normalized(Quat{k.v[0], k.v[1], k.v[2], k.v[3]}) : from_euler_deg(k.v[0], k.v[1], k.v[2]);
+}
+
+// A turn that passes through its keys without slowing down at them: Catmull-Rom (tangents by time) on the quaternions.
+Quat spline_rotation(const std::vector<Key>& ks, std::size_t k, float u, int width) {
+  const std::size_t at[4] = {before(ks, k), k, k + 1, after(ks, k + 1)};
+  float p[4][4];
+  for (int i = 0; i < 4; ++i) {
+    const Quat q = rotation_key(ks[at[i]], width);
+    const float v[4] = {q.x, q.y, q.z, q.w};
+    float dot = 0;
+    for (int c = 0; c < 4; ++c) dot += i > 0 ? v[c] * p[i - 1][c] : 0;
+    for (int c = 0; c < 4; ++c) p[i][c] = dot < 0 ? -v[c] : v[c];  // the nearer of the two that mean the same turn
+  }
+  const float span = float(ks[at[2]].t - ks[at[1]].t);
+  const float s1 = span / float(ks[at[2]].t - ks[at[0]].t), s2 = span / float(ks[at[3]].t - ks[at[1]].t);
+  float r[4];
+  for (int c = 0; c < 4; ++c) {
+    const float m1 = (p[2][c] - p[0][c]) * s1, m2 = (p[3][c] - p[1][c]) * s2, d = p[2][c] - p[1][c];
+    r[c] = p[1][c] + m1 * u + (3 * d - 2 * m1 - m2) * u * u + (m1 + m2 - 2 * d) * u * u * u;
+  }
+  return normalized(Quat{r[0], r[1], r[2], r[3]});
 }
 
 void apply_text(SceneState& st, const CinematicScene& sc, const std::string& target, const std::string& s) {
@@ -153,6 +187,14 @@ int CinematicScene::find_light(const std::string& id) const {
   return -1;
 }
 
+float CinematicScene::largest_scale(const SceneObject& o) const {
+  float most = 0;
+  for (const Track& t : tracks)
+    if (t.target == o.id + ".scale")
+      for (const Key& k : t.keys) most = std::max(most, *std::max_element(k.v.begin(), k.v.end()));
+  return most > 0 ? most : std::max({o.scale.x, o.scale.y, o.scale.z});
+}
+
 bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string>& warnings, std::string& error) {
   const std::string path = out.path;
   out = CinematicScene{};
@@ -190,9 +232,32 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.flare.size = float(f.num("size", 0.03));
       so.flare.vertical = float(f.num("vertical", 0.6));
       so.flare.horizontal = float(f.num("horizontal", 0.2));
+    } else if (o["backdrop"].is_object()) {
+      so.kind = SceneObject::Kind::Backdrop;
+      const Json& b = o["backdrop"];
+      so.backdrop.shader = b.str("shader");
+      so.backdrop.progress = float(b.num("progress", 0));
+      read_vec3(b["sun"], so.backdrop.sun);
+      if (so.backdrop.shader.empty()) { error = "backdrop \"" + so.id + "\" needs \"shader\" (a file in Enhancements/Backdrops)"; return false; }
+    } else if (o["text"].is_object()) {
+      so.kind = SceneObject::Kind::Text;
+      const Json& t = o["text"];
+      so.text.font = t.str("font");
+      t.vec("colour", so.text.colour, 3) || t.vec("color", so.text.colour, 3);
+      for (const Json& lj : t["lines"].items()) {
+        SceneTextLine line;
+        line.text = lj.str("text");
+        line.glyph = lj.str("glyph");
+        line.style = lj.str("style");
+        line.size = float(lj.num("size", 0.05));
+        line.x = float(lj.num("x", 0));
+        line.y = float(lj.num("y", 0.5));
+        so.text.lines.push_back(line);
+      }
+      if (so.text.font.empty() || so.text.lines.empty()) { error = "text \"" + so.id + "\" needs \"font\" (a file in Enhancements/Fonts) and \"lines\""; return false; }
     } else {
       so.model = o.str("model");
-      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\" or \"flare\""; return false; }
+      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"backdrop\" or \"text\""; return false; }
       so.variant = o.str("variant", "cinematic");
     }
     read_vec3(o["position"], so.position);
@@ -201,6 +266,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     if (o["scale"].is_number()) { const float s = float(o["scale"].as_number()); so.scale = {s, s, s}; }
     else read_vec3(o["scale"], so.scale);
     so.visible = o.flag("visible", true);
+    so.opacity = float(o.num("opacity", 1));
     so.animation = o.str("animation");
     so.animation_speed = float(o.num("animation_speed", 1));
     so.animation_loop = o.flag("animation_loop", true);
@@ -235,6 +301,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     read_vec3(cam["target"], out.camera.target);
     out.camera.look_at = cam.str("look_at");
     out.camera.follow = cam.str("follow");
+    out.camera.orientation = rotation_of(cam, out.camera.turned);
     out.camera.fov_deg = float(cam.num("fov", 40));
     out.camera.focal_mm = float(cam.num("focal_length", 0));
     out.camera.roll_deg = float(cam.num("roll", 0));
@@ -387,8 +454,8 @@ void evaluate(const CinematicScene& sc, double t, SceneState& st) {
       if (b.ease == Ease::Step) {
         v = a.v;
       } else if (b.ease == Ease::Spline && !tr.rotation) {
-        const Key& p0 = ks[k > 0 ? k - 1 : k];
-        const Key& p3 = ks[k + 2 < ks.size() ? k + 2 : k + 1];
+        const Key& p0 = ks[before(ks, k)];
+        const Key& p3 = ks[after(ks, k + 1)];
         // tangents by time, so the speed stays even where the keys are not evenly spaced
         const float u = u0, u2 = u * u, u3 = u2 * u;
         const float s1 = span / float(b.t - p0.t), s2 = span / float(p3.t - a.t);
@@ -404,6 +471,7 @@ void evaluate(const CinematicScene& sc, double t, SceneState& st) {
           const Quat qa = tr.width == 4 ? normalized(Quat{a.v[0], a.v[1], a.v[2], a.v[3]}) : from_euler_deg(a.v[0], a.v[1], a.v[2]);
           const Quat qb = tr.width == 4 ? normalized(Quat{b.v[0], b.v[1], b.v[2], b.v[3]}) : from_euler_deg(b.v[0], b.v[1], b.v[2]);
           q = slerp(qa, qb, u);
+          if (b.ease == Ease::Spline) q = spline_rotation(ks, k, u0, tr.width);
         }
       }
       if (tr.rotation && b.ease == Ease::Step) q = tr.width == 4 ? normalized(Quat{v[0], v[1], v[2], v[3]}) : from_euler_deg(v[0], v[1], v[2]);
@@ -424,8 +492,14 @@ void evaluate(const CinematicScene& sc, double t, SceneState& st) {
     st.eye = c.position;
     st.look = look >= 0 ? st.objects[std::size_t(look)].position + c.target : c.target;
   }
+  if (c.turned) {
+    const Quat q = follow >= 0 ? st.objects[std::size_t(follow)].rotation * c.orientation : c.orientation;
+    st.look = st.eye + q.rotate({0, 0, 1000});
+    st.up = q.rotate({0, 1, 0});
+  }
   const Vec3 dir = normalized(st.look - st.eye);
-  if (c.roll_deg != 0) up = Quat::axis_angle(dir, c.roll_deg * kDeg).rotate(up);
+  if (c.turned) up = st.up;
+  else if (c.roll_deg != 0) up = Quat::axis_angle(dir, c.roll_deg * kDeg).rotate(up);
   st.up = up;
   st.fov_deg = c.focal_mm > 0 ? 2.0f * std::atan(24.0f / (2.0f * c.focal_mm)) / kDeg : c.fov_deg;
 }
