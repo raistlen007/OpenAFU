@@ -12,6 +12,29 @@ float gas(vec2 p, out float g) {
   g = ridge(q * 2.1 + w * 1.7, 6);
   return a + .16 * (g - .4);
 }
+// smooth noise without the squares of plain value noise, -1 to 1
+float gn(vec3 p) {
+  vec3 i = floor(p), f = p - i, w = f * f * f * (f * (f * 6. - 15.) + 10.);
+  float v[8];
+  for (int k = 0; k < 8; k++) {
+    vec3 o = vec3(k & 1, (k >> 1) & 1, k >> 2);
+    v[k] = dot(normalize(h3(i + o + 19.) - .5), f - o);
+  }
+  return 1.5 * mix(mix(mix(v[0], v[1], w.x), mix(v[2], v[3], w.x), w.y), mix(mix(v[4], v[5], w.x), mix(v[6], v[7], w.x), w.y), w.z);
+}
+float cloud(vec3 p, int o) {
+  float a = .5, s = 0.;
+  for (int i = 0; i < o; i++) { s += a * gn(p); p = Q * p * 2.03; a *= .52; }
+  return s;
+}
+// star dust: small round stars, one in a cell of 1 / g, never smaller than the picture can show
+float dust(vec2 u, float g, float px, float seed) {
+  vec2 q = u * g, i = floor(q), f = q - i;
+  vec3 h = h3(vec3(i, seed));
+  float r = max(.16, px * g * .85), b = pow(h.z, 16.) * min(1., .16 / (px * g * .85) + .25);
+  vec2 v = f - mix(vec2(min(r * 1.6, .5)), vec2(1. - min(r * 1.6, .5)), h.xy);
+  return b * exp(-dot(v, v) / (r * r) * 1.6);
+}
 vec3 backdrop(vec2 screen, vec3 dir) {
   // three depths: the gas comes closest, the arm slides past on the left, the far stars hardly move
   float p = u_progress;
@@ -41,23 +64,27 @@ vec3 backdrop(vec2 screen, vec3 dir) {
   float grow = pow(near, .9);
   // the arm: banks of glowing cloud, thick with stars, parted by dark, ragged lanes
   u = vec2(1.1, .1) + (screen - vec2(1.1, .1)) / arm;
-  float x = u.x + .70 + .26 * u.y;
-  vec3 q = vec3(u * 1.7, 5.);
-  vec2 wv = vec2(fbm(q, 6), fbm(q + 9., 6)) - .47;
-  float x2 = x + .42 * wv.x;
-  float body = exp(-x2 * x2 * 17.), veil = exp(-x2 * x2 * 5.5);
-  float billow = fbm(vec3(u * 4.2 + wv * 2.2, 4.), 7), puff = fbm(vec3(u * 11. + wv * 5., 7.), 5);
-  float cloud = smoothstep(.22, .78, billow * .72 + puff * .28 + .10);
-  // the lanes: thin where they start, wider further down, with side arms
-  float m = x + .30 * (fbm(vec3(u * vec2(3.2, 2.2), 9.), 7) - .47) + .20 * (fbm(vec3(u * 11., 2.), 6) - .47);
-  float lane = smoothstep(.070, .012, abs(m)) + .75 * smoothstep(.040, .004, abs(m + .13 + .16 * wv.y)) +
-               .65 * smoothstep(.034, .004, abs(m - .12 + .22 * wv.y)) +
-               .75 * smoothstep(.60, .74, ridge(vec3(u * vec2(5.5, 3.6) + wv * 3., 2.), 5)) * smoothstep(.30, .05, abs(m));
-  float open_ = 1. - .90 * clamp(lane, 0., 1.);
-  vec3 hue = mix(vec3(.105, .040, .058), vec3(.046, .034, .092), smoothstep(-1.05, -.15, u.y));
-  float grain = pow(n3(vec3((screen / arm * .5 + 2.) * 300., 1.)), 4.5) * 3.6;
-  c += hue * body * open_ * cloud * (.20 + .40 * puff + 1.0 * grain) * .62 +
-       vec3(.004, .005, .036) * veil * (.35 + .65 * cloud) * (.45 + .55 * open_) * smoothstep(-1.4, .2, u.y + .5);
+  float x = u.x + .70 + .26 * u.y, px = 2. / u_size.y / arm;
+  // (everything is drawn out along the arm)
+  vec2 al = vec2(x, u.y);
+  vec2 wv = vec2(cloud(vec3(al * vec2(2.4, 1.5), 5.), 5), cloud(vec3(al * vec2(2.4, 1.5), 14.), 5));
+  float x2 = x + .22 * wv.x;
+  float body = exp(-x2 * x2 * 17.), veil = exp(-x2 * x2 * 6.);
+  // billows: big soft heaps with finer and finer ones on them, lit from the upper right
+  vec3 q = vec3(al * vec2(6.0, 3.6) + wv * 1.5, 4.);
+  float h0 = cloud(q, 8), h2 = cloud(q + vec3(.20, .16, 0.), 6);
+  float heap = smoothstep(-.55, .36, h0), lit = clamp(.62 + 1.9 * (h0 - h2), .10, 1.6);
+  // the lanes: thin where they start, wider further down, with side arms and frayed, soft edges
+  float fray = cloud(vec3(al * vec2(15., 8.) + wv * 2.5, 2.), 6);
+  float m = x + .20 * cloud(vec3(al * vec2(3.2, 2.2), 9.), 5) + .045 * fray;
+  float lane = smoothstep(.080, .0, abs(m)) + .75 * smoothstep(.055, .0, abs(m + .13 + .12 * wv.y)) +
+               .65 * smoothstep(.050, .0, abs(m - .12 + .16 * wv.y)) +
+               .9 * smoothstep(.16, .0, abs(cloud(vec3(al * vec2(5., 2.4) + wv * 1.6, 2.), 6))) * smoothstep(.34, .04, abs(m));
+  float open_ = 1. - .88 * smoothstep(.18, 1.1, lane);
+  vec3 hue = mix(vec3(.125, .052, .070), vec3(.046, .036, .118), smoothstep(-1.05, -.05, u.y + .3 * wv.y));
+  float grain = dust(u, 34., px, 1.) * 1.3 + dust(u + 3.3, 58., px, 2.);
+  c += hue * body * open_ * (.10 + heap * lit) * 1.45 + mix(hue, vec3(.12), .45) * grain * body * open_ * (.2 + heap) * 3.2 +
+       vec3(.004, .005, .040) * veil * (.15 + .95 * heap * lit) * (.40 + .60 * open_) * smoothstep(-1.4, .2, u.y + .5);
   // soft warm stars
   for (int i = 0; i < N; i++) {
     vec2 v = (screen - goal - (S[i].xy - S[3].xy) * near) / grow;
