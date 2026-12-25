@@ -23,7 +23,7 @@ models only. The original models keep the table-faithful drawing of stage 2.
 | 4 | Materials, lighting, HDR and bloom | **done** (in the renderer): PBR, sun, point and ambient light, shadows, HDR, bloom, tone mapping, MSAA, culling, LOD |
 | 5 | Tactical replacement integration | **done** (2026-12-19): the Enterprise-D in combat; see §4 |
 | 6 | Cinematic scene and camera infrastructure | **timeline done** (`cinematic.*`: format, tracks, easing, camera, events); scrubbable preview in the viewer |
-| 7 | Cinematic playback integration (film lifecycle) | **done 2026-12-25** (`cinematic_player.*`, section 5); first scene: `warpout4.json` |
+| 7 | Cinematic playback integration (film lifecycle) | **done 2026-12-25** (`cinematic_player.*`, section 5); first scenes: `warpout1.json` to `warpout5.json` |
 | 8 | Launcher settings, optimisation, regression | **started**: NEW SHIP MODELS, MODEL TEXTURES and NEW STARS (launcher and F1); models read ahead, a loading picture at battle start; the rest designed below |
 
 ## 1. What the investigation found
@@ -311,9 +311,10 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   Vertical sync is on while a scene plays and put back afterwards.
 - Test hooks: `AFU_FILM=warpout4.fvf` plays a film at the start; `AFU_SCENEAT=sec,...` shows only
   these times; `AFU_SCENESHOTS=prefix` saves every picture as `prefix_<n>.bmp`; `AFU_FILMSKIP` skips.
-- Warp Sequence 4: the camera path was recovered from the film by fitting the ship's pose to points
-  in single frames, then smoothed. The ship leaves by position and `scale.z` tracks (the bow leaps,
-  the stern follows), nacelles flare, a `flare` object is the burst.
+- The warp sequences: the camera paths were recovered from the films by fitting the ship's outline
+  (with the red and blue engine parts) in single frames, 30° lens, then smoothed. After the jump the
+  camera turns so that straight ahead of the ship lands where the film has its flash. The ship leaves
+  by position and `scale.z` tracks (the bow leaps, the stern follows), nacelles flare, a `flare` object is the burst.
 
 Not built yet:
 

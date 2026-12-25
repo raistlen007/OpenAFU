@@ -271,16 +271,19 @@ static void shipped_scene_tests() {
   CinematicLibrary cl;
   cl.scan(AFU_SOURCE_ENHANCEMENTS);
   CHECK(cl.messages.empty());
-  CinematicScene sc;
-  std::vector<std::string> warn;
-  std::string err;
-  CHECK(read_cinematic(cl.for_film("WARPOUT4.FVF"), sc, warn, err) && warn.empty());
-  CHECK(near(float(sc.duration), 11.7f) && sc.audio.source == SceneAudio::Source::Film);
-  SceneState st;
-  evaluate(sc, 0, st);
-  CHECK(near(st.environment.fade, 1));  // black at both ends
-  evaluate(sc, sc.duration, st);
-  CHECK(near(st.environment.fade, 1));
+  const float seconds[] = {6.27f, 8.6f, 6.07f, 11.7f, 9.73f};  // the films' lengths
+  for (int k = 1; k <= 5; ++k) {
+    CinematicScene sc;
+    std::vector<std::string> warn;
+    std::string err;
+    CHECK(read_cinematic(cl.for_film("WARPOUT" + std::to_string(k) + ".FVF"), sc, warn, err) && warn.empty());
+    CHECK(near(float(sc.duration), seconds[k - 1]) && sc.audio.source == SceneAudio::Source::Film);
+    SceneState st;
+    evaluate(sc, 0, st);
+    CHECK(near(st.environment.fade, 1));  // black at both ends
+    evaluate(sc, sc.duration, st);
+    CHECK(near(st.environment.fade, 1));
+  }
 }
 
 static void convention_tests() {

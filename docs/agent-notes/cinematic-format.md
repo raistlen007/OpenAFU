@@ -6,7 +6,7 @@ still decides which film plays, when it counts as seen and how long the game clo
 
 The parser and timeline are in `src/enhance/cinematic.*`. Open a scene in `openafu-modelview` to play,
 pause and scrub it. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-`warpout4.json` is the first scene that ships.
+The five warp sequences (`warpout1.json` to `warpout5.json`) ship with the game.
 
 ## Coordinates and units
 
