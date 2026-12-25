@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A dark, dusty arm of stars on the left; deep blue gas with soft, warm stars in it on the right.
+// An arm of star clouds parted by dark lanes on the left; deep blue gas with soft, warm stars in it on the right.
 // u_progress 0 to 1 flies into the gas, faster and faster, until its brightest star fills the picture.
 const int N = 9;
 const vec4 S[N] = vec4[](vec4(-.09, .685, .45, 1.), vec4(.0, .525, .42, .7), vec4(.217, .726, .5, .35),
@@ -39,22 +39,25 @@ vec3 backdrop(vec2 screen, vec3 dir) {
   c = c * (1. - .35 * den) + b * 1.45 + li * den * .62;
   // (stars grow more slowly than the gas around them)
   float grow = pow(near, .9);
-  // the dusty arm, made of more faint stars than can be told apart
+  // the arm: banks of glowing cloud, thick with stars, parted by dark, ragged lanes
   u = vec2(1.1, .1) + (screen - vec2(1.1, .1)) / arm;
-  float cx = -.83 - .28 * u.y + .05 * sin(u.y * 3.);
-  float x = (u.x - cx);
-  vec3 q = vec3(u * 2.2, 5.);
-  float wv = .7 * (fbm(q, 5) - .47);
-  float x2 = x + .30 * wv;
-  float env = exp(-x2 * x2 * 20.);
-  float lane = ridge(vec3((x + .40 * (fbm(vec3(u * 3.4, 9.), 6) - .47)) * 7.5 + 1.45, u.y * 2.0, 2.), 5);
-  float dark = smoothstep(.42, .54, lane);
-  float pat = smoothstep(.30, .66, fbm(vec3(u * 6., 4.), 6));
-  vec3 hue = mix(vec3(.120, .030, .045), vec3(.030, .020, .085), smoothstep(-1., .05, u.y));
-  float grain = pow(n3(vec3((screen / arm * .5 + 2.) * 380., 1.)), 3.5) * 4.2 +
-                pow(n3(vec3((screen / arm * .5 + 2.) * 210., 8.)), 5.) * 3.;
-  c += hue * env * (1. - .93 * dark) * (.10 + .90 * pat) * (.10 + 1.0 * grain) * .42 +
-       vec3(.003, .004, .026) * exp(-x2 * x2 * 9.) * .6 * (1. - .6 * dark);
+  float x = u.x + .70 + .26 * u.y;
+  vec3 q = vec3(u * 1.7, 5.);
+  vec2 wv = vec2(fbm(q, 6), fbm(q + 9., 6)) - .47;
+  float x2 = x + .42 * wv.x;
+  float body = exp(-x2 * x2 * 17.), veil = exp(-x2 * x2 * 5.5);
+  float billow = fbm(vec3(u * 4.2 + wv * 2.2, 4.), 7), puff = fbm(vec3(u * 11. + wv * 5., 7.), 5);
+  float cloud = smoothstep(.22, .78, billow * .72 + puff * .28 + .10);
+  // the lanes: thin where they start, wider further down, with side arms
+  float m = x + .30 * (fbm(vec3(u * vec2(3.2, 2.2), 9.), 7) - .47) + .20 * (fbm(vec3(u * 11., 2.), 6) - .47);
+  float lane = smoothstep(.070, .012, abs(m)) + .75 * smoothstep(.040, .004, abs(m + .13 + .16 * wv.y)) +
+               .65 * smoothstep(.034, .004, abs(m - .12 + .22 * wv.y)) +
+               .75 * smoothstep(.60, .74, ridge(vec3(u * vec2(5.5, 3.6) + wv * 3., 2.), 5)) * smoothstep(.30, .05, abs(m));
+  float open_ = 1. - .90 * clamp(lane, 0., 1.);
+  vec3 hue = mix(vec3(.105, .040, .058), vec3(.046, .034, .092), smoothstep(-1.05, -.15, u.y));
+  float grain = pow(n3(vec3((screen / arm * .5 + 2.) * 300., 1.)), 4.5) * 3.6;
+  c += hue * body * open_ * cloud * (.20 + .40 * puff + 1.0 * grain) * .62 +
+       vec3(.004, .005, .036) * veil * (.35 + .65 * cloud) * (.45 + .55 * open_) * smoothstep(-1.4, .2, u.y + .5);
   // soft warm stars
   for (int i = 0; i < N; i++) {
     vec2 v = (screen - goal - (S[i].xy - S[3].xy) * near) / grow;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A galaxy seen low over its disc: dust in fine rings round a blazing heart (the origin, disc in the xz plane),
-// and a comet that comes in from the right as u_progress runs from 0 to 1 and sweeps its tail over the camera.
+// and a comet that comes in from the right as u_progress runs from 0 to 1, sinks into the heart and sets it off.
 vec3 sparkle(vec3 d, float px) {
   vec3 c = vec3(0);
   for (int l = 0; l < 2; l++) {
@@ -60,27 +60,28 @@ vec3 backdrop(vec2 u, vec3 d) {
        vec3(1., .46, .07) * (.55 * exp(-q1 * q1 * 8.) + .045 * exp(-dot(h, h) * 5.));
   vec2 up = h * vec2(1., h.y > 0. ? .80 : 1.3);
   c += vec3(.40, .085, .004) * exp(-dot(up, up) * 8.) * .17 * step(0., h.y + .3);
-  // the comet: a small white head, a wide fan of rose and blue behind it
-  float pr = u_progress, over = smoothstep(.80, 1.03, pr);
-  vec2 at = mix(mix(vec2(1.55, .72), vec2(.52, .36), pr), mix(vec2(.52, .36), vec2(.24, .36), pr), pr);
+  // the comet: a small white head that sinks into the heart, a wide soft fan of rose and blue that spreads and fades
+  float pr = u_progress;
+  vec2 at = vec2(.20, .34) + vec2(1.12, .50) * pow(1. - pr, 2.2);
   vec2 v = u - at;
-  vec2 ax = normalize(vec2(1., .34));
+  vec2 ax = normalize(vec2(1., .42 + .25 * pr));
   float x = dot(v, ax), y = dot(v, vec2(-ax.y, ax.x));
-  float wd = .020 + (.22 + .42 * pr + 1.3 * over * over) * max(x, 0.);
+  float gone = smoothstep(.52, .97, pr);
+  float wd = .022 + (.24 + .26 * pr + .6 * gone) * max(x, 0.);
   float k = y / wd;
-  float fan = smoothstep(1., .55, abs(k)) * smoothstep(-.03, .06, x);
-  float fib = .92 + .12 * (fbm(vec3(k * 5., x * .8, 4.), 4) - .45);
-  vec3 tc = mix(mix(vec3(.03, .12, .42), vec3(.14, .15, .60), step(0., k)), vec3(.50, .23, .40),
-                smoothstep(1.05, .15, abs(k - .05)));
-  tc = mix(vec3(1., .72, .85), tc, smoothstep(0., .28, x));
-  float al = fan * fib * exp(-max(x, 0.) * .55);
-  c = c * (1. - .55 * al) + tc * al * (.36 + .25 * over);
-  float turn = atan(v.y, v.x), rays = fbm(vec3(cos(turn) * 4., sin(turn) * 4., 2. + .8 * length(v)), 5);
-  vec3 veil = mix(vec3(.10, .13, .60), vec3(.62, .22, .42), smoothstep(.25, .75, rays));
-  c = c * (1. - .4 * over) + veil * over * (.10 + 1.0 * rays * rays) * exp(-dot(v, v) * .35) * 1.2;
-  float l = length(v);
-  c += vec3(1., .86, .92) * (1.5 * exp(-l * l * 1500.) + .42 * exp(-l * l * 260.)) +
-       vec3(.9, .35, .5) * .07 * exp(-l * l * 30.);
-  c += st * .62 * (1. - smoothstep(.2, 1.2, c.r));
+  float fan = smoothstep(1.15, .25 - .25 * gone, abs(k)) * smoothstep(-.03, .10 + .25 * gone, x);
+  float fib = .92 + .16 * (fbm(vec3(k * 3., x * .8, 4.), 4) - .45);
+  vec3 tc = mix(mix(vec3(.03, .10, .42), vec3(.13, .12, .55), smoothstep(-.4, .4, k)), vec3(.46, .20, .38),
+                smoothstep(1.0, .05, abs(k + .05)));
+  tc = mix(mix(vec3(1., .72, .85), tc, .6 * gone), tc, smoothstep(0., .28, x));
+  float al = fan * fib * exp(-max(x, 0.) * (.65 + .5 * gone)) * (1. - gone * gone);
+  c = c * (1. - .40 * al) + tc * al * .40;
+  float l = length(v), near = 1. - .9 * smoothstep(.45, .68, pr);  // (the heart outshines the head)
+  c += (vec3(1., .86, .92) * (1.7 * exp(-l * l * 900.) + .50 * exp(-l * l * 180.)) + vec3(.9, .35, .5) * .08 * exp(-l * l * 26.)) * near;
+  // it strikes: the heart swells to white and a violet veil covers everything
+  float hit = smoothstep(.925, .985, pr), veil = smoothstep(.960, .995, pr);
+  c += vec3(1., .72, .95) * hit * (1.6 * exp(-dot(h, h) * mix(60., 9., veil)) + .10 * exp(-dot(h, h) * 1.2));
+  c = mix(c, vec3(.26, .13, .60) * (.45 + .75 * exp(-dot(h, h) * .87)) + vec3(1., .80, 1.) * 2.5 * exp(-dot(h, h) * 16.) + vec3(.7, .22, .75) * .5 * exp(-length(h) * 3.), veil * .92);
+  c += st * .62 * (1. - veil) * (1. - smoothstep(.2, 1.2, c.r));
   return c;
 }
