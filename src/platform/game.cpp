@@ -758,6 +758,11 @@ static int session(int argc, char** argv) {
     }
     g.sound_device = g.voice ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
   }
+  // the opening films are to play, with the new title sequence (a film with subtitles stays the film)
+  auto new_title = [&] {
+    return startup_on && !g.started && !SDL_getenv("AFU_NOSTARTUP") && g.movies_on && find_game_file(folders, "title.fvf") &&
+           (!g.text_on || afu::language::pack.subtitles("title.fvf").empty());
+  };
   SDL_AudioStream* voice = g.voice;
   if (voice) SDL_ClearAudioStream(voice);
   bool voice_playing = false;
@@ -1089,6 +1094,7 @@ static int session(int argc, char** argv) {
         if (g.log) { std::fprintf(g.log, "%s\n", t.c_str()); std::fflush(g.log); }
       });
       if (g.log) std::fprintf(g.log, "%s\n", g.display.models_summary().c_str());
+      if (new_title()) g.display.expect_film("title.fvf");  // read from now on: it needs a few seconds
       // the ship models and the sky onto the card now, before the game begins (a loading picture meanwhile)
       g.display.prepare_models("PREPARING ENHANCEMENTS");
     }
@@ -1205,6 +1211,9 @@ static int session(int argc, char** argv) {
   // The original then goes to the bridge (main/shiploop.cpp 0x1319a), which is not native yet: the away
   // screen follows instead.
   auto run_startup = [&] {
+    // the new title sequence goes onto the card while the legal text stands still, or when the text is skipped,
+    // so that no black pause comes before it
+    bool title_ready = !new_title();
     const int file = r.bank->load("legaleze.spr");
     if (file >= 0) {
       Room show;
@@ -1224,7 +1233,7 @@ static int session(int argc, char** argv) {
       bool set1 = false;
       afu::sprite::Canvas screen, background, shown_now;
       std::vector<std::uint32_t> out(640 * 480);
-      const Uint64 t0 = SDL_GetTicks();
+      Uint64 t0 = SDL_GetTicks();
       long done = 0;
       const int skip_ms = SDL_getenv("AFU_LEGALSKIP") ? std::atoi(SDL_getenv("AFU_LEGALSKIP")) : -1;  // tests
       const char* shots = SDL_getenv("AFU_LEGALSHOTS");  // tests: "prefix:ms,ms,..." pictures of the logo
@@ -1300,11 +1309,21 @@ static int session(int argc, char** argv) {
           shot_at.erase(shot_at.begin());
         }
         g.display.present(out.data(), 640, 480);
+        if (!title_ready && !set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped)) {
+          const Uint64 before = SDL_GetTicks();
+          title_ready = g.display.prepare_film("title.fvf");
+          t0 += SDL_GetTicks() - before;  // the legal text stays that much longer
+        }
         SDL_Delay(5);
       }
       std::uint32_t snd;
       std::memcpy(&snd, &show.actors[0].s[afu::sprite::spr::kSound], 4);
       if (snd && sounds) sounds->free(snd);  // the music stops with the picture
+      while (running && !title_ready) {
+        title_ready = g.display.prepare_film("title.fvf");
+        if (!title_ready) SDL_Delay(5);
+        SDL_PumpEvents();
+      }
       host.trace.push_back("legaleze " + std::to_string(SDL_GetTicks() - t0) + " ms");
       r.room.clock = show.clock;
     }
@@ -1312,8 +1331,8 @@ static int session(int argc, char** argv) {
       if (running) film_by_name(f);
   };
   if (!g.started) {  // play_film= in openafu.ini (and AFU_FILM for tests): films before the screen
-    g.started = true;
     if (startup_on && !SDL_getenv("AFU_NOSTARTUP")) run_startup();
+    g.started = true;
     if (const char* f = SDL_getenv("AFU_FILM")) start_films.push_back(f);
     for (const std::string& f : start_films)
       if (running) film_by_name(f);

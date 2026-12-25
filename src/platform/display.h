@@ -164,6 +164,8 @@ class Display {
   // play_cinematic() plays the scene instead of the film. Not played: there is none, or it is switched off or
   // broken, and the film should play.
   void expect_film(const std::string& film);
+  // Gets the expected film's scene ready to start at once (a moment's work, nothing shown). False: ask again soon.
+  bool prepare_film(const std::string& film);
   FilmResult play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device, const FilmOptions& options);
   // The new ship models and the generated sky put on the graphics card, under a loading picture: when the
   // game starts (detail: the picture's second line), and again when a battle begins if anything is still

@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -44,6 +45,9 @@ class Cinematics {
     int samples = 4;
     bool shadows = true;
   };
+  // Puts the expected film's scene on the card and draws a few pictures of it without showing them, so that play()
+  // starts at once. Takes a moment: for a time when the picture stands still. False: still being read, ask again.
+  bool prepare(const std::string& film, const Screen& screen, const Options& options);
   // Plays the scene that replaces `film` (its bytes: for the sound), as play_film does. result.played is false
   // if it could not start: the caller plays the film.
   FilmResult play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
@@ -51,6 +55,9 @@ class Cinematics {
 
  private:
   bool ensure_renderer();
+  // The scene's models, textures and shaders onto the card. False if something is missing (said in the log).
+  bool load_scene(const std::string& film, const enhance::CinematicScene& scene, int texture_cap, SceneView& view);
+  void drop_prepared();
   void say(const std::string& t) const { if (log_) log_("cutscenes: " + t); }
 
   std::string root_;
@@ -62,7 +69,11 @@ class Cinematics {
   int texture_cap_ = 0;
   std::set<std::string> on_card_;  // model files
 
+  std::unique_ptr<SceneView> prepared_;  // by prepare(), until its film plays
+  std::string prepared_film_;
+
   std::thread reader_;
+  std::atomic<bool> read_done_{false};
   std::mutex mutex_;
   std::map<std::string, std::unique_ptr<enhance::ModelAsset>> read_;  // by file, for read_cap_
   int read_cap_ = 0;
