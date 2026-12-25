@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 #include "afu/sprite/layers.h"
+#include "film_player.h"
 
 #include <cstdint>
 #include <functional>
@@ -29,6 +30,7 @@ namespace afu::platform {
 
 class GlView;
 class TacticalModels;
+class Cinematics;
 
 // The drawing settings (openafu.ini; chosen in the launcher's ENHANCEMENTS page). The techniques only
 // matter with enhanced drawing.
@@ -77,6 +79,7 @@ struct GraphicsSettings {
   // external models (the Enhancements folder; docs/agent-notes/enhanced-models-architecture.md)
   bool weapon_effects = true;   // weaponeffects=on | off: combat's phasers, torpedoes and shield hits drawn anew
   bool ship_models = true;      // shipmodels=on | off: combat's ships drawn with their new models, where one exists
+  bool new_cutscenes = true;    // newcutscenes=on | off: films made anew as real-time scenes, where one exists
   int model_textures = 0;       // modeltextures=full | 2048 | 1024: the new models' largest texture side (0: full)
   bool new_stars = true;        // newstars=on | off: combat's stars made by the engine (a whole sky that turns with the view)
   bool smooth_frames = true;    // smoothframes=on | off: combat drawn at the screen's rate, gliding between the game's 20 steps a second
@@ -157,6 +160,11 @@ class Display {
   // External ship models from this Enhancements folder (enhanced drawing only); log gets one line per event.
   void configure_models(const std::string& enhancements_root, std::function<void(const std::string&)> log);
   std::string models_summary() const;
+  // Films made anew (the same folder's Cinematics): expect_film() reads what a film's scene needs ahead of time;
+  // play_cinematic() plays the scene instead of the film. Not played: there is none, or it is switched off or
+  // broken, and the film should play.
+  void expect_film(const std::string& film);
+  FilmResult play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device, const FilmOptions& options);
   // The new ship models and the generated sky put on the graphics card, under a loading picture: when the
   // game starts (detail: the picture's second line), and again when a battle begins if anything is still
   // missing (a texture size changed in the F1 menu).
@@ -197,6 +205,7 @@ class Display {
   SDL_Renderer* renderer_ = nullptr;
   std::map<std::pair<int, int>, SDL_Texture*> textures_;
   std::unique_ptr<GlView> gl_;
+  std::unique_ptr<Cinematics> cinematics_;  // (as models_)
   std::unique_ptr<TacticalModels> models_;  // (after gl_: goes first, while the OpenGL context still exists)
   bool gl_window_ = false, gl_ok_ = false, started_ = false;
   std::string gl_problem_, description_;

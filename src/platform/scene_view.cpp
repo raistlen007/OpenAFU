@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "scene_view.h"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+
+#include "afu/enhance/image_io.h"
+
+namespace afu::platform {
+
+namespace fs = std::filesystem;
+using enhance::Mat4;
+using enhance::SceneObject;
+
+namespace {
+constexpr float kDeg = 3.14159265358979f / 180.0f;
+std::string u8(const fs::path& p) {
+  const std::u8string s = p.u8string();
+  return std::string(reinterpret_cast<const char*>(s.data()), s.size());
+}
+}  // namespace
+
+std::string SceneView::model_file(const SceneObject& o, const enhance::EnhancementLibrary& library) {
+  if (o.kind != SceneObject::Kind::Model) return {};
+  if (const enhance::ShipConfig* cfg = library.by_name(o.model)) return cfg->variant_path(o.variant);
+  std::error_code ec;
+  return fs::exists(enhance::utf8_path(o.model), ec) ? o.model : std::string();
+}
+
+bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, const enhance::EnhancementLibrary& library,
+                     const std::string& root, const enhance::LoadOptions& options, const Ready& ready, std::vector<std::string>& problems) {
+  unload(r);
+  scene_ = scene;
+  handles_.assign(scene_.objects.size(), -1);
+  configs_.assign(scene_.objects.size(), nullptr);
+  textures_.assign(scene_.objects.size(), 0);
+  bool whole = true;
+  for (std::size_t i = 0; i < scene_.objects.size(); ++i) {
+    const SceneObject& o = scene_.objects[i];
+    if (o.kind == SceneObject::Kind::Model) {
+      const std::string glb = model_file(o, library);
+      if (glb.empty()) {
+        problems.push_back("scene object \"" + o.id + "\": no model \"" + o.model + "\"");
+        whole = false;
+        continue;
+      }
+      std::string err;
+      if (ready)
+        if (auto asset = ready(glb)) handles_[i] = r.upload(std::move(asset), glb + "|" + std::to_string(options.max_texture_size));
+      if (handles_[i] < 0) handles_[i] = r.load(glb, options, err);
+      if (handles_[i] < 0) {
+        problems.push_back(err);
+        whole = false;
+      }
+      configs_[i] = library.by_name(o.model);
+    } else if (o.kind == SceneObject::Kind::Planet && !o.planet.texture.empty()) {
+      std::vector<std::uint8_t> bytes, rgba;
+      int w = 0, h = 0;
+      const fs::path file = enhance::utf8_path(root) / "Environments" / enhance::utf8_path(o.planet.texture);
+      if (enhance::read_binary_file(u8(file), bytes) && enhance::decode_image(bytes, w, h, rgba))
+        textures_[i] = r.texture_rgba(rgba.data(), w, h, true, true, true);
+      else problems.push_back("planet \"" + o.id + "\": cannot read Environments/" + o.planet.texture + "; plain colour shown");
+    }
+  }
+  return whole;
+}
+
+void SceneView::unload(ModelRenderer& r) {
+  for (unsigned t : textures_)
+    if (t) r.delete_texture(t);
+  textures_.clear();
+  handles_.clear();
+  configs_.clear();
+}
+
+void SceneView::picture_rect(const std::string& aspect, int ww, int wh, int& x, int& y, int& w, int& h) {
+  x = 0, y = 0, w = ww, h = wh;
+  float a = 0;
+  if (aspect == "4:3") a = 4.0f / 3.0f;
+  else if (aspect == "16:9") a = 16.0f / 9.0f;
+  else if (aspect == "1.85:1") a = 1.85f;
+  else if (aspect == "2.39:1") a = 2.39f;
+  if (a <= 0 || wh < 1) return;
+  if (float(ww) / float(wh) > a) { w = int(float(wh) * a); x = (ww - w) / 2; }
+  else { h = int(float(ww) / a); y = (wh - h) / 2; }
+}
+
+void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
+                     int lod) const {
+  if (w < 1 || h < 1) return;
+  RenderQuality q = quality;
+  q.shadow_size = std::max(q.shadow_size, 4096);  // scenes show ships close up
+  q.shadow_softness = std::max(q.shadow_softness, 1.5f);
+  enhance::SceneState st;
+  enhance::evaluate(scene_, t, st);
+  RenderCamera cam;
+  cam.width = w;
+  cam.height = h;
+  cam.fov_y = st.fov_deg * kDeg;
+  cam.eye = st.eye;
+  cam.view = Mat4::look_at(st.eye, st.look, st.up);
+  cam.projection = Mat4::perspective(cam.fov_y, float(w) / float(h), st.camera.near_m, st.camera.far_m);
+  const enhance::SceneEnvironment& e = st.environment;
+  RenderEnvironment env;
+  std::copy(e.background, e.background + 3, env.background);
+  std::copy(e.ambient, e.ambient + 3, env.sky);
+  for (int k = 0; k < 3; ++k) env.ground[k] = e.ambient[k] * 0.35f;
+  env.star_count = e.star_count;
+  env.star_seed = e.star_seed;
+  env.star_brightness = e.star_brightness;
+  env.warp = e.warp;
+  env.exposure = e.exposure;
+  env.bloom = e.bloom;
+  env.fade = e.fade;
+  env.flash = e.flash;
+  env.drift_count = e.drift_count;
+  if (e.drift_count > 0) {
+    enhance::SceneState open;
+    enhance::evaluate(scene_, enhance::shutter_open(scene_, t), open);
+    env.drift_depth = e.drift_depth;
+    env.star_travel = e.star_travel;
+    env.open_travel = open.environment.star_travel;
+    env.open_eye = open.eye;
+    env.open_view = Mat4::look_at(open.eye, open.look, open.up);
+  }
+  std::vector<RenderLight> lights;
+  for (const enhance::SceneLight& l : st.lights) {
+    RenderLight rl;
+    rl.type = l.type == enhance::SceneLight::Type::Point ? RenderLight::Type::Point
+            : l.type == enhance::SceneLight::Type::Ambient ? RenderLight::Type::Ambient : RenderLight::Type::Directional;
+    rl.direction = l.direction;
+    rl.position = l.position;
+    for (int k = 0; k < 3; ++k) rl.colour[k] = l.colour[k] * l.intensity;
+    rl.range = l.range;
+    rl.shadows = l.shadows && shadows;
+    lights.push_back(rl);
+  }
+  r.begin(cam, env, lights);
+  for (std::size_t i = 0; i < st.objects.size(); ++i) {
+    const SceneObject& o = st.objects[i];
+    if (!o.visible) continue;
+    if (o.kind == SceneObject::Kind::Planet) {
+      RenderPlanet p;
+      p.position = o.position;
+      p.radius = o.planet.radius * o.scale.x;
+      std::copy(o.planet.colour, o.planet.colour + 3, p.colour);
+      std::copy(o.planet.atmosphere, o.planet.atmosphere + 3, p.atmosphere);
+      p.atmosphere_thickness = o.planet.atmosphere_thickness;
+      p.night = o.planet.light_wrap;
+      p.spin = o.planet.spin_period > 0 ? float(t / o.planet.spin_period * 6.283185307) : 0;
+      p.texture = i < textures_.size() ? textures_[i] : 0;
+      r.add(p);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Flare) {
+      RenderFlare f;
+      f.position = o.position;
+      for (int k = 0; k < 3; ++k) f.colour[k] = o.flare.colour[k] * o.flare.brightness;
+      f.size = o.flare.size * o.scale.x;
+      f.vertical = o.flare.vertical * o.scale.y;
+      f.horizontal = o.flare.horizontal * o.scale.x;
+      r.add(f);
+      continue;
+    }
+    if (i >= handles_.size() || handles_[i] < 0) continue;
+    ModelRenderer::Instance in;
+    in.model = handles_[i];
+    in.world = Mat4::trs(o.position, o.rotation, o.scale);
+    in.config = configs_[i];
+    in.time = t;
+    in.emission = o.emission;
+    in.lod = lod;
+    const enhance::ModelAsset* a = r.asset(in.model);
+    if (a && !o.animation.empty())
+      for (std::size_t k = 0; k < a->animations.size(); ++k)
+        if (a->animations[k].name == o.animation) {
+          in.animation = int(k);
+          const float d = std::max(1e-3f, a->animations[k].duration);
+          in.animation_time = o.animation_loop ? std::fmod(st.animation_time[i], d) : std::min(st.animation_time[i], d);
+        }
+    if (in.config) {
+      const auto it = in.config->variants.find(o.variant);
+      if (it != in.config->variants.end()) in.lod_rules = &it->second.lods;
+    }
+    r.add(in);
+  }
+  r.render_hdr(target_fbo, x, y, w, h, q);
+}
+
+}  // namespace afu::platform

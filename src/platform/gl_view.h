@@ -116,6 +116,10 @@ class GlView {
   void set_filters(int upscaling, int crt) { upscaling_ = upscaling; crt_ = crt; }
   // The new transporter's light in steps of the game's own pixels.
   void set_pixel_effects(bool on) { pixel_effects_ = on; }
+  // A picture drawn by someone else over the whole window (the cutscenes made anew): the framebuffer to draw
+  // into, bound and black, and its size; end_picture shows it (through the CRT screen, if that is on).
+  unsigned begin_picture(int& w, int& h);
+  void end_picture();
   // Tests: the next picture shown is also kept (0x00RRGGBB, as the window shows it, top row first).
   void keep_next() { keep_next_ = true; }
   bool kept(std::vector<uint32_t>& out, int& width, int& height);

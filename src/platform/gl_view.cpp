@@ -1604,6 +1604,25 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   SDL_GL_SwapWindow(window_);
 }
 
+unsigned GlView::begin_picture(int& w, int& h) {
+  drawable_size(window_, w, h);
+  const unsigned target = frame_target(w, h);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target);
+  gl.Viewport(0, 0, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT);
+  return target;
+}
+
+void GlView::end_picture() {
+  int w = 0, h = 0;
+  drawable_size(window_, w, h);
+  finish_frame(0, h);
+  draw_overlay(0, 0, 0, 0);
+  SDL_GL_SwapWindow(window_);
+}
+
 void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame,
                      const uint32_t palette[256]) {
   int w = 0, h = 0;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // See display.h.
 #include "display.h"
+#include "cinematic_player.h"
 #include "loading_screen.h"
 #include "tactical_models.h"
 
@@ -45,7 +46,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
+                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "newcutscenes=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
                                     "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "smoothloops=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 // The values of upscaling= and crt=, by the settings' numbers.
 const char* const kUpscaling[] = {"off", "lanczos", "xbr"};
@@ -106,6 +107,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "planetrelief=")) planet_relief = on("planetrelief=");
   else if (starts_with(line, "planetair=")) planet_air = on("planetair=");
   else if (starts_with(line, "shipmodels=")) ship_models = on("shipmodels=");
+  else if (starts_with(line, "newcutscenes=")) new_cutscenes = on("newcutscenes=");
   else if (starts_with(line, "weaponeffects=")) weapon_effects = on("weaponeffects=");
   else if (starts_with(line, "newstars=")) new_stars = on("newstars=");
   else if (starts_with(line, "smoothframes=")) smooth_frames = on("smoothframes=");
@@ -184,6 +186,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("planetair=", planet_air, d.planet_air);
   onoff("shipmodels=", ship_models, d.ship_models);
   onoff("weaponeffects=", weapon_effects, d.weapon_effects);
+  onoff("newcutscenes=", new_cutscenes, d.new_cutscenes);
   onoff("newstars=", new_stars, d.new_stars);
   onoff("smoothframes=", smooth_frames, d.smooth_frames);
   if (model_textures != d.model_textures)
@@ -1152,7 +1155,9 @@ void Display::report_check() {
 void Display::configure_models(const std::string& root, std::function<void(const std::string&)> log) {
   if (!gl_) return;
   models_ = std::make_unique<TacticalModels>();
-  models_->configure(root, std::move(log));
+  models_->configure(root, log);
+  cinematics_ = std::make_unique<Cinematics>();
+  cinematics_->configure(root, std::move(log));
   if (settings_.ship_models) models_->start_preload(settings_.model_textures);  // (read while the game begins)
 }
 
@@ -1168,12 +1173,34 @@ void Display::prepare_models(const char* detail) {
 }
 
 std::string Display::models_summary() const {
-  return models_ ? models_->summary() : std::string("ship models: off (classic drawing)");
+  return models_ ? models_->summary() + "\n" + cinematics_->summary() : std::string("ship models: off (classic drawing)");
+}
+
+void Display::expect_film(const std::string& film) {
+  if (gl_ && cinematics_ && settings_.new_cutscenes) cinematics_->expect(film, settings_.model_textures);
+}
+
+FilmResult Display::play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
+                                   const FilmOptions& options) {
+  if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(film)) return {};
+  Cinematics::Options o;
+  o.texture_cap = settings_.model_textures;
+  o.samples = settings_.antialiasing;
+  const char* shots = SDL_getenv("AFU_SCENESHOTS");  // tests: every picture as prefix_<n>.bmp (the first two come before the clock starts)
+  int shown = 0;
+  const Cinematics::Screen screen{[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [&] {
+    if (shots) save_next_ = std::string(shots) + "_" + std::to_string(shown++) + ".bmp";
+    if (!save_next_.empty()) gl_->keep_next();
+    gl_->end_picture();
+    save_kept();
+  }};
+  return cinematics_->play(window_, film, bytes, device, screen, o, options);
 }
 
 void Display::close() {
   report_check();
   checked_ = 0;
+  cinematics_.reset();
   models_.reset();
   gl_.reset();
   for (auto& [size, t] : textures_) SDL_DestroyTexture(t);

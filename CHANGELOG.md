@@ -22,6 +22,7 @@
 - The last row of switches in combat's F1 menu is no longer covered by **Defaults** and **Resume**.
 - The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions, the library computer, consoles, star charts, engineering, the program's labels, pictures and film subtitles. See the translator guide in `languages/README.md`.
 - New under **Enhancements → Display**: **Upscaling** smooths enlarged rooms, characters, panels, dialogue and films with Lanczos or xBR. **CRT Screen** adds the scan lines and glow of a 1990s monitor. Both are off by default and need Enhanced mode.
+- New under **Enhancements → Display**: **New Cutscenes** draws films of the Enterprise anew with the high-detail model, sharp on any screen shape and as smooth as your monitor allows. They keep the original's ideas, length and sound, with new, calmer camera moves. The first are the five warp sequences; all other films play as before. On by default, in Enhanced mode only.
 
 ## 0.3.1-alpha
 

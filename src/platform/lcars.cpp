@@ -44,6 +44,10 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->crt = (g->crt + 1) % 3; },
        "The look of a 1990s tube monitor: scan lines, coloured stripes and a soft glow. Works with every upscaling "
        "setting. Best on large windows."},
+      {"GENERAL", "NEW CUTSCENES", [g] { return std::string(g->new_cutscenes ? "ON" : "OFF"); },
+       [g] { g->new_cutscenes = !g->new_cutscenes; },
+       "Films of the Enterprise that have been made anew are drawn live in 3D at your screen's full size, with the "
+       "original sound. Off: the original films."},
       {"SPACE COMBAT", "PERSPECTIVE", [g] { return std::string(g->perspective ? "ON" : "OFF"); },
        [g] { g->perspective = !g->perspective; },
        "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "
@@ -102,7 +106,7 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->model_textures = g->model_textures == 0 ? 2048 : g->model_textures == 2048 ? 1024 : 0; },
        "The new ship models' texture size. Smaller sizes need less graphics memory and load faster, at "
        "some loss of fine detail up close.",
-       [g] { return g->ship_models; }},
+       [g] { return g->ship_models || g->new_cutscenes; }},
       {"STAR MAPS", "DRAWN BY CARD", [g] { return std::string(g->star_maps ? "ON" : "OFF"); },
        [g] { g->star_maps = !g->star_maps; },
        "Astrogation's galaxy and sector charts are drawn by the graphics card at your screen's full "
