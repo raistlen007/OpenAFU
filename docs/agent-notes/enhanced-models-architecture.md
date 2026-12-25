@@ -23,7 +23,7 @@ models only. The original models keep the table-faithful drawing of stage 2.
 | 4 | Materials, lighting, HDR and bloom | **done** (in the renderer): PBR, sun, point and ambient light, shadows, HDR, bloom, tone mapping, MSAA, culling, LOD |
 | 5 | Tactical replacement integration | **done** (2026-12-19): the Enterprise-D in combat; see §4 |
 | 6 | Cinematic scene and camera infrastructure | **timeline done** (`cinematic.*`: format, tracks, easing, camera, events); scrubbable preview in the viewer |
-| 7 | Cinematic playback integration (film lifecycle) | **done 2026-12-25** (`cinematic_player.*`, section 5); first scenes: `warpout1.json` to `warpout5.json` |
+| 7 | Cinematic playback integration (film lifecycle) | **done 2026-12-25** (`cinematic_player.*`, section 5); scenes: `warpout1.json` to `warpout5.json`, `title.json` |
 | 8 | Launcher settings, optimisation, regression | **started**: NEW SHIP MODELS, MODEL TEXTURES and NEW STARS (launcher and F1); models read ahead, a loading picture at battle start; the rest designed below |
 
 ## 1. What the investigation found
@@ -316,6 +316,11 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   the ship so that the point it warps to is already in the picture. The burst comes 0.85 s after the
   jump, on the loudest part of the sound. The ship leaves by position and `scale.z` tracks (the bow
   leaps, the stern follows), nacelles flare, a `flare` object is the burst.
+- `title.json` follows the television show's opening with the original film's shots and sound: a nebula, a
+  galaxy with a comet, a moon and a ringed planet (backdrop shaders), the Enterprise's pass, the logo, the
+  game's own credits in the show's lettering, and the flight over the saucer. Its look is settled: plain
+  solid blue letters without a border, and no swirl in the galaxy. Its camera tracks are dense keys from a
+  generator, so change a whole shot rather than single keys.
 
 Not built yet:
 

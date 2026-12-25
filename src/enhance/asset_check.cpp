@@ -6,6 +6,7 @@
 #include <filesystem>
 
 #include "afu/enhance/cinematic.h"
+#include "afu/enhance/lettering.h"
 #include "afu/enhance/model_asset.h"
 #include "afu/enhance/ship_config.h"
 
@@ -161,6 +162,17 @@ void check_scene_file(const std::string& scene_json, const EnhancementLibrary* l
   std::string rep;
   for (const std::string& x : sc.replaces) rep += (rep.empty() ? "" : ", ") + x;
   r.info("  replaces: " + (rep.empty() ? fs::path(utf8_path(scene_json)).stem().string() + ".fvf (from the file name)" : rep));
+  const fs::path root = fs::path(utf8_path(scene_json)).parent_path().parent_path();
+  for (const SceneObject& o : sc.objects) {
+    if (o.kind == SceneObject::Kind::Backdrop && !fs::exists(root / "Backdrops" / utf8_path(o.backdrop.shader)))
+      r.error("  backdrop \"" + o.id + "\": no " + o.backdrop.shader + " in Enhancements/Backdrops");
+    if (o.kind == SceneObject::Kind::Text) {
+      Lettering letters;
+      if (!read_lettering(to_utf8(root / "Fonts" / utf8_path(o.text.font)), letters, err)) r.error("  " + err);
+      else if (const std::string c = missing_glyph(letters, o.text.lines); !c.empty())
+        r.error("  text \"" + o.id + "\": " + o.text.font + " has no \"" + c + "\"");
+    }
+  }
   if (lib)
     for (const SceneObject& o : sc.objects)
       if (o.kind == SceneObject::Kind::Model && !lib->by_name(o.model) && !fs::exists(utf8_path(o.model)))

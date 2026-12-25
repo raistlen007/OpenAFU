@@ -6,9 +6,11 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <utility>
 
 #include "afu/enhance/asset_check.h"
 #include "afu/enhance/cinematic.h"
+#include "afu/enhance/lettering.h"
 #include "afu/enhance/image_io.h"
 #include "afu/enhance/json.h"
 #include "afu/enhance/model_asset.h"
@@ -246,11 +248,11 @@ static void cinematic_tests() {
   CHECK(st.camera.look_at == "a");
   // stars that drift past, the warp burst and the shutter
   CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "shutter": 0.05}},
-    "objects": [{"id":"burst","flare":{"brightness": 0, "size": 0.05, "vertical": 0.9}}],
+    "objects": [{"id":"burst","flare":{"brightness": 0, "size": 0.05, "vertical": 0.9, "beam": 1}}],
     "tracks": [{"target":"env.star_travel","keys":[[0,[0,0,0]],[4,[0,0,400]]]}, {"target":"burst.brightness","keys":[[1,0],[2,8]]}],
     "events": [{"t": 2, "type": "cut"}]})", bad, err));
   CHECK(parse_cinematic(bad, sc, warn, err));
-  CHECK(sc.objects.size() == 1 && sc.objects[0].kind == SceneObject::Kind::Flare && near(sc.objects[0].flare.vertical, 0.9f));
+  CHECK(sc.objects.size() == 1 && sc.objects[0].kind == SceneObject::Kind::Flare && near(sc.objects[0].flare.vertical, 0.9f) && sc.objects[0].flare.beam);
   CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.shutter, 0.05f));
   evaluate(sc, 1.5, st);
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
@@ -266,18 +268,90 @@ static void cinematic_tests() {
   }
 }
 
+// Painted skies and on-screen text in scenes, and the letters.
+static void title_tests() {
+  Json j;
+  std::string err;
+  CinematicScene sc;
+  std::vector<std::string> warn;
+  SceneState st;
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [
+    {"id":"sky","backdrop":{"shader":"galaxy.glsl","sun":[1,0,0]}},
+    {"id":"card","opacity":0,"text":{"font":"f.json","colour":[0,0.5,1],"lines":[{"text":"AB","style":"name","size":0.1,"y":0.4},{"glyph":"logo"}]}}],
+    "tracks": [{"target":"sky.progress","keys":[[0,0],[4,1]]}, {"target":"card.opacity","keys":[[0,0],[2,1]]}, {"target":"card.scale","keys":[[0,2.5],[4,1]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  CHECK(sc.objects[0].kind == SceneObject::Kind::Backdrop && sc.objects[0].backdrop.sun.x == 1);
+  CHECK(sc.objects[1].kind == SceneObject::Kind::Text && sc.objects[1].text.lines.size() == 2 && sc.objects[1].text.lines[1].glyph == "logo");
+  evaluate(sc, 1.0, st);
+  CHECK(near(st.objects[0].backdrop.progress, 0.25f) && near(st.objects[1].opacity, 0.5f));
+  CHECK(near(sc.largest_scale(sc.objects[1]), 2.5f) && near(sc.largest_scale(sc.objects[0]), 1));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"card","text":{"font":"f.json"}}]})", j, err) && !parse_cinematic(j, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"sky","backdrop":{}}]})", j, err) && !parse_cinematic(j, sc, warn, err));
+
+  warn.clear();
+  // a camera turned by keys goes evenly through them; two keys at one time are a jump, not a swing
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 5, "tracks": [
+    {"target":"camera.rotation","interpolation":"spline","keys":[[0,[0,0,0]],[1,[30,0,0]],[2,[60,0,0]]]},
+    {"target":"camera.position","interpolation":"spline","keys":[[0,[0,0,0]],[1,[1,0,0]],[2,[2,0,0]],[2,[100,0,0]],[3,[100,0,0]]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  evaluate(sc, 1.5, st);
+  CHECK(st.camera.turned);
+  const Vec3 f = st.camera.orientation.rotate({0, 0, 1});
+  CHECK(near(std::atan2(std::fabs(f.x), f.z) * 57.29578f, 45, 0.5f) && near(f.y, 0));
+  CHECK(near(st.camera.position.x, 1.5f, 0.02f));  // the far side of the jump does not pull at it
+  evaluate(sc, 2.5, st);
+  CHECK(near(st.camera.position.x, 100));
+
+  // a square A, and a B with a hole; both 1000 high
+  Lettering l;
+  CHECK(Json::parse(R"({"format":"openafu-lettering","styles":{"name":{"space":100,"tracking":50}},"kerning":{"AB":-50,"A B":-100},"glyphs":{
+    "A":{"path":"M0 0L1000 0L1000 -1000L0 -1000Z","right":1000,"advance":1000},
+    "B":{"path":"M0 0L1000 0 1000 -1000 0 -1000ZM250 -250L750 -250L750 -750L250 -750Z","right":1000,"advance":1000,"bearing":200}}})", j, err));
+  CHECK(parse_lettering(j, l, err));
+  SceneTextLine line;
+  line.text = "A";
+  line.style = "name";
+  line.size = 0.1f;
+  line.y = 0.5f;
+  TextPicture p = draw_text(l, {line}, 100);  // a 10 x 10 square on the middle line, centred
+  auto ink = [&] { double s = 0; for (const std::uint8_t c : p.coverage) s += c / 255.0; return s; };
+  CHECK(near(float(ink()), 100, 0.01f) && p.left == -7 && p.top == -12 && p.w == 14 && p.h == 14);
+  line.text = "B";
+  p = draw_text(l, {line}, 100);
+  CHECK(near(float(ink()), 75, 0.3f));  // the hole stays open
+  line.text = "AB";
+  p = draw_text(l, {line}, 100);
+  CHECK(p.w == 22 + 4);  // 1000 + 200 + 50 - 50 + 1000
+  line.text = "A B";
+  p = draw_text(l, {line}, 100);
+  CHECK(p.w == 24 + 4);  // 1000 + 200 + 50 + 100 - 100 + 1000
+  CHECK(missing_glyph(l, {line}).empty());
+  line.text = "A\xC2\xA9";
+  CHECK(missing_glyph(l, {line}) == "\xC2\xA9");
+  CHECK(Json::parse(R"({"format":"openafu-lettering","glyphs":{"A":{"path":"M0 0Q1 1 2 2Z"}}})", j, err) && !parse_lettering(j, l, err));
+
+  // the title's own letters
+  CHECK(read_lettering(std::string(AFU_SOURCE_ENHANCEMENTS) + "/Fonts/tng-title.json", l, err));
+  line.text = "\xC2\xAE&\xC2\xA9 1995 Paramount Pictures. All Rights Reserved.";
+  SceneTextLine logo;
+  logo.glyph = "trek";
+  CHECK(missing_glyph(l, {line, logo}).empty());
+}
+
 // The scenes that come with OpenAFU.
 static void shipped_scene_tests() {
   CinematicLibrary cl;
   cl.scan(AFU_SOURCE_ENHANCEMENTS);
   CHECK(cl.messages.empty());
-  const float seconds[] = {6.27f, 8.6f, 6.07f, 11.7f, 9.73f};  // the films' lengths
-  for (int k = 1; k <= 5; ++k) {
+  const std::pair<const char*, float> films[] = {  // with the films' lengths
+      {"WARPOUT1.FVF", 6.27f}, {"WARPOUT2.FVF", 8.6f}, {"WARPOUT3.FVF", 6.07f},
+      {"WARPOUT4.FVF", 11.7f}, {"WARPOUT5.FVF", 9.73f}, {"TITLE.FVF", 107.46f}};
+  for (const auto& [film, seconds] : films) {
     CinematicScene sc;
     std::vector<std::string> warn;
     std::string err;
-    CHECK(read_cinematic(cl.for_film("WARPOUT" + std::to_string(k) + ".FVF"), sc, warn, err) && warn.empty());
-    CHECK(near(float(sc.duration), seconds[k - 1]) && sc.audio.source == SceneAudio::Source::Film);
+    CHECK(read_cinematic(cl.for_film(film), sc, warn, err) && warn.empty());
+    CHECK(near(float(sc.duration), seconds) && sc.audio.source == SceneAudio::Source::Film);
     SceneState st;
     evaluate(sc, 0, st);
     CHECK(near(st.environment.fade, 1));  // black at both ends
@@ -303,6 +377,7 @@ int main() {
   damaged_tests();
   config_tests();
   cinematic_tests();
+  title_tests();
   shipped_scene_tests();
   convention_tests();
   std::printf("enhance tests: %d checks, %d failed\n", checks, failures);

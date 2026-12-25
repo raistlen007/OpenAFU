@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "afu/enhance/cinematic.h"
+#include "afu/enhance/lettering.h"
 #include "afu/enhance/ship_config.h"
 #include "model_renderer.h"
 
@@ -24,7 +25,7 @@ class SceneView {
   // shown). `library` must outlive this object; `root` is the Enhancements folder.
   bool load(ModelRenderer& r, const enhance::CinematicScene& scene, const enhance::EnhancementLibrary& library, const std::string& root,
             const enhance::LoadOptions& options, const Ready& ready, std::vector<std::string>& problems);
-  // Lets go of the planet textures (the models stay with the renderer).
+  // Lets go of the planet textures, backdrops and letters (the models stay with the renderer).
   void unload(ModelRenderer& r);
 
   // The picture at time t into target_fbo's rectangle (x, y from the bottom left).
@@ -44,6 +45,17 @@ class SceneView {
   std::vector<int> handles_;  // per object (-1: not a model, or missing)
   std::vector<const enhance::ShipConfig*> configs_;
   std::vector<unsigned> textures_;  // per object (planets)
+  std::vector<int> backdrops_;      // per object: the renderer's handles (-1: none)
+  std::vector<enhance::Lettering> letters_;  // per object (texts)
+  // the texts' pictures, drawn for one window size at a time
+  struct DrawnText {
+    unsigned texture = 0;
+    int height = 0;       // of the picture it was drawn for
+    float detail = 1;     // drawn this many times larger (for a text that grows)
+    float left = 0, top = 0, w = 0, h = 0;  // from the picture's middle, in its pixels
+  };
+  mutable std::vector<DrawnText> drawn_;
+  void draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const;
 };
 
 }  // namespace afu::platform
