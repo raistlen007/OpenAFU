@@ -39,6 +39,9 @@ int main() {
   CHECK(s.smooth_loops && s.read_line("smoothloops=off") && !s.smooth_loops && has(s, "smoothloops=off"));
   s.reset_enhancements();
   CHECK(s.smooth_loops);
+  CHECK(!s.pixel_effects && s.read_line("pixeleffects=on") && s.pixel_effects && has(s, "pixeleffects=on"));
+  s.reset_enhancements();
+  CHECK(!s.pixel_effects);
   CHECK(s.upscaling == 0 && s.crt == 0);
   if (!failures) std::puts("settings: ok");
   return failures != 0;

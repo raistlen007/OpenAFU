@@ -114,12 +114,15 @@ class GlView {
   // upscaling: 0 off, 1 Lanczos, 2 xBR, for the 2D pictures. crt: 0 off, 1 soft, 2 strong, over the
   // finished picture (OpenAFU's own menus stay clear of it).
   void set_filters(int upscaling, int crt) { upscaling_ = upscaling; crt_ = crt; }
+  // The new transporter's light in steps of the game's own pixels.
+  void set_pixel_effects(bool on) { pixel_effects_ = on; }
   // Tests: the next picture shown is also kept (0x00RRGGBB, as the window shows it, top row first).
   void keep_next() { keep_next_ = true; }
   bool kept(std::vector<uint32_t>& out, int& width, int& height);
 
  private:
   int upscaling_ = 0, crt_ = 0;
+  bool pixel_effects_ = false;
   unsigned crt_prog_ = 0, frame_fb_ = 0, frame_tex_ = 0;
   int frame_w_ = 0, frame_h_ = 0;
   // Where the window's w x h picture is drawn: the window (0), or a texture the CRT screen is made from.

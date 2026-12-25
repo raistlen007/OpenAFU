@@ -6,6 +6,7 @@
 - Background sounds on away missions, in astrogation and in the library computer now repeat from the same place as in the original. They used to start over from their quiet beginning, so the sound dipped each time round.
 - Enhanced mode: repeating background sounds, such as the bridge's hum, no longer click where they start again, as they do in the original (**Enhancements → Gameplay → Smooth Loops**).
 - Wide screens, astrogation's system view: systems with many planets are no longer cut apart, the star's magnitude shows whole, the planets' line reaches the star, and the pointer no longer shows twice around the turning planet. The thin line left of the planet is gone.
+- New under **Enhancements → Display**: **Pixel-Style Effects** draws the new transporter's light in the game's own 640 x 480 pixels, so it blends in with the original artwork. The figures keep their smooth fade, and the timing is the same. Off by default.
 - OpenAFU has an icon: a Starfleet combadge, in the window, the taskbar and on Windows also on `openafu.exe`.
 - **Install Language Pack** in the launcher installs a finished language pack, or makes one from a translated release you own (its folder, CD or CD image), after asking.
 - Language packs can use all accented letters of Western European languages, not only the German ones. The conversation replay is shown in the pack's language too.

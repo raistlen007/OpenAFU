@@ -56,6 +56,7 @@ struct GraphicsSettings {
   bool wide_canvas = true;
   bool sprite_scaling = true;
   bool tng_transporter = true;
+  bool pixel_effects = false;   // pixeleffects=on | off: the new transporter's light in the game's own 640 x 480 pixels
   bool side_controls = true;
   bool expanded_choices = true;
   bool extra_slots = true;

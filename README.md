@@ -128,6 +128,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |
 | `remembercrew=on` or `off` | Enhanced mode remembers the selected away team member. |
 | `rememberitems=on` or `off` | Enhanced mode remembers the order of carried items. |
+| `pixeleffects=on` or `off` | Draws the new transporter's light in the game's own 640 × 480 pixels, so it blends in with the original artwork. Off by default. |
 | `smoothloops=on` or `off` | Enhanced mode plays repeating background sounds without a click where they start again. |
 | `resolution=full` or `game` | Enhanced: 3D at the window's resolution, or at the game's 640 × 480 |
 | `antialiasing=4`, `8` or `off` | Enhanced: smoothing of the 3D's edges |

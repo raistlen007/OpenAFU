@@ -41,7 +41,7 @@ void ask_for_gl33() {
 
 namespace {
 const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
-                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=",
+                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=", "pixeleffects=",
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
@@ -83,6 +83,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "upscaling=")) upscaling = choice(value_of(line, "upscaling="), kUpscaling);
   else if (starts_with(line, "crt=")) crt = choice(value_of(line, "crt="), kCrt);
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
+  else if (starts_with(line, "pixeleffects=")) pixel_effects = on("pixeleffects=");
   else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
   else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
@@ -160,6 +161,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("depthfade=", depth_fade, d.depth_fade);
   onoff("widecanvas=", wide_canvas, d.wide_canvas);
   onoff("tngtransporter=", tng_transporter, d.tng_transporter);
+  onoff("pixeleffects=", pixel_effects, d.pixel_effects);
   onoff("spritescaling=", sprite_scaling, d.sprite_scaling);
   onoff("sidecontrols=", side_controls, d.side_controls);
   onoff("launchermotion=", launcher_motion, d.launcher_motion);
@@ -1095,6 +1097,7 @@ void Display::set_settings(const GraphicsSettings& s) {
 // The check compares with the classic picture pixel by pixel, so it runs without the filters.
 void Display::set_filters() {
   if (gl_) gl_->set_filters(check_report_ ? 0 : settings_.upscaling, check_report_ ? 0 : settings_.crt);
+  if (gl_) gl_->set_pixel_effects(settings_.pixel_effects);
 }
 
 void Display::set_check(std::function<void(const std::string&)> report) {
