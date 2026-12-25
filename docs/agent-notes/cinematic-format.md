@@ -49,7 +49,11 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
       "atmosphere": [0.4, 0.6, 1.0], "atmosphere_thickness": 0.015, "spin_period": 0, "night_light": 0.05 },
       "position": [-30000, -42000, -60000] },
     { "id": "burst", "flare": { "colour": [1, 1, 1], "brightness": 0, "size": 0.03,
-      "vertical": 0.6, "horizontal": 0.2 }, "position": [0, 0, 4000] }
+      "vertical": 0.6, "horizontal": 0.2 }, "position": [0, 0, 4000] },
+    { "id": "sky", "backdrop": { "shader": "galaxy.glsl", "progress": 0, "sun": [0, 0, 1] }, "opacity": 1 },
+    { "id": "card", "text": { "font": "tng-title.json", "colour": [0.139, 0.402, 0.922], "lines": [
+        { "text": "PATRICK STEWART", "style": "name", "size": 0.067, "x": 0, "y": 0.454 },
+        { "glyph": "star", "size": 0.163, "x": -0.244, "y": 0.449 } ] }, "opacity": 1 }
   ],
   "camera": { "position": [700, 120, 900], "look_at": "enterprise", "target": [0, 0, 0],
               "fov": 35, "roll": 0, "near": 1, "far": 2000000 },
@@ -67,6 +71,13 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   across, north at the top). Without one, `colour` is used.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
+  `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
+- `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
+  stands behind everything else. See "Backdrop shaders" below.
+- `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their
+  `colour` (sRGB); `env.fade` and `env.flash` do. In a line, `size` (a capital's height), `x` (the line's middle
+  from the picture's middle) and `y` (the baseline from the top) are parts of the picture's height. The object's `position`
+  moves the text the same way (right, up), and `scale` enlarges it about the picture's middle.
 - `starfield.drift`: this many stars in a box `depth` metres across around the camera. They wrap
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
@@ -74,7 +85,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `camera.look_at`: aims at an object, and `target` is then an offset from it. Without `look_at`,
   `target` is a point. `follow`: the camera rides with an object, and `position` and `target` are in
   its frame (chase and bridge shots). `focal_length` (millimetres on a 36 × 24 mm frame) can replace
-  `fov` (vertical degrees).
+  `fov` (vertical degrees). `orientation` (or `rotation`) turns the camera like an object instead of aiming it: it
+  looks along its own +Z with +Y up, and `target`, `look_at` and `roll` are ignored. Use it where a shot passes straight up or down.
 
 ## Tracks
 
@@ -107,15 +119,33 @@ for its keys.
 | `in` / `out` / `in_out` | cubic: accelerate / decelerate / both |
 | `spline` | Catmull-Rom through the neighbouring keys, by time (smooth camera paths that pass through every key, with an even speed when the keys are not evenly spaced) |
 
+Two keys at the same time are a jump: splines do not reach across it (add a `cut` event for the stars).
+
 Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along the shortest arc
-(spherical interpolation) with the key's ease.
+(spherical interpolation) with the key's ease. `spline` passes through the keys without slowing down.
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares) |
-| `camera` | `position`, `target` (3), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares), `colour` (3) (flares, texts), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops) |
+| `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `background` (3), `ambient` (3) |
+
+## Backdrop shaders
+
+`Enhancements/Backdrops/<name>.glsl` defines `vec3 backdrop(vec2 p, vec3 dir)`, the linear colour of one point:
+`p` in halves of the picture's height from its middle (y up), `dir` the way the camera looks there. The engine
+puts `kBackdropHead` (`model_renderer.cpp`) in front: the uniforms `u_size`, `u_progress`, `u_eye`, `u_view` (the camera's
+right, up and forward), `u_zoom` and `u_sun`, and the functions `n3`, `fbm`, `ridge` (noise), `stars` and `sph` (ray and
+sphere). A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
+
+## Lettering
+
+`Enhancements/Fonts/<name>.json` (`"format": "openafu-lettering"`) holds outlines, not a font file. Each of `glyphs` has a `path`
+(M, L, C and Z, in 1/1000 of a capital's height, baseline at 0, y down, holes by the even-odd rule), `right` (where
+its ink ends), `advance` and `bearing` (added in front, except at a line's start). `styles` set the `space` between words and the
+`tracking`. `kerning` is by pair, or by a pair with a space between (`". A"`). A glyph can have a longer name, such as
+`star` or `trek` (the logo's words), and be used with `"glyph"`. `tng-title.json` was drawn by hand for OpenAFU.
 
 ## Events
 

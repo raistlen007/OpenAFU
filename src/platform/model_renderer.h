@@ -92,6 +92,15 @@ struct RenderFlare {
   enhance::Vec3 position;
   float colour[3] = {1, 1, 1};   // linear, brightness included
   float size = 0.03f, vertical = 0.6f, horizontal = 0.2f;
+  bool beam = false;             // a tall, soft shaft with a fan of rays instead of a star
+};
+
+// A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
+struct RenderBackdrop {
+  int shader = -1;
+  float progress = 0;
+  float opacity = 1;             // over the stars and the backdrops added before it
+  enhance::Vec3 sun{0, 0, 1};    // the way to the sun
 };
 
 class ModelRenderer {
@@ -113,6 +122,9 @@ class ModelRenderer {
   // An RGBA8 picture as a texture (planets, overlays): sRGB colour or not. 0 on failure.
   unsigned texture_rgba(const std::uint8_t* rgba, int w, int h, bool srgb, bool mipmaps, bool repeat);
   void delete_texture(unsigned t);
+  // A backdrop's shader (its contract is in docs/agent-notes/cinematic-format.md). A handle, or -1 with error.
+  int load_backdrop(const std::string& source, std::string& error);
+  void delete_backdrop(int handle);
 
   // ---- a frame ----
   struct Instance {
@@ -132,6 +144,7 @@ class ModelRenderer {
   void add(const Instance& instance);
   void add(const RenderPlanet& planet);
   void add(const RenderFlare& flare);  // (render_hdr only)
+  void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).
   void render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q);
@@ -193,8 +206,10 @@ class ModelRenderer {
   // 2D overlay in pixel coordinates of the current viewport (x right, y down): textured triangles,
   // the texture's red channel as coverage (text) or RGBA when rgba is true.
   struct Vertex2D { float x, y, u, v, r, g, b, a; };
+  // Drawn into target_fbo's rectangle (x, y from the bottom left).
+  void draw_2d_at(unsigned target_fbo, int x, int y, int w, int h, const std::vector<Vertex2D>& tris, unsigned texture, bool rgba);
   void draw_2d(const std::vector<Vertex2D>& tris, unsigned texture, bool rgba, int viewport_w, int viewport_h);
-  unsigned texture_r8(const std::uint8_t* data, int w, int h);
+  unsigned texture_r8(const std::uint8_t* data, int w, int h, bool mipmaps = false);
   // The pixels of a framebuffer's rectangle, top row first, RGBA8.
   bool read_pixels(unsigned fbo, int x, int y, int w, int h, std::vector<std::uint8_t>& rgba);
 

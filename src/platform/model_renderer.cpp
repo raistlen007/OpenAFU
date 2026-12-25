@@ -521,7 +521,10 @@ void main() {
   c = tone(max(c, 0.0) * u_exposure, u_tonemap);
   c = mix(c, vec3(0.0), clamp(u_fade, 0.0, 1.0));
   c = mix(c, vec3(1.0), clamp(u_flash, 0.0, 1.0));
-  o_col = vec4(to_srgb(c), 1.0);
+  // (half a step of noise, so that dark, slow gradients do not show as bands; pure black and white stay pure)
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  c = to_srgb(c);
+  o_col = vec4(c + n / 255.0 * step(0.5 / 255.0, max(c.r, max(c.g, c.b))), 1.0);
 })";
 
 const char* kStarVs = R"(
@@ -627,12 +630,34 @@ in vec2 v_p;
 out vec4 o_col;
 uniform vec3 u_colour;
 uniform float u_size, u_vertical, u_horizontal;
+uniform bool u_beam;
 float spike(float along, float across, float reach, float width) {
   float t = 1.0 - clamp(abs(along) / max(reach, 1e-4), 0.0, 1.0);
   float w = width * (0.12 + 0.88 * t * t);
   return t * t * exp(-across * across / (w * w));
 }
+// the burst of the television titles: a white shaft, wide at the middle, in a coloured haze with a fan of faint rays
+const vec4 kRays[8] = vec4[](vec4(3.30, 0.045, 0.30, 1.0), vec4(3.46, 0.060, 0.36, 1.2), vec4(3.66, 0.050, 0.30, 0.9),  // angle, width,
+                             vec4(3.92, 0.070, 0.20, 0.6), vec4(2.04, 0.035, 0.34, 0.9), vec4(2.27, 0.045, 0.22, 0.5),  // length, strength
+                             vec4(6.05, 0.060, 0.24, 0.7), vec4(1.02, 0.050, 0.20, 0.5));
+vec3 beam() {
+  float t = clamp(abs(v_p.y) / max(u_vertical, 1e-4), 0.0, 1.0), r = length(v_p), fade = (1.0 - t) * (1.0 - t);
+  float w = u_size * (0.30 + 1.05 * exp(-t * 4.0));
+  float core = 3.2 * exp(-v_p.x * v_p.x / (w * w)) * (1.0 - t) * (0.25 + 0.75 * exp(-t * 2.2)) + 1.6 * exp(-r * r / (u_size * u_size * 2.6));
+  core += 1.1 * exp(-v_p.y * v_p.y / (u_size * u_size * 0.22)) * exp(-abs(v_p.x) / max(u_horizontal * 0.20, 1e-4));
+  float haze = 0.62 * exp(-v_p.x * v_p.x / (w * w * 7.0)) * fade + 0.34 * exp(-r / (u_size * 3.6));
+  float a = atan(v_p.y, v_p.x);
+  if (a < 0.0) a += 6.2831853;
+  for (int i = 0; i < 8; ++i) {
+    float d = (a - kRays[i].x) / (kRays[i].y * 1.7);
+    haze += 0.13 * kRays[i].w * exp(-d * d) * exp(-r / (kRays[i].z * u_vertical)) * smoothstep(0.0, u_size * 2.0, r);
+  }
+  vec2 edge = smoothstep(vec2(1.0), vec2(0.7), abs(v_p) / vec2(max(max(u_horizontal, u_size * 10.0), u_vertical), max(u_vertical, u_size * 10.0)));
+  float most = max(u_colour.r, max(u_colour.g, u_colour.b));
+  return (u_colour * haze + mix(u_colour, vec3(most), 0.75) * core) * edge.x * edge.y;
+}
 void main() {
+  if (u_beam) { o_col = vec4(beam(), 1.0); return; }
   float r2 = dot(v_p, v_p) / (u_size * u_size);
   float k = 3.0 * exp(-r2) + 0.30 / (1.0 + r2) * exp(-r2 * 0.05);
   k += 1.6 * spike(v_p.y, v_p.x, u_vertical, u_size * 0.42);
@@ -756,6 +781,93 @@ void main() {
   if (u_plain) { o_col = v_col; return; }
   vec4 t = texture(u_tex, v_uv);
   o_col = u_rgba ? t * v_col : vec4(v_col.rgb, v_col.a * t.r);
+})";
+
+// Backdrops (Enhancements/Backdrops/*.glsl) are written against this: noise, a star field and a ray-sphere test.
+// Each defines vec3 backdrop(vec2 p, vec3 dir): the linear colour at p (halves of the picture's height from the
+// middle, y up), seen along dir.
+const char* kBackdropHead = R"(
+uniform vec2 u_size;            // the picture in pixels
+uniform float u_progress;       // the scene's "progress"
+uniform vec3 u_eye;             // the camera
+uniform mat3 u_view;            // its right, up and forward
+uniform float u_zoom;           // 1 / tan(half the vertical field of view)
+uniform vec3 u_sun;             // the way to the sun
+uniform float u_opacity;
+out vec4 o_col;
+float cover = 1.0;              // a shader may lower it where the stars behind should show
+#define PI 3.14159265
+float h1(vec3 p) {
+  p = fract(p * .1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+vec3 h3(vec3 p) {
+  p = fract(p * vec3(.1031, .1030, .0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+float n3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * f * (f * (f * 6. - 15.) + 10.);
+  return mix(mix(mix(h1(i), h1(i + vec3(1, 0, 0)), f.x), mix(h1(i + vec3(0, 1, 0)), h1(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x),
+                 mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y),
+             f.z);
+}
+const mat3 Q = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
+float fbm(vec3 p, int o) {
+  float a = .5, s = 0.;
+  for (int i = 0; i < o; i++) {
+    s += a * n3(p);
+    p = Q * p * 2.03;
+    a *= .5;
+  }
+  return s;
+}
+float ridge(vec3 p, int o) {
+  float a = .5, s = 0.;
+  for (int i = 0; i < o; i++) {
+    float n = 1. - abs(2. * n3(p) - 1.);
+    s += a * n * n;
+    p = Q * p * 2.07;
+    a *= .5;
+  }
+  return s;
+}
+// round star field on the sky sphere: one star at most per cell
+vec3 stars(vec3 d, float px) {
+  vec3 c = vec3(0);
+  for (int l = 0; l < 3; l++) {
+    float g = 40. * pow(1.9, float(l));
+    vec3 q = d * g, i = floor(q);
+    for (int k = 0; k < 8; k++) {
+      vec3 o = vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+      vec3 j = floor(q - .5) + o;
+      vec3 r = h3(j + float(l) * 71.);
+      if (h1(j + 9.) > .055) continue;
+      vec3 s = normalize(j + r);
+      float b = .04 + 1.3 * pow(h1(j + 3.), 14.);
+      float w = px * (.62 + .75 * sqrt(b));
+      float e = length(d - s);
+      vec3 t = mix(vec3(1., .78, .58), vec3(.66, .8, 1.), h1(j + 5.));
+      c += t * b * exp(-e * e / (w * w));
+    }
+  }
+  return c;
+}
+vec2 sph(vec3 o, vec3 d, float r) {
+  float b = dot(o, d), c = dot(o, o) - r * r, h = b * b - c;
+  if (h < 0.) return vec2(-1);
+  h = sqrt(h);
+  return vec2(-b - h, -b + h);
+}
+)";
+const char* kBackdropMain = R"(
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2.0 - u_size) / u_size.y;
+  vec3 c = max(backdrop(p, normalize(u_view * vec3(p, u_zoom))), 0.0);
+  o_col = vec4(c * u_opacity, cover * u_opacity);  // (colour already weighed by cover)
 })";
 
 GLuint compile(GLenum type, const char* body, std::string& error) {
@@ -974,6 +1086,8 @@ struct ModelRenderer::Impl {
   std::vector<ModelRenderer::Instance> instances;
   std::vector<RenderPlanet> planets;
   std::vector<RenderFlare> flares;
+  std::vector<RenderBackdrop> backdrops;
+  std::vector<Prog> backdrop_progs;  // by handle (id 0: deleted)
   // HDR targets
   int hdr_w = 0, hdr_h = 0, hdr_samples = 0;
   GLuint msaa_fb = 0, msaa_colour = 0, msaa_depth = 0, resolve_fb = 0, resolve_tex = 0;
@@ -1275,8 +1389,23 @@ bool ModelRenderer::init(std::string& error) {
 unsigned ModelRenderer::texture_rgba(const std::uint8_t* rgba, int w, int h, bool srgb, bool mipmaps, bool repeat) {
   return p_->make_tex(w, h, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, rgba, mipmaps, repeat);
 }
-unsigned ModelRenderer::texture_r8(const std::uint8_t* data, int w, int h) {
-  return p_->make_tex(w, h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, data, false, false);
+unsigned ModelRenderer::texture_r8(const std::uint8_t* data, int w, int h, bool mipmaps) {
+  return p_->make_tex(w, h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, data, mipmaps, false);
+}
+int ModelRenderer::load_backdrop(const std::string& source, std::string& error) {
+  const std::string fs = std::string(kBackdropHead) + "#line 1\n" + source + kBackdropMain;
+  Prog prog;
+  prog.id = program(kFullVs, fs.c_str(), error);
+  if (!prog.id) return -1;
+  p_->backdrop_progs.push_back(std::move(prog));
+  return int(p_->backdrop_progs.size()) - 1;
+}
+void ModelRenderer::delete_backdrop(int handle) {
+  if (handle < 0 || std::size_t(handle) >= p_->backdrop_progs.size()) return;
+  Prog& prog = p_->backdrop_progs[std::size_t(handle)];
+  if (prog.id) gl.DeleteProgram(prog.id);
+  prog = Prog{};
+  while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().id) p_->backdrop_progs.pop_back();
 }
 void ModelRenderer::delete_texture(unsigned t) {
   if (t) gl.DeleteTextures(1, &t);
@@ -1381,6 +1510,7 @@ void ModelRenderer::begin(const RenderCamera& camera, const RenderEnvironment& e
   p_->instances.clear();
   p_->planets.clear();
   p_->flares.clear();
+  p_->backdrops.clear();
   p_->line_data.clear();
 }
 
@@ -1389,6 +1519,7 @@ void ModelRenderer::add(const Instance& instance) {
 }
 void ModelRenderer::add(const RenderPlanet& planet) { p_->planets.push_back(planet); }
 void ModelRenderer::add(const RenderFlare& flare) { p_->flares.push_back(flare); }
+void ModelRenderer::add(const RenderBackdrop& backdrop) { p_->backdrops.push_back(backdrop); }
 
 namespace {
 
@@ -1791,6 +1922,31 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.DrawArrays(GL_TRIANGLES, 0, P.drift_count * 6);
     gl.Disable(GL_BLEND);
   }
+  // painted skies, over the stars
+  for (const RenderBackdrop& b : P.backdrops) {
+    if (b.shader < 0 || std::size_t(b.shader) >= P.backdrop_progs.size() || b.opacity <= 0) continue;
+    Prog& prog = P.backdrop_progs[std::size_t(b.shader)];
+    if (!prog.id) continue;
+    gl.UseProgram(prog.id);
+    gl.Uniform2f(prog["u_size"], float(w), float(h));
+    gl.Uniform1f(prog["u_progress"], b.progress);
+    set3(prog["u_eye"], P.cam.eye);
+    const Mat4& v = P.cam.view;
+    const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
+    gl.UniformMatrix3fv(prog["u_view"], 1, GL_FALSE, axes);
+    gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
+    set3(prog["u_sun"], enhance::normalized(b.sun));
+    gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
+    gl.Disable(GL_DEPTH_TEST);
+    gl.Disable(GL_CULL_FACE);
+    gl.DepthMask(GL_FALSE);
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.BindVertexArray(P.empty_vao);
+    gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    gl.DepthMask(GL_TRUE);
+    gl.Disable(GL_BLEND);
+  }
   gl.Enable(GL_DEPTH_TEST);
   gl.DepthFunc(GL_LEQUAL);
   // planets (opaque sphere, then the air shell added)
@@ -1849,12 +2005,13 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     if (c[3] <= 0 || f.size <= 0 || f.colour[0] + f.colour[1] + f.colour[2] <= 0) continue;
     gl.UseProgram(P.flare.id);
     gl.Uniform4f(P.flare["u_centre"], c[0], c[1], c[2], c[3]);
-    gl.Uniform2f(P.flare["u_reach"], std::max(f.horizontal, f.size * 10), std::max(f.vertical, f.size * 10));
+    gl.Uniform2f(P.flare["u_reach"], std::max({f.horizontal, f.size * 10, f.beam ? f.vertical : 0.0f}), std::max(f.vertical, f.size * 10));
     gl.Uniform1f(P.flare["u_aspect"], float(w) / float(h));
     gl.Uniform3f(P.flare["u_colour"], f.colour[0], f.colour[1], f.colour[2]);
     gl.Uniform1f(P.flare["u_size"], f.size);
     gl.Uniform1f(P.flare["u_vertical"], f.vertical);
     gl.Uniform1f(P.flare["u_horizontal"], f.horizontal);
+    gl.Uniform1i(P.flare["u_beam"], f.beam);
     gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
     gl.BlendFunc(GL_ONE, GL_ONE);
@@ -1967,6 +2124,12 @@ void ModelRenderer::render_inline(const InlineOptions& o, const RenderQuality& q
   gl.Disable(GL_CULL_FACE);
   gl.BindVertexArray(0);
   gl.ActiveTexture(GL_TEXTURE0);
+}
+
+void ModelRenderer::draw_2d_at(unsigned target_fbo, int x, int y, int w, int h, const std::vector<Vertex2D>& tris, unsigned texture, bool rgba) {
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fbo);
+  gl.Viewport(x, y, w, h);
+  draw_2d(tris, texture, rgba, w, h);
 }
 
 void ModelRenderer::draw_2d(const std::vector<Vertex2D>& tris, unsigned texture, bool rgba, int vw, int vh) {
