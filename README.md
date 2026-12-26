@@ -154,7 +154,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `planetlight=on` or `off` | Not in the original: the planet lit by its star, with a night side |
 | `planetrelief=on` or `off` | With planet light: the surface's light and dark parts catch the light as heights |
 | `planetair=on` or `off` | Not in the original: a glowing rim on planets with air |
-| `shipmodels=on` or `off` | Not in the original: ships that have a new model in the `Enhancements` folder (the Enterprise-D) are drawn with it in space combat |
+| `shipmodels=on` or `off` | Not in the original: ships that have a new model in the `Enhancements` folder (the Enterprise-D and the Garidian warbird) are drawn with it in space combat |
 | `newcutscenes=on` or `off` | Enhanced: films that have a new version in the `Enhancements` folder (so far the title sequence and the five warp sequences) are drawn live with the new ship models, at the window's resolution and shape and with the original's sound. Off: the original films |
 | `modeltextures=full`, `2048` or `1024` | The new ship models' largest texture size: smaller needs less graphics memory |
 | `smoothframes=on` or `off` | Not in the original: space combat drawn at the screen's refresh rate, ships and camera gliding between the game's 20 steps a second (the picture is 50 ms behind) |
@@ -174,8 +174,9 @@ game's). Delete `originals` when you are done collecting.
 
 ### New ship models (`Enhancements` folder)
 
-In Enhanced mode, space combat draws the Enterprise-D with a new high-detail model ("Big D" by Chris
-Kuhn; see below). Only the picture changes: the battle, its weapons, hits and timing stay the original's.
+In Enhanced mode, space combat draws the Enterprise-D ("Big D" by Chris Kuhn) and the Garidian warbird
+("D'Deridex Class Warbird" by Wholock) with new high-detail models (credits below). Only the picture
+changes: the battle, its weapons, hits and timing stay the original's.
 Turn it off under **Enhancements → Space Combat → New Ship Models**. Behind the battle, **New Stars** draws a
 sky made by OpenAFU (stars, the galaxy's band, faint clouds) that also lights the new ships. The models live in the `Enhancements`
 folder beside `openafu.exe`. Without that folder the original ships are drawn. **OpenAFU Model Viewer**
@@ -222,7 +223,9 @@ GPL-3.0-or-later. See `LICENSE`.
 
 OpenAFU's own screens use the Antonio typeface by Vernon Adams (SIL Open Font License 1.1, `src/platform/assets/Antonio-OFL.txt`; the Thin, Light, Regular, SemiBold and Bold weights are in `src/platform/assets`) and stb_truetype by Sean Barrett (public domain).
 
-The Enterprise-D model in `Enhancements/Models/Enterprise-D` is "Big D" by Chris Kuhn (Kuhn Industries), [Blend Swap #81407](https://www.blendswap.com/blends/view/81407), adapted under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial fan art, under its own licence (not the GPL), with its credits and changes in that folder's `README.md`. Models load with cgltf by Johannes Kuhlmann (MIT) and stb_image by Sean Barrett (public domain).
+The Enterprise-D model in `Enhancements/Models/Enterprise-D` is "Big D" by Chris Kuhn (Kuhn Industries), [Blend Swap #81407](https://www.blendswap.com/blends/view/81407), adapted under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial fan art, under its own licence (not the GPL), with its credits and changes in that folder's `README.md`. The Garidian warbird in `Enhancements/Models/Garidian-Warbird` is ["Star Trek - D'Deridex Class Warbird"](https://sketchfab.com/3d-models/star-trek-dderidex-class-warbird-4cd1e185eaa645b2ad3eeae31d0c5d0d) by [Wholock](https://sketchfab.com/wholock) on Sketchfab, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and modified for OpenAFU: recolored as the game's Garidian warbird, with new detail maps, dimmer lights and a slightly blunted beak. The full list of changes is in that folder's `README.md`.
+
+Models load with cgltf by Johannes Kuhlmann (MIT) and stb_image by Sean Barrett (public domain).
 
 The program's icon is ["Starfleet Combadge TNG"](https://commons.wikimedia.org/wiki/File:Starfleet_Combadge_TNG.svg) by [Shisma](https://commons.wikimedia.org/wiki/User:Shisma) & [Tetryon](https://memory-alpha.fandom.com/de/wiki/Benutzer:Tetryon), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changes: converted from SVG to PNG and ICO at several sizes, with the small sizes cropped slightly.
 

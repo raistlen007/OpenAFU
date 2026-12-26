@@ -1,0 +1,31 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Garidian Warbird",
+  "faction": "Garidian",
+  "class": "Warbird",
+  "replaces": ["garidian.3dv"],
+  "length_m": 1039.5,
+  "credit": "Star Trek - D'Deridex Class Warbird by Wholock (Sketchfab), licensed under Creative Commons Attribution. Modified. See README.md.",
+  "source": "https://sketchfab.com/3d-models/star-trek-dderidex-class-warbird-4cd1e185eaa645b2ad3eeae31d0c5d0d",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "variants": {
+    "tactical": {
+      "file": "tactical.glb",
+      "lods": [ { "lod": 0, "min_screen": 0.25 }, { "lod": 1, "min_screen": 0.07 }, { "lod": 2 } ]
+    },
+    "cinematic": {
+      "file": "cinematic.glb",
+      "lods": [ { "lod": 0, "min_screen": 0.15 }, { "lod": 1 } ]
+    }
+  },
+  "fit": { "mode": "original_length" },
+  "emission": {
+    "Windows":      1.0,
+    "Nacelle_*":    { "strength": 1.0, "pattern": "pulse", "period": 4.0, "min": 0.85 },
+    "Engine_Fwd_*": 1.0
+  },
+  "tactical":  { "shadows": false, "emission_scale": 1.0 },
+  "cinematic": { "shadows": true,  "emission_scale": 1.0 }
+}
