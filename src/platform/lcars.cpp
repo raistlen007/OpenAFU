@@ -95,8 +95,9 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { return g->true_colour; }},
       {"SPACE COMBAT", "NEW SHIP MODELS", [g] { return std::string(g->ship_models ? "ON" : "OFF"); },
        [g] { g->ship_models = !g->ship_models; },
-       "Ships that have a new high-detail model in the Enhancements folder (the Enterprise-D comes with "
-       "OpenAFU) are drawn with it. Only the picture changes: the battle plays exactly as the original."},
+       "Ships that have a new high-detail model in the Enhancements folder (OpenAFU brings the "
+       "Enterprise-D and the Garidian warbird) are drawn with it. Only the picture changes: the battle "
+       "plays exactly as the original."},
       {"SPACE COMBAT", "NEW WEAPON EFFECTS", [g] { return std::string(g->weapon_effects ? "ON" : "OFF"); },
        [g] { g->weapon_effects = !g->weapon_effects; },
        "Phasers fire as glowing beams (from the new ship models' phaser arrays), torpedoes glow and leave a "

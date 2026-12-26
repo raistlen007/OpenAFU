@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Enhanced mode draws the Garidian warbird in space combat with a new high-detail model, colored like the one on the game's viewscreen ("Star Trek - D'Deridex Class Warbird" by Wholock on Sketchfab, CC BY 4.0, modified; credits in `Enhancements/Models/Garidian-Warbird`). Only the picture changes: weapons, hits, damage and timing stay the original's. **Enhancements → Space Combat → New Ship Models** turns it off.
 - Starbases repair the ship again. Flying to Starbase 45 or Starbase 131 now plays the docking film, brings the starbase on the viewer and repairs every system, as in the original. OpenAFU had taken the starbase for an ordinary star system and only went into orbit. Tactical shows the starbase while the ship is there.
 
 ## 0.3.2-alpha
