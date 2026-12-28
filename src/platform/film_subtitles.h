@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A language pack's subtitles on a film. The original has none: this is OpenAFU's, and without subtitles the film's
+// A language pack's subtitles on a film, or on the scene that replaces it. The original has none: this is OpenAFU's, and without subtitles the film's
 // picture goes to the screen untouched.
 #pragma once
 #include <cstdint>
@@ -24,8 +24,14 @@ class FilmSubtitles {
   // Makes the picture to show from the film's: twice its size, so that the letters are legible, with the subtitle at
   // the bottom. Changes the arguments to it; it stays valid until the next call.
   void draw(const std::uint32_t*& rgb, int& width, int& height);
+  // The subtitle that shows now, alone, as a picture that covers the film's 4:3 screen (RGBA, clear around the
+  // letters). False if none shows.
+  bool picture(std::vector<std::uint8_t>& rgba, int& width, int& height) const;
 
  private:
+  template <class F>
+  void paint(int w, int h, F put) const;
+
   std::vector<Subtitle> list_;
   std::optional<Font> font_;
   FullPalette palette_;

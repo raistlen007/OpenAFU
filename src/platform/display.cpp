@@ -1228,10 +1228,10 @@ FilmResult Display::play_cinematic(const std::string& film, const std::vector<st
     if (!save_next_.empty()) gl_->keep_next();
     gl_->end_picture();
     save_kept();
-  }, [&](const std::uint32_t* rgb) {
+  }, [&](const std::uint32_t* rgb, int fw, int fh) {
     if (shots) save_next_ = std::string(shots) + "_" + std::to_string(shown++) + ".bmp";
     if (!save_next_.empty()) gl_->keep_next();
-    present(rgb, 320, 200);
+    present(rgb, fw, fh);
     save_kept();
   }};
   return cinematics_->play(window_, film, bytes, device, screen, o, options);
