@@ -2,7 +2,7 @@
   "format": "openafu-cinematic",
   "version": 1,
   "name": "Arrival at Allanor",
-  "credit": "The camera, the ship's flight, the light and the planet by Scavanger; the moon and the stars by OpenAFU.",
+  "credit": "The camera, the ship's flight, the light and the planet by Scavanger; the moon and the stars by OpenAFU. GPL-3.0-or-later.",
   "replaces": ["admarriv.fvf"],
   "duration": 23.67,
   "aspect": "fill",
