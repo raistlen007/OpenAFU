@@ -81,6 +81,7 @@ struct GraphicsSettings {
   bool weapon_effects = true;   // weaponeffects=on | off: combat's phasers, torpedoes and shield hits drawn anew
   bool ship_models = true;      // shipmodels=on | off: combat's ships drawn with their new models, where one exists
   bool new_cutscenes = true;    // newcutscenes=on | off: films made anew as real-time scenes, where one exists
+  int scene_lines = 0;          // sceneresolution=full | 1440 | 1080 | 720: the new cutscenes drawn this many lines high at most (0: no limit)
   int model_textures = 0;       // modeltextures=full | 2048 | 1024: the new models' largest texture side (0: full)
   bool new_stars = true;        // newstars=on | off: combat's stars made by the engine (a whole sky that turns with the view)
   bool smooth_frames = true;    // smoothframes=on | off: combat drawn at the screen's rate, gliding between the game's 20 steps a second

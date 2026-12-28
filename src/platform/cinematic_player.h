@@ -44,6 +44,7 @@ class Cinematics {
   struct Options {
     int texture_cap = 0;
     int samples = 4;
+    int max_lines = 0;  // RenderQuality::max_lines
     bool shadows = true;
   };
   // Puts the expected film's scene on the card and draws a few pictures of it without showing them, so that play()

@@ -129,6 +129,7 @@ bool Cinematics::prepare(const std::string& film, const Screen& screen, const Op
   // pictures from the whole film, none of them shown: the driver sets up each shader and texture at its first use
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   for (int k = 0; k < 12; ++k) {
     const double t = scene.duration * (k + 0.5) / 12;
     if (scene.shows_film(t)) continue;
@@ -178,6 +179,7 @@ void Cinematics::draw_viewer(const std::string& picture, unsigned target_fbo, in
   if (it == viewers_.end()) return;
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   double t = double(SDL_GetTicksNS()) / 1e9;
   if (static const char* at = SDL_getenv("AFU_VIEWERAT"); at) t = std::atof(at);  // (tests: this moment)
   it->second->draw(*renderer_, std::fmod(t, std::max(0.1, it->second->scene().duration)), target_fbo, 0, 0, w, h, q, options.shadows, -1, &travel);
@@ -228,6 +230,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
 
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   q.steady = true;
   if (const char* k = SDL_getenv("AFU_SLOWCARD")) q.slower = float(std::atof(k));  // (tests)
   // the first picture is the slow one (the driver sets up the shaders and textures): drawn before the clock starts

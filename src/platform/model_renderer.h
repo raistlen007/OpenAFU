@@ -27,6 +27,7 @@ namespace afu::platform {
 
 struct RenderQuality {
   int samples = 4;               // MSAA (1: none)
+  int max_lines = 0;             // render_hdr: the picture's height at most, then enlarged to the rectangle (0: no limit)
   bool shadows = true;
   int shadow_size = 2048;        // shadow map (texels per side)
   float shadow_softness = 1;     // >1 smooths the shadow's edge over more of the map (slower)

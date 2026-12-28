@@ -45,6 +45,11 @@ int main() {
   CHECK(s.new_cutscenes && s.read_line("newcutscenes=off") && !s.new_cutscenes && has(s, "newcutscenes=off"));
   s.reset_enhancements();
   CHECK(s.new_cutscenes);
+  for (int lines : {1440, 1080, 720}) {
+    const std::string l = "sceneresolution=" + std::to_string(lines);
+    CHECK(GraphicsSettings::is_setting(l) && s.read_line(l) && s.scene_lines == lines && has(s, l.c_str()));
+  }
+  CHECK(s.read_line("sceneresolution=nonsense") && s.scene_lines == 0 && !has(s, "sceneresolution=full"));
   CHECK(s.upscaling == 0 && s.crt == 0);
   if (!failures) std::puts("settings: ok");
   return failures != 0;

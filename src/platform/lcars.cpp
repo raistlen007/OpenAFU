@@ -48,6 +48,11 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->new_cutscenes = !g->new_cutscenes; },
        "Films of the Enterprise that have been made anew are drawn live in 3D at your screen's full size, with the "
        "original sound. Off: the original films."},
+      {"GENERAL", "SCENE RESOLUTION", [g] { return g->scene_lines ? std::to_string(g->scene_lines) : std::string("FULL"); },
+       [g] { g->scene_lines = g->scene_lines == 0 ? 1440 : g->scene_lines == 1440 ? 1080 : g->scene_lines == 1080 ? 720 : 0; },
+       "How many lines high the new cutscenes are drawn before they are enlarged to the screen. Fewer lines run smoother "
+       "and ask less of the graphics card. Full: always your screen's own resolution.",
+       [g] { return g->new_cutscenes; }},
       {"SPACE COMBAT", "PERSPECTIVE", [g] { return std::string(g->perspective ? "ON" : "OFF"); },
        [g] { g->perspective = !g->perspective; },
        "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "
