@@ -247,12 +247,13 @@ static void cinematic_tests() {
   evaluate(sc, 0.5, st);
   CHECK(st.camera.look_at == "a");
   // stars that drift past, the warp burst and the shutter
-  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "distant": 0.8, "shutter": 0.05}},
+  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "distant": 0.8, "shutter": 0.05, "size": 0.6}},
     "objects": [{"id":"burst","flare":{"brightness": 0, "size": 0.05, "vertical": 0.9, "beam": 1}}],
     "tracks": [{"target":"env.star_travel","keys":[[0,[0,0,0]],[4,[0,0,400]]]}, {"target":"burst.brightness","keys":[[1,0],[2,8]]}],
     "events": [{"t": 2, "type": "cut"}]})", bad, err));
   CHECK(parse_cinematic(bad, sc, warn, err));
   CHECK(sc.objects.size() == 1 && sc.objects[0].kind == SceneObject::Kind::Flare && near(sc.objects[0].flare.vertical, 0.9f) && sc.objects[0].flare.beam);
+  CHECK(near(sc.environment.star_size, 0.6f));
   CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.drift_distant, 0.8f) && near(sc.environment.shutter, 0.05f));
   evaluate(sc, 1.5, st);
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));

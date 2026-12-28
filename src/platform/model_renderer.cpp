@@ -582,7 +582,7 @@ layout(location = 1) in vec4 a_col;     // colour x brightness, w: which corner
 uniform mat4 u_view, u_open_view, u_proj;
 uniform vec3 u_place;                   // (eye + travel) / depth, wrapped
 uniform vec3 u_back;                    // how far both moved while the shutter was open, metres
-uniform float u_depth, u_bright;
+uniform float u_depth, u_bright, u_size;
 uniform int u_distant;                  // this many of them are too far off to pass by: only the camera's turning moves them
 uniform float u_turns;                  // boxes flown through along +Z (below 0: the same stars come round again)
 uniform vec2 u_px;                      // the picture's size in pixels
@@ -606,7 +606,7 @@ void main() {
   float len = length(d);
   vec2 along = len > 1e-3 ? d / len : vec2(1.0, 0.0);
   float b = max(a_col.r, max(a_col.g, a_col.b));
-  float r = u_px.y / 1080.0 * (1.1 + 1.1 * sqrt(b)) * (1.35 - 0.6 * far);
+  float r = u_size * u_px.y / 1080.0 * (1.1 + 1.1 * sqrt(b)) * (1.35 - 0.6 * far);
   float dim = min(1.0, r / 1.0);        // thinner than a pixel: dimmer instead
   r = max(r, 1.0);
   int k = int(a_col.w + 0.5);
@@ -2733,7 +2733,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     set_mat4(P.star["u_view"], rot);
     set_mat4(P.star["u_proj"], P.cam.projection);
     gl.Uniform1f(P.star["u_warp"], P.env.warp);
-    gl.Uniform1f(P.star["u_size"], std::max(1.0f, float(h) / 900.0f) * 1.6f);
+    gl.Uniform1f(P.star["u_size"], std::max(1.0f, float(h) / 900.0f) * 1.6f * P.env.star_size);
     gl.Uniform1f(P.star["u_bright"], P.env.star_brightness * (1.0f + P.env.warp * 2.0f));
     gl.Uniform1i(P.star["u_ldr"], 0);
     gl.Disable(GL_DEPTH_TEST);
@@ -2765,6 +2765,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Uniform1i(P.drift["u_distant"], int(float(P.env.drift_count) * P.env.drift_distant + 0.5f));
     gl.Uniform1f(P.drift["u_turns"], float(P.env.star_turns));
     gl.Uniform1f(P.drift["u_bright"], P.env.star_brightness);
+    gl.Uniform1f(P.drift["u_size"], P.env.star_size);
     gl.Uniform2f(P.drift["u_px"], float(w), float(h));
     gl.Disable(GL_DEPTH_TEST);
     gl.Disable(GL_CULL_FACE);

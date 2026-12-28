@@ -437,6 +437,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       e.star_count = int(stars.num("count", 6000));
       e.star_seed = unsigned(stars.num("seed", 1));
       e.star_brightness = float(stars.num("brightness", 1));
+      e.star_size = std::clamp(float(stars.num("size", 1)), 0.1f, 4.0f);
       e.drift_count = int(stars.num("drift", 0));
       e.drift_depth = std::max(1.0f, float(stars.num("depth", 20000)));
       e.drift_distant = std::clamp(float(stars.num("distant", 0)), 0.0f, 1.0f);

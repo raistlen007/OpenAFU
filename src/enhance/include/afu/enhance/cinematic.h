@@ -213,6 +213,7 @@ struct SceneEnvironment {
   int star_count = 6000;
   unsigned star_seed = 1;
   float star_brightness = 1;
+  float star_size = 1;           // how wide a star is drawn, against the usual
   // stars that drift past as the ship travels: a box of them this many metres deep around the camera
   int drift_count = 0;
   float drift_depth = 20000;

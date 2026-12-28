@@ -68,6 +68,7 @@ struct RenderEnvironment {
   int star_count = 6000;
   unsigned star_seed = 1;
   float star_brightness = 1;
+  float star_size = 1;           // how wide a star is drawn, against the usual
   float warp = 0;                // 0..1 star streaks
   // stars the camera flies through (render_hdr): a box of them, drift_depth metres a side, around the eye. Each is
   // a streak from where it stood when the shutter opened (the `open` values) to where it stands now.

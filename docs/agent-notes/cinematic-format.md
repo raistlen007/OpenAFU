@@ -121,6 +121,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   `colour` (sRGB); `env.fade` and `env.flash` do. In a line, `size` (a capital's height), `x` (the line's middle
   from the picture's middle) and `y` (the baseline from the top) are parts of the picture's height. The object's `position`
   moves the text the same way (right, up), and `scale` enlarges it about the picture's middle.
+- `starfield.size`: how wide the stars are drawn against the usual (1). Small, faint and many is nearer the original films.
 - `starfield.drift`: this many stars in a box `depth` metres across around the camera. They wrap
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
