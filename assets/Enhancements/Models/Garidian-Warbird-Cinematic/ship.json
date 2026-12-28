@@ -1,0 +1,22 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Garidian-Warbird-Cinematic",
+  "faction": "Garidian",
+  "class": "Warbird",
+  "replaces": [],  // cinematics only: combat keeps the original model
+  "length_m": 1094.6,
+  "credit": "Romulan Warbird by Crusty Bread (Sketchfab). Repainted for OpenAFU under CC BY 4.0. Fan art. See README.md.",
+  "source": "https://sketchfab.com/3d-models/romulan-warbird-ca8b3eec08b14041a609e15e19af3a3a",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.0,
+    "Nacelle_*": { "strength": 1.0, "pattern": "pulse", "period": 4.0, "min": 0.9 },
+    "Bussard_*": 1.0
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

@@ -6,7 +6,7 @@
  "duration": 12.0,
  "aspect": "fill",
  "audio": {"source": "film"},
- "environment": {"starfield": {"count": 5500, "seed": 14, "brightness": 0.9}, "ambient": [0.024, 0.026, 0.032], "exposure": 1.0, "bloom": 0.8},
+ "environment": {"starfield": {"count": 0, "seed": 14, "brightness": 3, "drift": 45000, "depth": 200000, "shutter": 0.014}, "ambient": [0.024, 0.026, 0.032], "exposure": 1.0, "bloom": 0.8},
  "lights": [
   {"id": "key", "type": "directional", "direction": [-0.622, 0.301, -0.723], "colour": [1, 0.96, 0.89], "intensity": 1.75, "shadows": true},
   {"id": "fill", "type": "directional", "direction": [0.35, -0.751, -0.56], "colour": [0.95, 0.95, 1], "intensity": 0.95},
@@ -14,8 +14,8 @@
   {"id": "blaze", "type": "point", "position": [-3.793, 3.057, -78.053], "colour": [1, 0.62, 0.3], "intensity": 0, "range": 900}
  ],
  "objects": [
-  {"id": "warbird", "model": "Garidian-Warbird", "variant": "cinematic"},
-  {"id": "scout", "model": "Garidian-Scout", "variant": "cinematic"},
+  {"id": "warbird", "model": "Garidian-Warbird-Cinematic", "variant": "cinematic"},
+  {"id": "scout", "model": "Garidian-Scout-Cinematic", "variant": "cinematic", "scale": 0.356},
   {"id": "pop1", "position": [-2.501, 3.073, -74.52], "burst": {"start": 6.18, "radius": 3.2, "life": 0.8, "puffs": 22, "sparks": 60, "seed": 3, "brightness": 1.6, "drift": [0.588, 0.985, -5.429]}},
   {"id": "pop2", "position": [-6.679, 3.108, -75.236], "burst": {"start": 6.4, "radius": 4.2, "life": 0.9, "puffs": 26, "sparks": 80, "seed": 8, "brightness": 1.8, "drift": [0.588, 0.985, -5.429]}},
   {"id": "blast", "position": [-3.793, 3.057, -78.053], "burst": {"start": 6.55, "radius": 21, "life": 4.6, "puffs": 120, "sparks": 900, "seed": 21, "brightness": 1.15, "drift": [0.294, 0.492, -2.715]}},

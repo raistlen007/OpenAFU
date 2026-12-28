@@ -6,7 +6,7 @@
   "faction": "Chodak",
   "class": "Set",
   "replaces": [],
-  "length_m": 2.3,
+  "length_m": 13.2,
   "credit": "Drawn from scratch for OpenAFU.",
   "variants": { "cinematic": { "file": "cinematic.glb", "lods": [ { "lod": 0 } ] } },
   "fit": { "mode": "original_length" },

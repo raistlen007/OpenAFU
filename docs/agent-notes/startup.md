@@ -14,5 +14,6 @@
 
 ## Native (src/platform/game.cpp run_startup)
 - First start only: legaleze.spr (Esc skips), teaser.fvf, title.fvf (each skippable with Esc), then the away screen (save from openafu.ini) — the bridge was not native yet at the time (it is since 2026-12-06).
+- With New Cutscenes, set 0 is drawn from `Enhancements/Cinematics/legaleze.json` (letters only; the sprite still runs and keeps the time). Set 1 is the original's. The original picture shows if the scene cannot be drawn, or if a language pack has its own `legaleze.spr`. `AFU_LEGALSHOTS` then also saves `prefix_new_<ms>.bmp`.
 - openafu.ini `startup=off` skips it. Tests: AFU_NOSTARTUP, AFU_LEGALSKIP=<ms>, AFU_LEGALSHOTS="prefix:ms,…", AFU_LEGALTRACE.
 - Checked against the harness pictures every 0.5 s: same pictures in the same order; set 1 runs ~9 s natively vs ~10.5 s in the 50-MIPS harness (machine speed, as with walking).

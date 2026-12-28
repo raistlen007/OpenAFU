@@ -1,0 +1,18 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Garidian-Scout-Cinematic",
+  "faction": "Garidian",
+  "class": "Scout",
+  "replaces": [],  // cinematics only
+  "length_m": 39.4,
+  "credit": "Star Trek Romulan Scout Ship by Dazza (@Dazza_2028729, Printables). Adapted and painted for OpenAFU under CC BY 4.0. Fan art. See README.md.",
+  "source": "https://www.printables.com/model/1815705-star-trek-romulan-scout-ship",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": { "Windows_*": 1.0, "Nacelle_*": 1.0, "Bussard_*": 1.0 },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

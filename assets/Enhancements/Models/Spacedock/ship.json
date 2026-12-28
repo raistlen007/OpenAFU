@@ -1,0 +1,19 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Spacedock",
+  "faction": "Federation",
+  "class": "Starbase",
+  "replaces": [],  // cinematics only: Tactical keeps the original model
+  "length_m": 17230,
+  "credit": "Made for OpenAFU.",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.0,
+    "Beacon": { "strength": 2.0, "pattern": "blink", "period": 2.4, "duty": 0.5 }
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

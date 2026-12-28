@@ -7,6 +7,6 @@
  "duration": 64.0,
  "aspect": "fill",
  "audio": {"source": "none"},
- "environment": {"starfield": {"count": 8000, "seed": 45, "brightness": 0.6}, "ambient": [0.02, 0.02, 0.024], "exposure": 1.0, "bloom": 0.6},
+ "environment": {"starfield": {"count": 0, "seed": 45, "brightness": 8, "drift": 17000, "depth": 200000, "shutter": 0.02}, "ambient": [0.02, 0.02, 0.024], "exposure": 1.0, "bloom": 0.6},
  "camera": {"position": [0, 0, 0], "target": [0, 0, 1000], "fov": 45, "near": 1, "far": 100000}
 }

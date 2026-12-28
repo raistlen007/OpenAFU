@@ -27,6 +27,7 @@ namespace afu::platform {
 
 struct RenderQuality {
   int samples = 4;               // MSAA (1: none)
+  int max_lines = 0;             // render_hdr: the picture's height at most, then enlarged to the rectangle (0: no limit)
   bool shadows = true;
   int shadow_size = 2048;        // shadow map (texels per side)
   float shadow_softness = 1;     // >1 smooths the shadow's edge over more of the map (slower)
@@ -77,9 +78,11 @@ struct RenderEnvironment {
   enhance::Vec3 star_travel, open_travel, open_eye;
   int star_turns = -1;           // >= 0: whole boxes flown through along +Z; the stars stand elsewhere in each new one
   enhance::Mat4 open_view;
+  enhance::Quat star_turn;       // turns the whole box
   float fade = 0, flash = 0;     // to black / to white (0..1)
   float exposure = 1;            // multiplies RenderQuality::exposure
   float bloom = 1;               // multiplies RenderQuality::bloom_strength
+  float share = 1;               // render_hdr: how much of the finished picture covers what the target shows already (a dissolve)
 };
 
 // A planet's surface painted by a shader (ModelRenderer::paint_planet): cube maps, `size` texels to a side.
@@ -127,6 +130,9 @@ struct RenderFlare {
   bool beam = false;             // a tall, soft shaft with a fan of rays instead of a star
   bool disc = false;             // a sun: a blinding disc that a planet's edge can cut, in a glare that it cannot
   float glare = 1;               // of a disc: how strong the glare is
+  bool glow = false;             // white out to size around the line from position to end, then a hem of colour, vertical wide
+                                 // (colour in display values, over the finished picture)
+  enhance::Vec3 end;
 };
 
 // A beam of light between two points (enhance::SceneBeam).
@@ -146,6 +152,23 @@ struct RenderBurst {
   int puffs = 60, sparks = 400;
   unsigned seed = 1;
   float colour[3] = {0, 0, 0};   // black: fire
+};
+
+// A beam of light (enhance::SceneRay) along a line of points, added to the picture and hidden by what stands in front of it.
+struct RenderRay {
+  std::vector<enhance::Vec3> points;
+  float soft_start = 0, soft_end = 0;  // metres over which it fades out towards its ends
+  float colour[3] = {1, 1, 1};   // linear, brightness included
+  float width = 4;               // metres
+};
+
+// Something that burns on (enhance::SceneFireball): a white core in an uneven glow, facing the camera.
+struct RenderFireball {
+  enhance::Vec3 position;
+  float colour[3] = {1, 0.36f, 0.09f};  // linear, brightness included
+  float core = 0, size = 100, rough = 0.6f;  // metres, metres, 0..1
+  float time = 0;                // seconds
+  float seed = 0;                // another fire's flames
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
@@ -202,8 +225,6 @@ class ModelRenderer {
   PlanetSurface paint_planet(const std::string& source, int size, const enhance::Vec3& seed, float features, const std::vector<enhance::ScenePlanet::Close>& close,
                              float light_range, std::string& error);
   void delete_surface(PlanetSurface& s);
-  // The picture in a framebuffer's rectangle as a texture. old: one to use again (0: none).
-  unsigned hold_picture(unsigned fbo, int x, int y, int w, int h, unsigned old);
   // A backdrop's shader (its contract is in docs/agent-notes/cinematic-format.md). A handle, or -1 with error.
   int load_backdrop(const std::string& source, std::string& error);
   void delete_backdrop(int handle);
@@ -221,6 +242,11 @@ class ModelRenderer {
     std::map<std::string, float> emission;  // more levels by group pattern (cinematic tracks)
     float emission_scale = 1;
     bool shadows = true;                  // casts shadows
+    float opacity = 1;                    // of the whole model (render_hdr only)
+    float ripple = 0;                     // waves over its picture, as through running water: how far they push it (metres; render_hdr only)
+    float ripple_length = 0, ripple_period = 0;  // from crest to crest (metres), and the seconds until the next one comes by
+    // being beamed away (render_hdr only; see transporter_light.h): seconds since the start (below 0: not), a person's height in metres and the last glitter's place
+    struct Transport { float seconds = -1, opacity = 1, progress = 0, tail = 0, seed = 0, height = 1.8f; enhance::Vec3 heart; } transport;
   };
   void begin(const RenderCamera& camera, const RenderEnvironment& env, const std::vector<RenderLight>& lights);
   void add(const Instance& instance);
@@ -228,13 +254,14 @@ class ModelRenderer {
   void add(const RenderFlare& flare);  // (render_hdr only)
   void add(const RenderBeam& beam);  // (render_hdr only)
   void add(const RenderBurst& burst);  // (render_hdr only)
+  void add(const RenderRay& ray);      // (render_hdr only)
+  void add(const RenderFireball& fireball);    // (render_hdr only)
   void add(const RenderSparks& sparks);  // (render_hdr only)
   void add(const RenderFire& fire);    // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).
-  // cover: below 1 the picture is laid over the one that is there already, this much of it.
-  void render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, float cover = 1);
+  void render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q);
 
   // Tactical: draws into the framebuffer that is bound now, in its current viewport, without stars or
   // planets. game_depth: write gl_FragDepth = 1 / (distance ahead), compared GREATER (the combat's).
@@ -300,6 +327,10 @@ class ModelRenderer {
   // Drawn into target_fbo's rectangle (x, y from the bottom left).
   void draw_2d_at(unsigned target_fbo, int x, int y, int w, int h, const std::vector<Vertex2D>& tris, unsigned texture, bool rgba);
   void draw_2d(const std::vector<Vertex2D>& tris, unsigned texture, bool rgba, int viewport_w, int viewport_h);
+  // The sides of letters (texture: their coverage) that stand in the rectangle x0..y1 of the viewport and run back towards
+  // the point (vx, vy), depth times their distance from the eye; r, g, b, a as in Vertex2D.
+  void draw_sides_at(unsigned target_fbo, int x, int y, int w, int h, unsigned texture, const float rect[4], float vx, float vy, float depth,
+                     const float rgba[4]);
   unsigned texture_r8(const std::uint8_t* data, int w, int h, bool mipmaps = false);
   // The pixels of a framebuffer's rectangle, top row first, RGBA8.
   bool read_pixels(unsigned fbo, int x, int y, int w, int h, std::vector<std::uint8_t>& rgba);

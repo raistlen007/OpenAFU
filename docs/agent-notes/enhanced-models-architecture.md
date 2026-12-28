@@ -302,8 +302,8 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   `Display::play_cinematic` calls it. `SceneView` (`scene_view.*`) draws a scene at a time, for the
   game and the model viewer alike.
 - Hook in `film_by_name`, after the seen mark and the `movies` check. On any failure (scene invalid,
-  model missing, OpenGL problem) the reason is logged and the FVF plays. The FVF also plays when the
-  language pack has subtitles for that film. Game clock and trace lines stay as for the film.
+  model missing, OpenGL problem) the reason is logged and the FVF plays. A language pack's subtitles are
+  drawn over the scene (`FilmOptions::overlay`), where and as large as on the film. Game clock and trace lines stay as for the film.
 - `Display::expect_film` reads a scene's models ahead on a thread (astrogation, the holodeck's list).
 - Sound: the replaced FVF's own track, decoded whole and started with the first timed picture. The
   scene runs on `SDL_GetTicksNS`, not the audio position. `File` sounds are not played yet.
@@ -311,16 +311,28 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   Vertical sync is on while a scene plays and put back afterwards.
 - Test hooks: `AFU_FILM=warpout4.fvf` plays a film at the start; `AFU_SCENEAT=sec,...` shows only
   these times; `AFU_SCENESHOTS=prefix` saves every picture as `prefix_<n>.bmp`; `AFU_FILMSKIP` skips.
-- The warp sequences take only the shot idea, the length and the timing of the sound from the films. The
-  camera is new: one even glide per shot, at most about 20 degrees of turn a second, which ends astern of
-  the ship so that the point it warps to is already in the picture. The burst comes 0.85 s after the
-  jump, on the loudest part of the sound. The ship leaves by position and `scale.z` tracks (the bow
-  leaps, the stern follows), nacelles flare, a `flare` object is the burst.
+- The cameras follow the original films. Each film picture was matched with the model's outline to find where
+  the camera stood. Each shot's measured places and turns were then replaced by one smooth curve (least squares with
+  a penalty on third differences, about as stiff as the match with the film allows). Playing the measurements
+  themselves shakes, because each is a little off. The keys are samples of that curve, two film pictures apart: do not
+  nudge single keys, and keep the decimals (rounding to 0.1 m shows at 4K). The films (15 pictures a second, picture k at
+  (k + 0.5) / 15 s) are drawn with square pixels at 320 x 200, 45 degrees wide: `fov` 29.01 with `camera.frame` 1.6.
+  After the flash the camera comes to rest within about ten film pictures, before the burst, and the ship flies off
+  on a straight, accelerating path. In the films it is drawn out along its length as it leaves (about 2 to 4.5 times, matched picture
+  by picture like the cameras; it looks like a tilt at first sight): `enterprise.scale` does that, rising while the
+  glow hides the ship and back to 1 as it disappears. The width of the white and the blue of the engines' glow (`flare.glow`) is measured from the film too. The burst has the film's place and time.
+  Known differences: the model's proportions are not quite the film ship's, and the flight over the back of the
+  saucer (92 to 93.5 s in the title) and the start of warpout3's departure are less certain.
+- `legaleze.json` replaces the logo and the legal text at the start of the game (`Cinematics::still`, called by `run_startup`; see
+  `startup.md`).
 - `title.json` follows the television show's opening with the original film's shots and sound: a nebula, a
   galaxy with a comet, a moon and a ringed planet (backdrop shaders), the Enterprise's pass, the logo, the
-  game's own credits in the show's lettering, and the flight over the saucer. Its look is settled: plain
-  solid blue letters without a border, and no swirl in the galaxy. Its camera tracks are dense keys from a
-  generator, so change a whole shot rather than single keys.
+  game's own credits in the show's lettering, and the flight over the saucer. Its look is settled: solid
+  blue letters without a border, the logo with sides (2026-12-26), and no swirl in the galaxy. The stars follow the television titles: small, grey and many.
+  Where the camera's place or turn jumps but the sky must not (32.9 s and 83.6 s), `env.star_travel` and `env.star_turn` make up the difference;
+  after the names the sky also takes up the camera's turn over 1.5 s. Work both out again if a camera key near these times changes. Its camera tracks are dense samples of smooth
+  curves (above), so change a whole shot rather than single keys. The turn runs on unbroken from the planet to the
+  Enterprise's pass (32.9 s), although the places jump there.
 
 Not built yet:
 

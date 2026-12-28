@@ -1,4 +1,4 @@
-add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp)
+add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp film_reel.cpp cinematic_player.cpp)
 target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
 target_link_libraries(afu-glview PUBLIC afu-dos afu-enhance SDL3::SDL3)
 if(WIN32)
@@ -63,6 +63,35 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
 add_executable(openafu-modelview WIN32 model_view.cpp ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp)
 target_link_libraries(openafu-modelview PRIVATE afu-glview afu-enhance SDL3::SDL3)
+
+# Developer tool: plays the films that are drawn anew, with the original beside them (docs/agent-notes/cinematic-format.md).
+# It reads the scenes from the repository, so a changed scene needs no build. Not part of the player downloads.
+add_executable(openafu-cutscenes WIN32 cutscene_view.cpp ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp)
+target_link_libraries(openafu-cutscenes PRIVATE afu-glview afu-dos afu-enhance SDL3::SDL3)
+option(AFU_CUTSCENES_STANDALONE "openafu-cutscenes reads the scenes only from the folders beside it (to pass it on)" OFF)
+if(NOT AFU_CUTSCENES_STANDALONE)
+  target_compile_definitions(openafu-cutscenes PRIVATE AFU_SOURCE_ENHANCEMENTS="${PROJECT_SOURCE_DIR}/assets/Enhancements")
+endif()
+add_dependencies(openafu-cutscenes openafu-modelview)  # both use font_antonio_mv.cpp: made once
+# A second version of the new cutscenes in the player: another checkout (a git worktree), whose scenes its own renderer draws.
+set(AFU_COMPARE_WITH "" CACHE PATH "Another OpenAFU checkout whose new cutscenes openafu-cutscenes shows beside this one's")
+set(AFU_COMPARE_NAME "OTHER" CACHE STRING "What the player calls that version")
+if(AFU_COMPARE_WITH)
+  file(GLOB AFU_COMPARE_SOURCES CONFIGURE_DEPENDS ${AFU_COMPARE_WITH}/src/enhance/*.cpp ${AFU_COMPARE_WITH}/src/platform/film_reel.cpp)
+  list(FILTER AFU_COMPARE_SOURCES EXCLUDE REGEX "_main\\.cpp$")
+  add_library(afu-compare SHARED compare/compare_scene.cpp ${AFU_COMPARE_SOURCES}
+    ${AFU_COMPARE_WITH}/src/platform/model_renderer.cpp ${AFU_COMPARE_WITH}/src/platform/scene_view.cpp)
+  target_include_directories(afu-compare PRIVATE ${AFU_COMPARE_WITH}/src/platform ${AFU_COMPARE_WITH}/src/enhance/include
+    $<TARGET_PROPERTY:SDL3::Headers,INTERFACE_INCLUDE_DIRECTORIES>)
+  target_link_libraries(afu-compare PRIVATE afu-formats)
+  target_compile_definitions(afu-compare PRIVATE AFU_COMPARE_BUILD $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+  set_target_properties(afu-compare PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+  target_link_libraries(openafu-cutscenes PRIVATE afu-compare)
+  target_compile_definitions(openafu-cutscenes PRIVATE AFU_COMPARE_NAME="${AFU_COMPARE_NAME}")
+  if(NOT AFU_CUTSCENES_STANDALONE)  # (else Enhancements-other beside the program)
+    target_compile_definitions(openafu-cutscenes PRIVATE AFU_COMPARE_ENHANCEMENTS="${AFU_COMPARE_WITH}/assets/Enhancements")
+  endif()
+endif()
 
 # The Enhancements folder (external ship models, each with its own licence and credits in its folder)
 # beside the game and the viewer, where they look for it.

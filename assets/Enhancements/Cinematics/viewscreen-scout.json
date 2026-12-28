@@ -6,14 +6,14 @@
  "duration": 64.0,
  "aspect": "fill",
  "audio": {"source": "none"},
- "environment": {"starfield": {"count": 7000, "seed": 11, "brightness": 0.9}, "ambient": [0.022, 0.024, 0.03], "exposure": 1.0, "bloom": 0.7},
+ "environment": {"starfield": {"count": 0, "seed": 11, "brightness": 8, "drift": 98000, "depth": 200000, "shutter": 0.02}, "ambient": [0.022, 0.024, 0.03], "exposure": 1.0, "bloom": 0.7},
  "lights": [
   {"id": "key", "type": "directional", "direction": [0.497, -0.678, -0.542], "colour": [1, 0.93, 0.82], "intensity": 2.2, "shadows": true},
   {"id": "fill", "type": "directional", "direction": [-0.827, -0.11, -0.551], "colour": [0.65, 0.78, 1], "intensity": 0.3},
   {"id": "rim", "type": "directional", "direction": [-0.191, -0.477, 0.858], "colour": [0.5, 0.68, 1], "intensity": 0.6}
  ],
  "objects": [
-  {"id": "ship", "model": "Garidian-Scout", "variant": "cinematic", "emission": {"Windows*": 1, "Nacelle_*": 1, "Engine_Fwd_*": 1}}
+  {"id": "ship", "model": "Garidian-Scout-Cinematic", "variant": "cinematic", "scale": 0.356, "emission": {"Windows*": 1, "Nacelle_*": 1, "Bussard_*": 1}}
  ],
  "camera": {"position": [22.754, 6.626, 49.858], "target": [-2.857, 2.653, 0.977], "fov": 19.808, "near": 0.5, "far": 2000000},
  "tracks": [

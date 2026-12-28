@@ -6,7 +6,7 @@
  "duration": 64,
  "aspect": "fill",
  "audio": {"source": "none"},
- "environment": {"starfield": {"count": 6000, "seed": 41, "brightness": 0.75}, "ambient": [0.016, 0.019, 0.022], "exposure": 1.0, "bloom": 0.34},
+ "environment": {"starfield": {"count": 0, "seed": 41, "brightness": 8, "drift": 23000, "depth": 200000, "shutter": 0.02}, "ambient": [0.016, 0.019, 0.022], "exposure": 1.0, "bloom": 0.34},
  "lights": [
   {"id": "sun", "type": "directional", "direction": [-0.45, -0.62, -0.64], "colour": [1, 0.97, 0.92], "intensity": 1.5}
  ],

@@ -11,11 +11,7 @@
   "source": "none"
  },
  "environment": {
-  "starfield": {
-   "count": 5200,
-   "seed": 10,
-   "brightness": 0.8
-  },
+  "starfield": {"count": 0, "seed": 10, "brightness": 8, "drift": 23000, "depth": 200000, "shutter": 0.02},
   "ambient": [
    0.02,
    0.02,

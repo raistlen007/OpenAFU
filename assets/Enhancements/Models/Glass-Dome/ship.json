@@ -1,0 +1,18 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Glass-Dome",
+  "faction": "Unknown",
+  "class": "Set",
+  "replaces": [],  // cinematics only
+  "length_m": 4.5,
+  "credit": "Made for OpenAFU.",
+  "variants": {
+    "set": { "file": "set.glb" },
+    "clouds": { "file": "clouds.glb" },
+    "mist": { "file": "mist.glb" },
+    "glass": { "file": "glass.glb" }
+  },
+  "cinematic": { "shadows": false, "emission_scale": 1.0 }
+}

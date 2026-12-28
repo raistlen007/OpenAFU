@@ -1,0 +1,20 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Dock-Shuttle",
+  "faction": "Federation",
+  "class": "Shuttle",
+  "replaces": [],  // cinematics only
+  "length_m": 24,
+  "credit": "Made for OpenAFU.",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.0,
+    "Nacelle_*": 1.5,
+    "Impulse_*": 1.2
+  },
+  "cinematic": { "shadows": false, "emission_scale": 1.0 }
+}

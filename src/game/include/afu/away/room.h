@@ -116,20 +116,16 @@ struct Actor {
     bool has_sound = false;
     int reference_height = 0;
     sprite::ScaledPicture::Beam sample(int now, int seed) const {
-      const auto smooth = [](float x) {
-        x = std::clamp(x, 0.f, 1.f);
-        return x*x*(3.f-2.f*x);
-      };
       // Match beamout.rac and beamin.rac, leaving one second of residual
       // glitter and a short margin before the script releases the sprite.
       // Without audio only TEFFECT and the seven dissolve steps run.
       const float seconds = float(now-start)/291.f;
       const float duration = has_sound ? (out ? 4.50f : 4.87f) : 2.55f;
       const float linger = has_sound ? 1.f : .65f;
-      const float fade_end = duration - linger - .055f;
-      const float progress = smooth((seconds-.55f)/(fade_end-.55f));
-      const float tail = std::clamp((seconds-fade_end)/linger, 0.f, 1.f);
-      return {seconds, out ? 1.f-progress : progress, progress, tail, float(seed), reference_height};
+      auto beam = sprite::ScaledPicture::Beam::at(seconds, out, duration, linger);
+      beam.seed = float(seed);
+      beam.reference_height = reference_height;
+      return beam;
     }
   };
   std::optional<Transport> transport;

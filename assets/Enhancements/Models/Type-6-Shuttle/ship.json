@@ -1,0 +1,20 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Type-6-Shuttle",
+  "faction": "Federation",
+  "class": "Type 6 shuttle",
+  "replaces": [],  // cinematics only
+  "length_m": 6,
+  "credit": "Star Trek - Type 6 shuttle by octave767 (Sketchfab). Adapted for OpenAFU under CC BY 4.0. Fan art. See README.md.",
+  "source": "https://sketchfab.com/3d-models/star-trek-type-6-shuttle-e2ca902b9115429ab20293617a9d3317",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.5
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

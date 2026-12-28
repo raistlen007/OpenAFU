@@ -46,7 +46,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "newcutscenes=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
+                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "newcutscenes=", "sceneresolution=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
                                     "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "smoothloops=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 // The values of upscaling= and crt=, by the settings' numbers.
 const char* const kUpscaling[] = {"off", "lanczos", "xbr"};
@@ -108,7 +108,10 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "planetair=")) planet_air = on("planetair=");
   else if (starts_with(line, "shipmodels=")) ship_models = on("shipmodels=");
   else if (starts_with(line, "newcutscenes=")) new_cutscenes = on("newcutscenes=");
-  else if (starts_with(line, "weaponeffects=")) weapon_effects = on("weaponeffects=");
+  else if (starts_with(line, "sceneresolution=")) {
+    const std::string v = value_of(line, "sceneresolution=");
+    scene_lines = v == "1440" ? 1440 : v == "1080" ? 1080 : v == "720" ? 720 : 0;
+  } else if (starts_with(line, "weaponeffects=")) weapon_effects = on("weaponeffects=");
   else if (starts_with(line, "newstars=")) new_stars = on("newstars=");
   else if (starts_with(line, "smoothframes=")) smooth_frames = on("smoothframes=");
   else if (starts_with(line, "modeltextures=")) {
@@ -189,6 +192,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("newcutscenes=", new_cutscenes, d.new_cutscenes);
   onoff("newstars=", new_stars, d.new_stars);
   onoff("smoothframes=", smooth_frames, d.smooth_frames);
+  if (scene_lines != d.scene_lines) out.push_back("sceneresolution=" + (scene_lines ? std::to_string(scene_lines) : std::string("full")));
   if (model_textures != d.model_textures)
     out.push_back("modeltextures=" + (model_textures ? std::to_string(model_textures) : std::string("full")));
   return out;
@@ -1192,12 +1196,29 @@ void Display::expect_film(const std::string& film) {
   if (gl_ && cinematics_ && settings_.new_cutscenes) cinematics_->expect(film, settings_.model_textures);
 }
 
+bool Display::show_still(const std::string& name, double t) {
+  if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(name)) return false;
+  Cinematics::Options o;
+  o.texture_cap = settings_.model_textures;
+  o.max_lines = settings_.scene_lines;
+  return cinematics_->still(name, t, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [this] {
+    if (!save_next_.empty()) gl_->keep_next();
+    gl_->end_picture();
+    save_kept();
+  }}, o);
+}
+
+void Display::end_still() {
+  if (cinematics_) cinematics_->end_still();
+}
+
 bool Display::prepare_film(const std::string& film) {
   if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(film)) return true;
   Cinematics::Options o;
   o.texture_cap = settings_.model_textures;
+  o.max_lines = settings_.scene_lines;
   o.samples = settings_.antialiasing;
-  return cinematics_->prepare(film, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [] {}, {}}, o);
+  return cinematics_->prepare(film, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [] {}}, o);
 }
 
 bool Display::prepare_viewer(const std::string& picture) {
@@ -1214,6 +1235,7 @@ FilmResult Display::play_cinematic(const std::string& film, const std::vector<st
   if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(film)) return {};
   Cinematics::Options o;
   o.texture_cap = settings_.model_textures;
+  o.max_lines = settings_.scene_lines;
   o.samples = settings_.antialiasing;
   const char* shots = SDL_getenv("AFU_SCENESHOTS");  // tests: every picture as prefix_<n>.bmp (the first two come before the clock starts)
   int shown = 0;
@@ -1221,11 +1243,6 @@ FilmResult Display::play_cinematic(const std::string& film, const std::vector<st
     if (shots) save_next_ = std::string(shots) + "_" + std::to_string(shown++) + ".bmp";
     if (!save_next_.empty()) gl_->keep_next();
     gl_->end_picture();
-    save_kept();
-  }, [&](const std::uint32_t* rgb) {
-    if (shots) save_next_ = std::string(shots) + "_" + std::to_string(shown++) + ".bmp";
-    if (!save_next_.empty()) gl_->keep_next();
-    present(rgb, 320, 200);
     save_kept();
   }};
   return cinematics_->play(window_, film, bytes, device, screen, o, options);

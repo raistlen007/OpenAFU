@@ -1,0 +1,21 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Chodak-Hall",
+  "faction": "Unknown",
+  "class": "Set",
+  "replaces": [],  // cinematics only
+  "length_m": 9,
+  "credit": "Made for OpenAFU.",
+  "variants": {
+    "figure": { "file": "figure.glb" },
+    "shadow": { "file": "shadow.glb" },
+    "hall": { "file": "hall.glb" },
+    "liquid": { "file": "liquid.glb" },
+    "floor": { "file": "floor.glb" },
+    "mist": { "file": "mist.glb" }
+  },
+  "emission": { "Skin_light": 1.0, "Arm_light": 1.0, "Eyes": 1.0 },
+  "cinematic": { "shadows": false, "emission_scale": 1.0 }
+}

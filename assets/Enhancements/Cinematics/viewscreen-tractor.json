@@ -6,15 +6,15 @@
  "duration": 64.0,
  "aspect": "fill",
  "audio": {"source": "none"},
- "environment": {"starfield": {"count": 7000, "seed": 37, "brightness": 0.9}, "ambient": [0.026, 0.028, 0.034], "exposure": 1.0, "bloom": 0.7},
+ "environment": {"starfield": {"count": 0, "seed": 37, "brightness": 8, "drift": 71000, "depth": 200000, "shutter": 0.02}, "ambient": [0.026, 0.028, 0.034], "exposure": 1.0, "bloom": 0.7},
  "lights": [
   {"id": "key", "type": "directional", "direction": [0.472, -0.644, -0.601], "colour": [1, 0.94, 0.85], "intensity": 1.9, "shadows": true},
   {"id": "fill", "type": "directional", "direction": [-0.843, 0.105, -0.527], "colour": [0.65, 0.78, 1], "intensity": 0.35},
   {"id": "rim", "type": "directional", "direction": [-0.287, -0.575, 0.766], "colour": [0.5, 0.68, 1], "intensity": 0.6}
  ],
  "objects": [
-  {"id": "ship", "model": "Garidian-Warbird", "variant": "cinematic", "emission": {}},
-  {"id": "scout", "model": "Garidian-Scout", "variant": "cinematic", "rotation": [205, -6, 8]},
+  {"id": "ship", "model": "Garidian-Warbird-Cinematic", "variant": "cinematic", "emission": {}},
+  {"id": "scout", "model": "Garidian-Scout-Cinematic", "variant": "cinematic", "scale": 0.356, "rotation": [205, -6, 8]},
   {"id": "beam", "beam": {"from": "ship", "from_offset": [-8, 48, 120], "to": "scout", "style": "tractor", "colour": [0.1, 0.34, 1.0], "brightness": 1.0, "width": 5.5, "spread": 0.8}}
  ],
  "camera": {"position": [-110.499, 125.115, 1413.78], "target": [12.395, -53.163, 5.674], "fov": 23.199, "near": 7.1, "far": 2000000},

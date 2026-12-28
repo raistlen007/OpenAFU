@@ -258,20 +258,13 @@ static void cinematic_tests() {
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
   CHECK(near(float(shutter_open(sc, 1.5)), 1.45f) && shutter_open(sc, 0.01) == 0);
   CHECK(shutter_open(sc, 2.01) == 2 && near(float(shutter_open(sc, 2.5)), 2.45f));  // no streak across the cut
-  CHECK(near(float(shutter_open(sc, 1.5, 0.25)), 1.25f));
+  CHECK(near(float(shutter_open(sc, 1.5, -1, 0.25)), 1.25f));
   {
     CinematicScene per;
     CHECK(Json::parse(R"({"duration": 4, "tracks": [{"target": "env.shutter", "keys": [[0, 0.1], [2, 0.3]]}, {"target": "env.star_distant", "keys": [[0, 0.5]]}]})", bad, err) && parse_cinematic(bad, per, warn, err));
     evaluate(per, 1, st);
     CHECK(near(st.environment.shutter, 0.2f) && near(st.environment.drift_distant, 0.5f));
   }
-  // passages of the original film, by its picture numbers
-  CinematicScene fs;
-  CHECK(Json::parse(R"({"duration": 20, "film": [[30, 60], [90, 150]]})", bad, err) && parse_cinematic(bad, fs, warn, err));
-  CHECK(fs.film.size() == 2 && !fs.shows_film(29 * kFilmFrame) && fs.shows_film(30 * kFilmFrame) && fs.shows_film(59.9 * kFilmFrame) && !fs.shows_film(60 * kFilmFrame));
-  CHECK(shutter_open(fs, 60 * kFilmFrame + 0.001) == 60 * kFilmFrame);  // a new shot follows
-  for (const char* wrong : {R"({"duration": 20, "film": [[60, 30]]})", R"({"duration": 20, "film": [[30, 60], [50, 90]]})", R"({"duration": 20, "film": [[1.5, 3]]})", R"({"duration": 20, "film": [30, 60]})"})
-    CHECK(Json::parse(wrong, bad, err) && !parse_cinematic(bad, fs, warn, err));
   // beams between two moving objects, and explosions
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"a","model":"x"},{"id":"b","model":"y","position":[0,0,100]},
     {"id":"tow","beam":{"from":"a","from_offset":[0,2,0],"to":"b","colour":[0,0,1],"width":9,"style":"tractor"}},
@@ -287,6 +280,53 @@ static void cinematic_tests() {
   CHECK(near(tow_from.x, 10, 1e-3f) && near(tow_from.y, 2, 1e-3f) && near(st.place("b", {}).z, 100, 1e-3f));
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"tow","beam":{"from":"nobody"}}]})", bad, err));
   CHECK(!parse_cinematic(bad, sc, warn, err));
+  // engines flaring up, fixed to a ship; and to one that is not there
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"ship","model":"x"},
+    {"id":"glow","position":[125,0,-75],"flare":{"glow": 1, "on": "ship", "to": [0,0,-205], "vertical": 1}}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects[1].flare.glow && sc.objects[1].flare.on == "ship" && near(sc.objects[1].flare.to.z, -205));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"glow","flare":{"glow": 1, "on": "ship"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  // a beam that shoots out from one ship to another; one without an end, and one to a ship that is not there
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"a","model":"x"}, {"id":"b","model":"y"},
+    {"id":"beam","position":[1,2,3],"ray":{"on":"a","to":[4,5,6],"to_on":"b","colour":[1,0.1,0],"width":5,"end":0}}],
+    "tracks": [{"target":"beam.end","keys":[[1,0],[2,1]]}, {"target":"beam.brightness","keys":[[1,2],[2,4]]}, {"target":"beam.to","keys":[[1,[4,5,6]],[2,[4,5,8]]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects[2].kind == SceneObject::Kind::Ray && sc.objects[2].ray.on == "a" && sc.objects[2].ray.to_on == "b" && near(sc.objects[2].ray.width, 5));
+  evaluate(sc, 1.5, st);
+  CHECK(near(st.objects[2].ray.end, 0.5f) && near(st.objects[2].ray.brightness, 3) && near(st.objects[2].ray.to.z, 7));
+  // one along a bent way with soft ends, and one with a broken way
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"to":[9,0,9],"path":[[0,0,5],[4,0,9]],"soft_start":3,"soft_end":6}}],
+    "tracks": [{"target":"beam.soft_end","keys":[[1,6],[2,0]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  evaluate(sc, 1.5, st);
+  CHECK(sc.objects[0].ray.path.size() == 2 && near(sc.objects[0].ray.path[1].x, 4) && near(st.objects[0].ray.soft_start, 3) && near(st.objects[0].ray.soft_end, 3));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"to":[9,0,9],"path":[[0,5]]}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"width":5}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"to":[0,0,9],"on":"ship"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  // a fireball on a ship that grows; one without a size, and one on a ship that is not there
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"ship","model":"x"},
+    {"id":"blaze","position":[0,-7,0],"fireball":{"on":"ship","core":40,"size":200,"brightness":2,"rough":0.3}}],
+    "tracks": [{"target":"blaze.core","keys":[[1,40],[2,60]]}, {"target":"blaze.size","keys":[[1,200],[2,300]]}, {"target":"blaze.brightness","keys":[[1,2],[2,4]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  evaluate(sc, 1.5, st);
+  CHECK(sc.objects[1].kind == SceneObject::Kind::Fireball && sc.objects[1].fireball.on == "ship" && near(sc.objects[1].fireball.rough, 0.3f));
+  CHECK(near(st.objects[1].fireball.core, 50) && near(st.objects[1].fireball.size, 250) && near(st.objects[1].fireball.brightness, 3));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"blaze","fireball":{"core":40}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"blaze","fireball":{"size":40,"on":"ship"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  // solid letters, and a sky that turns
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"logo","text":{"font":"f.json","lines":[{"text":"A"}],
+    "sides":{"depth":0.5,"colour":[0,0.5,1],"vanish":[0.1,0.9]}}}],
+    "tracks": [{"target":"logo.depth","keys":[[0,0],[2,1]]}, {"target":"env.star_turn","ease":"step","keys":[[0,[0,0,0,1]],[1,[0,1,0,0]]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(near(sc.objects[0].text.depth, 0.5f) && near(sc.objects[0].text.vanish[1], 0.9f) && near(sc.objects[0].text.side[2], 1));
+  evaluate(sc, 1.5, st);
+  CHECK(near(st.objects[0].text.depth, 0.75f) && near(st.environment.star_turn.y, 1));
   // fires and lights that ride on an object
   CHECK(Json::parse(R"({"duration": 4, "lights": [{"id":"glow","type":"point","on":"base","position":[0,5,0],"intensity":10}],
     "objects": [{"id":"base","model":"x","position":[100,0,0]},
@@ -354,6 +394,91 @@ static void planet_tests() {
   CHECK(std::fabs(st.objects[1].rotation.y) > 0.5f);  // planets turn as other objects do
 }
 
+// Two shots, the second dissolving in over the first.
+static void shot_tests() {
+  Json j;
+  std::string err;
+  std::vector<std::string> warn;
+  CinematicScene sc;
+  SceneState st;
+  CHECK(Json::parse(R"({"duration": 6, "shots": [{"id": "far"}, {"id": "near", "from": 2, "dissolve": 1}], "objects": [{"id":"a","model":"x"}],
+    "environment": {"starfield": {"shutter": 0.05}}, "tracks": [
+    {"target":"camera.position","shot":"far","keys":[[0,[0,0,0]],[4,[4,0,0]]]},
+    {"target":"camera.position","shot":"near","keys":[[2,[100,0,0]],[4,[120,0,0]]]},
+    {"target":"env.fade","keys":[[0,1],[4,0]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err));
+  CHECK(sc.shot_at(1.9) == 0 && sc.shot_at(2.0) == 1 && sc.shot_at(6) == 1);
+  CHECK(near(sc.shot_share(1, 2.5), 0.5f) && sc.shot_share(1, 3.5) == 1 && sc.shot_share(0, 1) == 1);
+  evaluate(sc, 1.0, st);
+  CHECK(near(st.eye.x, 1) && near(st.environment.fade, 0.75f));
+  evaluate(sc, 2.5, st);
+  CHECK(near(st.eye.x, 105));
+  evaluate(sc, 2.5, st, 0);  // the first goes on meanwhile
+  CHECK(near(st.eye.x, 2.5f) && near(st.environment.fade, 0.375f));
+  CHECK(near(float(shutter_open(sc, 2.01)), 2.0f) && near(float(shutter_open(sc, 2.01, 0)), 1.96f));
+  CHECK(Json::parse(R"({"duration": 2, "shots": [{"id": "far"}], "tracks": [{"target":"env.fade","shot":"nowhere","keys":[[0,1]]}]})", j, err));
+  CHECK(!parse_cinematic(j, sc, warn, err) && err.find("nowhere") != std::string::npos);
+  CHECK(Json::parse(R"({"duration": 5, "shots": [{"id": "a"}, {"id": "b", "from": 1, "dissolve": 2}, {"id": "c", "from": 2}]})", j, err));
+  CHECK(!parse_cinematic(j, sc, warn, err));
+}
+
+// Shots that show the original film, between shots drawn anew.
+static void film_shot_tests() {
+  Json j;
+  std::string err;
+  std::vector<std::string> warn;
+  CinematicScene sc;
+  const double spp = 0.066666;  // as the films' heads say: a little less than a fifteenth
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 12, "aspect": "8:5",
+    "shots": [{"id": "fly"}, {"id": "crew", "from": 2.0, "film": true}, {"id": "scout", "from": 4.0, "dissolve": 1}, {"id": "end", "from": 9.0, "film": true}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  CHECK(sc.shows_film() && !sc.shots[0].film && sc.shots[1].film);
+  CHECK(sc.film_picture(2.0, 1, spp) == 30 && sc.film_picture(3.0, 1, spp) == 45);
+  // the first and last picture at the cuts, whatever the clock's rounding
+  CHECK(sc.film_picture(1.99, 1, spp) == 30 && sc.film_picture(1.99999, 0, spp) == 29);
+  CHECK(sc.film_picture(4.9999, 1, spp) == 74 && sc.film_picture(5.2, 1, spp) == 74);  // (it goes on under the dissolve)
+  CHECK(sc.film_picture(8.99999, -1, spp) == 134 && sc.film_picture(9.0, -1, spp) == 135);
+  int last = -1;  // the film never has to go back while the scene plays
+  for (double t = 0; t < 12; t += 0.001) {
+    const int k = sc.film_picture(t, sc.shot_share(sc.shot_at(t), t) < 1 ? sc.shot_at(t) - 1 : -1, spp);
+    CHECK(k >= last && k <= last + 1);
+    last = k;
+  }
+  CHECK(Json::parse(R"({"duration": 5, "shots": [{"id": "a", "film": true}, {"id": "b", "from": 1, "film": true, "dissolve": 1}]})", j, err));
+  CHECK(!parse_cinematic(j, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 5, "shots": [{"id": "a"}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && !sc.shows_film());
+
+  // a ship that decloaks, and one that casts no shadow
+  warn.clear();
+  SceneState st;
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [{"id":"bird","model":"Garidian-Warbird"}, {"id":"scout","model":"Garidian-Scout","shadows":false}],
+    "tracks": [{"target":"bird.opacity","keys":[[1,0],[3,1]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  CHECK(sc.objects[0].shadows && !sc.objects[1].shadows);
+  evaluate(sc, 0, st);
+  CHECK(st.objects[0].opacity == 0 && st.objects[1].opacity == 1);
+  evaluate(sc, 2, st);
+  CHECK(near(st.objects[0].opacity, 0.5f));
+  evaluate(sc, 4, st);
+  CHECK(st.objects[0].opacity == 1);
+
+  // waves over a model's picture
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [{"id":"bird","model":"Garidian-Warbird","ripple":{"length":120,"period":2}}, {"id":"scout","model":"Garidian-Scout"}],
+    "tracks": [{"target":"bird.ripple","keys":[[0,0],[2,6],[4,0]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  evaluate(sc, 1, st);
+  CHECK(near(st.objects[0].ripple.size, 3) && st.objects[0].ripple.length == 120 && st.objects[0].ripple.period == 2 && st.objects[1].ripple.size == 0);
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [{"id":"bird","model":"Garidian-Warbird","ripple":{"length":0}}]})", j, err) && !parse_cinematic(j, sc, warn, err));
+
+  // a figure that is beamed out
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 9, "objects": [{"id":"man","model":"Dome-Figure","transport":{"start":2,"duration":3.7,"height":1.2}}, {"id":"other","model":"Dome-Figure"}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err));
+  CHECK(sc.objects[0].transport.start == 2 && near(sc.objects[0].transport.duration, 3.7f) && sc.objects[0].transport.linger == 1 && near(sc.objects[0].transport.height, 1.2f));
+  CHECK(sc.objects[1].transport.start < 0);
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 9, "objects": [{"id":"man","model":"Dome-Figure","transport":{"duration":1.5}}]})", j, err) && !parse_cinematic(j, sc, warn, err));
+}
+
 static void title_tests() {
   Json j;
   std::string err;
@@ -386,6 +511,13 @@ static void title_tests() {
   CHECK(near(st.camera.position.x, 1.5f, 0.02f));  // the far side of the jump does not pull at it
   evaluate(sc, 2.5, st);
   CHECK(near(st.camera.position.x, 100));
+
+  // a picture narrower than the shots are made for keeps their full width; a wider one keeps the height
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 1, "camera": {"fov": 30, "frame": 1.6}})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err));
+  evaluate(sc, 0, st);
+  CHECK(near(framed_fov(st, 1.6f), 30) && near(framed_fov(st, 2.4f), 30));
+  CHECK(near(std::tan(framed_fov(st, 0.8f) / 2 / 57.29578f), 2 * std::tan(15 / 57.29578f), 0.001f));
 
   // a square A, and a B with a hole; both 1000 high
   Lettering l;
@@ -431,7 +563,7 @@ static void shipped_scene_tests() {
   const std::pair<const char*, float> films[] = {  // with the films' lengths
       {"WARPOUT1.FVF", 6.27f}, {"WARPOUT2.FVF", 8.6f}, {"WARPOUT3.FVF", 6.07f},
       {"WARPOUT4.FVF", 11.7f}, {"WARPOUT5.FVF", 9.73f}, {"TITLE.FVF", 107.46f},
-      {"ADMARRIV.FVF", 23.67f}, {"ZOOARRIV.FVF", 32.47f}, {"HO3ARRIV.FVF", 22.0f}, {"5THARRIV.FVF", 17.33f}};
+      {"ADMARRIV.FVF", 23.6667f}, {"ZOOARRIV.FVF", 32.4667f}, {"HO3ARRIV.FVF", 22.0f}, {"5THARRIV.FVF", 17.3333f}};
   for (const auto& [film, seconds] : films) {
     CinematicScene sc;
     std::vector<std::string> warn;
@@ -490,6 +622,8 @@ int main() {
   config_tests();
   cinematic_tests();
   planet_tests();
+  shot_tests();
+  film_shot_tests();
   title_tests();
   shipped_scene_tests();
   star_travel_tests();

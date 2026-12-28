@@ -12,6 +12,7 @@
 #include "afu/enhance/cinematic.h"
 #include "afu/enhance/lettering.h"
 #include "afu/enhance/ship_config.h"
+#include "film_reel.h"
 #include "model_renderer.h"
 
 namespace afu::platform {
@@ -28,6 +29,9 @@ class SceneView {
   // Lets go of the planet textures, backdrops and letters (the models stay with the renderer).
   void unload(ModelRenderer& r);
 
+  // The original film, for the shots that show it (null: they stay black). It must outlive this object or be taken away.
+  void set_film(FilmReel* film) { film_ = film; }
+
   // `travel`: the game's own ship under way, for stars with "per_warp" (the camera looks along +Z there).
   // The picture at time t into target_fbo's rectangle (x, y from the bottom left).
   void draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows = true,
@@ -43,6 +47,7 @@ class SceneView {
 
  private:
   enhance::CinematicScene scene_;
+  FilmReel* film_ = nullptr;
   std::vector<int> handles_;  // per object (-1: not a model, or missing)
   std::vector<const enhance::ShipConfig*> configs_;
   std::vector<unsigned> textures_;  // per object (planets)
@@ -57,11 +62,10 @@ class SceneView {
     float left = 0, top = 0, w = 0, h = 0;  // from the picture's middle, in its pixels
   };
   mutable std::vector<DrawnText> drawn_;
-  // the last picture of the shot before a dissolve
-  mutable unsigned held_ = 0;
-  mutable int held_event_ = -1, held_w_ = 0, held_h_ = 0;
-  void draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows, int lod,
-                 const enhance::StarTravel* travel) const;
+  // One shot (as in enhance::evaluate), covering what is there by share.
+  void draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q,
+                 bool shadows, int lod, const enhance::StarTravel* travel) const;
+  void draw_film(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h) const;
   void draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const;
 };
 
