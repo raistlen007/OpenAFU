@@ -247,12 +247,13 @@ static void cinematic_tests() {
   evaluate(sc, 0.5, st);
   CHECK(st.camera.look_at == "a");
   // stars that drift past, the warp burst and the shutter
-  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "distant": 0.8, "shutter": 0.05}},
+  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "distant": 0.8, "shutter": 0.05, "size": 0.6}},
     "objects": [{"id":"burst","flare":{"brightness": 0, "size": 0.05, "vertical": 0.9, "beam": 1}}],
     "tracks": [{"target":"env.star_travel","keys":[[0,[0,0,0]],[4,[0,0,400]]]}, {"target":"burst.brightness","keys":[[1,0],[2,8]]}],
     "events": [{"t": 2, "type": "cut"}]})", bad, err));
   CHECK(parse_cinematic(bad, sc, warn, err));
   CHECK(sc.objects.size() == 1 && sc.objects[0].kind == SceneObject::Kind::Flare && near(sc.objects[0].flare.vertical, 0.9f) && sc.objects[0].flare.beam);
+  CHECK(near(sc.environment.star_size, 0.6f));
   CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.drift_distant, 0.8f) && near(sc.environment.shutter, 0.05f));
   evaluate(sc, 1.5, st);
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
@@ -386,6 +387,13 @@ static void title_tests() {
   CHECK(near(st.camera.position.x, 1.5f, 0.02f));  // the far side of the jump does not pull at it
   evaluate(sc, 2.5, st);
   CHECK(near(st.camera.position.x, 100));
+
+  // a picture narrower than the scene is made for keeps its full width; a wider one keeps the height
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 1, "camera": {"fov": 30, "frame": 1.6}})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err));
+  evaluate(sc, 0, st);
+  CHECK(near(framed_fov(st, 1.6f), 30) && near(framed_fov(st, 2.4f), 30));
+  CHECK(near(std::tan(framed_fov(st, 0.8f) / 2 / 57.29578f), 2 * std::tan(15 / 57.29578f), 0.001f));
 
   // a square A, and a B with a hole; both 1000 high
   Lettering l;

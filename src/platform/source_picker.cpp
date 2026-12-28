@@ -828,7 +828,9 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
                 first = "Enable Smooth Textures first.";
               else
                 first = "Enable Smooth Edges under Display.";
-            } else if (name == "SCREEN")
+            } else if (name == "GENERAL")
+              first = n == "SCENE RESOLUTION" ? "Enable New Cutscenes first." : "Enable TNG Transporter first.";
+            else if (name == "SCREEN")
               first = "Enable Wide Canvas first.";
             else if (name == "PLANETS" && gs.planets)
               first = "Enable Sunlight first.";

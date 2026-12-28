@@ -524,10 +524,28 @@ uniform float u_bloom;
 uniform float u_exposure;
 uniform int u_tonemap;
 uniform float u_fade, u_flash;
+uniform bool u_enlarge;         // the scene is smaller than the picture
 in vec2 v_uv;
 out vec4 o_col;
+// Catmull-Rom over 4 x 4 texels, with bright ones held back as tone mapping will, so that lit edges stay smooth
+vec3 enlarged() {
+  ivec2 size = textureSize(u_scene, 0);
+  vec2 p = v_uv * vec2(size) - 0.5, f = fract(p);
+  ivec2 at = ivec2(floor(p));
+  vec2 w[4] = vec2[4](f * (-0.5 + f * (1.0 - 0.5 * f)), 1.0 + f * f * (1.5 * f - 2.5), f * (0.5 + f * (2.0 - 1.5 * f)), f * f * (0.5 * f - 0.5));
+  vec3 sum = vec3(0.0), low = vec3(1.0), high = vec3(0.0);
+  for (int y = 0; y < 4; ++y)
+    for (int x = 0; x < 4; ++x) {
+      vec3 c = max(texelFetch(u_scene, clamp(at + ivec2(x, y) - 1, ivec2(0), size - 1), 0).rgb, 0.0) * u_exposure;
+      c /= 1.0 + max(c.r, max(c.g, c.b));
+      sum += c * w[x].x * w[y].y;
+      if (x == 1 || x == 2) if (y == 1 || y == 2) { low = min(low, c); high = max(high, c); }
+    }
+  sum = clamp(sum, low, high);  // (no dark or bright rims beside edges)
+  return sum / max(1.0 - max(sum.r, max(sum.g, sum.b)), 1e-4) / max(u_exposure, 1e-6);
+}
 void main() {
-  vec3 c = texture(u_scene, v_uv).rgb;
+  vec3 c = u_enlarge ? enlarged() : texture(u_scene, v_uv).rgb;
   if (u_has_bloom) c += texture(u_bloom_tex, v_uv).rgb * u_bloom;
   c = tone(max(c, 0.0) * u_exposure, u_tonemap);
   c = mix(c, vec3(0.0), clamp(u_fade, 0.0, 1.0));
@@ -582,7 +600,7 @@ layout(location = 1) in vec4 a_col;     // colour x brightness, w: which corner
 uniform mat4 u_view, u_open_view, u_proj;
 uniform vec3 u_place;                   // (eye + travel) / depth, wrapped
 uniform vec3 u_back;                    // how far both moved while the shutter was open, metres
-uniform float u_depth, u_bright;
+uniform float u_depth, u_bright, u_size;
 uniform int u_distant;                  // this many of them are too far off to pass by: only the camera's turning moves them
 uniform float u_turns;                  // boxes flown through along +Z (below 0: the same stars come round again)
 uniform vec2 u_px;                      // the picture's size in pixels
@@ -606,7 +624,7 @@ void main() {
   float len = length(d);
   vec2 along = len > 1e-3 ? d / len : vec2(1.0, 0.0);
   float b = max(a_col.r, max(a_col.g, a_col.b));
-  float r = u_px.y / 1080.0 * (1.1 + 1.1 * sqrt(b)) * (1.35 - 0.6 * far);
+  float r = u_size * u_px.y / 1080.0 * (1.1 + 1.1 * sqrt(b)) * (1.35 - 0.6 * far);
   float dim = min(1.0, r / 1.0);        // thinner than a pixel: dimmer instead
   r = max(r, 1.0);
   int k = int(a_col.w + 0.5);
@@ -2677,10 +2695,14 @@ static void draw_lines(ModelRenderer::Impl& P, bool ldr) {
   gl.DepthFunc(GL_LEQUAL);
 }
 
-void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, float cover) {
+void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, int full_h, const RenderQuality& q, float cover) {
   Impl& P = *p_;
   stats_ = Stats{.gpu_ms = stats_.gpu_ms};
-  if (w <= 0 || h <= 0 || !ready_) return;
+  if (full_w <= 0 || full_h <= 0 || !ready_) return;
+  const bool smaller = q.max_lines > 0 && full_h > q.max_lines;  // the scene is drawn w x h and enlarged at the end
+  const int h = smaller ? q.max_lines : full_h;
+  const int w = smaller ? std::max(1, int((std::int64_t(full_w) * h + full_h / 2) / full_h)) : full_w;
+  P.cam.width = w, P.cam.height = h;
   bool timed = false;
   // timing: read the query from two frames ago, start this one
   if (P.queries[0] && gl.GetQueryObjectui64v) {
@@ -2733,7 +2755,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     set_mat4(P.star["u_view"], rot);
     set_mat4(P.star["u_proj"], P.cam.projection);
     gl.Uniform1f(P.star["u_warp"], P.env.warp);
-    gl.Uniform1f(P.star["u_size"], std::max(1.0f, float(h) / 900.0f) * 1.6f);
+    gl.Uniform1f(P.star["u_size"], std::max(1.0f, float(h) / 900.0f) * 1.6f * P.env.star_size);
     gl.Uniform1f(P.star["u_bright"], P.env.star_brightness * (1.0f + P.env.warp * 2.0f));
     gl.Uniform1i(P.star["u_ldr"], 0);
     gl.Disable(GL_DEPTH_TEST);
@@ -2765,6 +2787,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Uniform1i(P.drift["u_distant"], int(float(P.env.drift_count) * P.env.drift_distant + 0.5f));
     gl.Uniform1f(P.drift["u_turns"], float(P.env.star_turns));
     gl.Uniform1f(P.drift["u_bright"], P.env.star_brightness);
+    gl.Uniform1f(P.drift["u_size"], P.env.star_size);
     gl.Uniform2f(P.drift["u_px"], float(w), float(h));
     gl.Disable(GL_DEPTH_TEST);
     gl.Disable(GL_CULL_FACE);
@@ -3116,8 +3139,9 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   }
   mark("bloom");
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fbo);
-  gl.Viewport(x, y, w, h);
+  gl.Viewport(x, y, full_w, full_h);
   gl.UseProgram(P.composite.id);
+  gl.Uniform1i(P.composite["u_enlarge"], smaller ? 1 : 0);
   gl.Uniform1i(P.composite["u_scene"], 0);
   gl.Uniform1i(P.composite["u_bloom_tex"], 1);
   gl.Uniform1i(P.composite["u_has_bloom"], bloom ? 1 : 0);

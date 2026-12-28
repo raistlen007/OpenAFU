@@ -759,10 +759,9 @@ static int session(int argc, char** argv) {
     }
     g.sound_device = g.voice ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
   }
-  // whether one of the opening films is to play, as a new scene where there is one (a film with subtitles stays the film)
+  // whether one of the opening films is to play, as a new scene where there is one
   auto opening_film = [&](const char* film) {
-    return startup_on && !g.started && !SDL_getenv("AFU_NOSTARTUP") && g.movies_on && find_game_file(folders, film) &&
-           (!g.text_on || afu::language::pack.subtitles(film).empty());
+    return startup_on && !g.started && !SDL_getenv("AFU_NOSTARTUP") && g.movies_on && find_game_file(folders, film);
   };
   SDL_AudioStream* voice = g.voice;
   if (voice) SDL_ClearAudioStream(voice);
@@ -1183,11 +1182,14 @@ static int session(int argc, char** argv) {
     if (skip_at >= 0) opt.skip_now = [&] { return SDL_GetTicks() - film_start >= Uint64(skip_at); };
     // the language pack's subtitles (the pause menu's TEXT turns them off, as it does the captions)
     afu::FilmSubtitles subtitles(text_on ? afu::language::pack.subtitles(name) : std::vector<afu::Subtitle>{}, folders, r.palette, g.display.enhanced());
-    if (subtitles) opt.overlay_changed = [&](std::uint64_t ms) { return subtitles.at(ms); };
+    if (subtitles) {
+      opt.overlay_changed = [&](std::uint64_t ms) { return subtitles.at(ms); };
+      opt.overlay = [&](std::vector<std::uint8_t>& rgba, int& w, int& h) { return subtitles.picture(rgba, w, h); };
+      opt.draw_over = [&](const std::uint32_t*& p, int& w, int& h) { subtitles.draw(p, w, h); };
+    }
     watchdog->hold(true);
-    // made anew as a real-time scene, if there is one (a film with subtitles stays the film: scenes cannot show them yet)
-    afu::FilmResult res;
-    if (!subtitles) res = g.display.play_cinematic(name, *f, sound_device, opt);
+    // made anew as a real-time scene, if there is one
+    afu::FilmResult res = g.display.play_cinematic(name, *f, sound_device, opt);
     if (!res.played)
       res = afu::play_film(window, [&](const std::uint32_t* p, int w, int h) {
         if (subtitles) subtitles.draw(p, w, h);

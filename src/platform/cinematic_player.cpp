@@ -129,6 +129,7 @@ bool Cinematics::prepare(const std::string& film, const Screen& screen, const Op
   // pictures from the whole film, none of them shown: the driver sets up each shader and texture at its first use
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   for (int k = 0; k < 12; ++k) {
     const double t = scene.duration * (k + 0.5) / 12;
     if (scene.shows_film(t)) continue;
@@ -178,6 +179,7 @@ void Cinematics::draw_viewer(const std::string& picture, unsigned target_fbo, in
   if (it == viewers_.end()) return;
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   double t = double(SDL_GetTicksNS()) / 1e9;
   if (static const char* at = SDL_getenv("AFU_VIEWERAT"); at) t = std::atof(at);  // (tests: this moment)
   it->second->draw(*renderer_, std::fmod(t, std::max(0.1, it->second->scene().duration)), target_fbo, 0, 0, w, h, q, options.shadows, -1, &travel);
@@ -228,14 +230,23 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
 
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   q.steady = true;
   if (const char* k = SDL_getenv("AFU_SLOWCARD")) q.slower = float(std::atof(k));  // (tests)
   // the first picture is the slow one (the driver sets up the shaders and textures): drawn before the clock starts
   int x = 0, y = 0, pw = 0, ph = 0;
+  unsigned overlay = 0;  // the subtitle that shows now (a texture; 0: none)
   auto draw = [&](double t) {
     const unsigned target = screen.begin(w, h);
     SceneView::picture_rect(scene.aspect, w, h, x, y, pw, ph);
     view.draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, options.shadows);
+    if (overlay) {  // over the largest 4:3 screen in the middle of the window: where and as large as on the film
+      const float sw = std::min(float(w), float(h) * 4 / 3), sh = sw * 3 / 4;
+      const float x0 = (float(w) - sw) / 2, y0 = (float(h) - sh) / 2, x1 = x0 + sw, y1 = y0 + sh;
+      auto v = [](float px, float py, float u, float s) { return ModelRenderer::Vertex2D{px, py, u, s, 1, 1, 1, 1}; };
+      renderer_->draw_2d_at(target, 0, 0, w, h,
+                            {v(x0, y0, 0, 0), v(x1, y0, 1, 0), v(x0, y1, 0, 1), v(x1, y0, 1, 0), v(x1, y1, 1, 1), v(x0, y1, 0, 1)}, overlay, true);
+    }
     screen.end();
   };
   // the passages in which the original film's own picture shows: its pictures are made one after the other all along,
@@ -248,8 +259,19 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     while (have_pictures && pictures.frame() < wanted && pictures.next()) {}
   };
   auto show = [&](double t) {
+    if (film_options.overlay && film_options.overlay_changed && film_options.overlay_changed(std::uint64_t(t * 1000))) {
+      if (overlay) renderer_->delete_texture(overlay);
+      std::vector<std::uint8_t> rgba;
+      int ow = 0, oh = 0;
+      overlay = film_options.overlay(rgba, ow, oh) ? renderer_->texture_rgba(rgba.data(), ow, oh, false, true, false) : 0;
+    }
     if (have_pictures) show_film(t);
-    if (have_pictures && scene.shows_film(t)) screen.film(pictures.rgb().data());
+    if (have_pictures && scene.shows_film(t)) {
+      const std::uint32_t* rgb = pictures.rgb().data();
+      int fw = 320, fh = 200;
+      if (film_options.draw_over) film_options.draw_over(rgb, fw, fh);
+      screen.film(rgb, fw, fh);
+    }
     else draw(t);
   };
   show(0);
@@ -306,6 +328,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   result.ms = (SDL_GetTicksNS() - start) / 1000000;
   if (sound) SDL_DestroyAudioStream(sound);
   SDL_GL_SetSwapInterval(interval);
+  if (overlay) renderer_->delete_texture(overlay);
   view.unload(*renderer_);
   char b[96];
   std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", shown, double(result.ms) / 1000.0);

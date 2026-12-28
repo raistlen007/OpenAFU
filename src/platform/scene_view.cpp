@@ -169,7 +169,7 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
   RenderCamera cam;
   cam.width = w;
   cam.height = h;
-  cam.fov_y = st.fov_deg * kDeg;
+  cam.fov_y = enhance::framed_fov(st, float(w) / float(h)) * kDeg;
   cam.eye = st.eye;
   cam.view = Mat4::look_at(st.eye, st.look, st.up);
   cam.projection = Mat4::perspective(cam.fov_y, float(w) / float(h), st.camera.near_m, st.camera.far_m);
@@ -181,6 +181,7 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
   env.star_count = e.star_count;
   env.star_seed = e.star_seed;
   env.star_brightness = e.star_brightness;
+  env.star_size = e.star_size;
   env.warp = e.warp;
   env.exposure = e.exposure;
   env.bloom = e.bloom;

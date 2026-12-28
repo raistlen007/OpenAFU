@@ -39,11 +39,12 @@ class Cinematics {
   struct Screen {
     std::function<unsigned(int& w, int& h)> begin;  // binds and clears the picture to draw into (w x h pixels)
     std::function<void()> end;                      // shows it
-    std::function<void(const std::uint32_t* rgb)> film;  // shows a picture of an original film (320 x 200) as the film player does
+    std::function<void(const std::uint32_t* rgb, int w, int h)> film;  // shows a picture of an original film as the film player does
   };
   struct Options {
     int texture_cap = 0;
     int samples = 4;
+    int max_lines = 0;  // RenderQuality::max_lines
     bool shadows = true;
   };
   // Puts the expected film's scene on the card and draws a few pictures of it without showing them, so that play()
