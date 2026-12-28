@@ -69,7 +69,10 @@ target_link_libraries(openafu-modelview PRIVATE afu-glview afu-enhance SDL3::SDL
 # Not part of the player downloads.
 add_executable(openafu-cutscenes WIN32 cutscene_view.cpp film_reel.cpp ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp)
 target_link_libraries(openafu-cutscenes PRIVATE afu-glview afu-dos afu-enhance SDL3::SDL3)
-target_compile_definitions(openafu-cutscenes PRIVATE AFU_SOURCE_ENHANCEMENTS="${PROJECT_SOURCE_DIR}/assets/Enhancements")
+option(AFU_CUTSCENES_STANDALONE "openafu-cutscenes reads the scenes only from the folder beside it (to pass it on)" OFF)
+if(NOT AFU_CUTSCENES_STANDALONE)
+  target_compile_definitions(openafu-cutscenes PRIVATE AFU_SOURCE_ENHANCEMENTS="${PROJECT_SOURCE_DIR}/assets/Enhancements")
+endif()
 add_dependencies(openafu-cutscenes openafu-modelview)  # both use font_antonio_mv.cpp: made once
 
 # The Enhancements folder (external ship models, each with its own licence and credits in its folder)
