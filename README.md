@@ -156,6 +156,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `planetair=on` or `off` | Not in the original: a glowing rim on planets with air |
 | `shipmodels=on` or `off` | Not in the original: ships that have a new model in the `Enhancements` folder (the Enterprise-D and the Garidian warbird) are drawn with it in space combat |
 | `newcutscenes=on` or `off` | Enhanced: films that have a new version in the `Enhancements` folder (so far the title sequence and the five warp sequences) are drawn live with the new ship models, at the window's resolution and shape and with the original's sound. Off: the original films |
+| `sceneresolution=full`, `1440`, `1080` or `720` | New cutscenes: the most lines a picture is drawn with before it is enlarged to the window. Lower values run smoother and ask less of the graphics card. Subtitles and lettering stay sharp |
 | `modeltextures=full`, `2048` or `1024` | The new ship models' largest texture size: smaller needs less graphics memory |
 | `smoothframes=on` or `off` | Not in the original: space combat drawn at the screen's refresh rate, ships and camera gliding between the game's 20 steps a second (the picture is 50 ms behind) |
 | `newstars=on` or `off` | Not in the original: space combat's stars made by OpenAFU, a whole sky that turns with the view and lights the new ship models (off: the game's own stars) |
@@ -224,6 +225,8 @@ GPL-3.0-or-later. See `LICENSE`.
 OpenAFU's own screens use the Antonio typeface by Vernon Adams (SIL Open Font License 1.1, `src/platform/assets/Antonio-OFL.txt`; the Thin, Light, Regular, SemiBold and Bold weights are in `src/platform/assets`) and stb_truetype by Sean Barrett (public domain).
 
 The Enterprise-D model in `Enhancements/Models/Enterprise-D` is "Big D" by Chris Kuhn (Kuhn Industries), [Blend Swap #81407](https://www.blendswap.com/blends/view/81407), adapted under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial fan art, under its own licence (not the GPL), with its credits and changes in that folder's `README.md`. The Garidian warbird in `Enhancements/Models/Garidian-Warbird` is ["Star Trek - D'Deridex Class Warbird"](https://sketchfab.com/3d-models/star-trek-dderidex-class-warbird-4cd1e185eaa645b2ad3eeae31d0c5d0d) by [Wholock](https://sketchfab.com/wholock) on Sketchfab, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and modified for OpenAFU: recolored as the game's Garidian warbird, with new detail maps, dimmer lights and a slightly blunted beak. The Romulan warbird in `Enhancements/Models/Romulan-Warbird` is the same model by Wholock, under the same CC BY 4.0 licence, also modified: its green paint kept and cleaned up, a smoother head, new detail maps and lights. The full lists of changes are in those folders' `README.md` files. The Garidian scout, the asteroids and the Neutral Zone outpost were made from scratch for OpenAFU.
+
+[Scavanger](https://github.com/Scavanger) contributed to the new cutscenes: the Enterprise's flight, the camera, the light and the planet in the arrival at Allanor, the scene resolution setting, the subtitles over the new films and the cutscene player `openafu-cutscenes`.
 
 Models load with cgltf by Johannes Kuhlmann (MIT) and stb_image by Sean Barrett (public domain).
 

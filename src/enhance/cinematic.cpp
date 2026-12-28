@@ -423,6 +423,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     out.camera.fov_deg = float(cam.num("fov", 40));
     out.camera.focal_mm = float(cam.num("focal_length", 0));
     out.camera.roll_deg = float(cam.num("roll", 0));
+    out.camera.frame = float(cam.num("frame", 0));
     out.camera.near_m = float(cam.num("near", 1));
     out.camera.far_m = float(cam.num("far", 2.0e6));
   }
@@ -662,6 +663,11 @@ void evaluate(const CinematicScene& sc, double t, SceneState& st) {
   else if (c.roll_deg != 0) up = Quat::axis_angle(dir, c.roll_deg * kDeg).rotate(up);
   st.up = up;
   st.fov_deg = c.focal_mm > 0 ? 2.0f * std::atan(24.0f / (2.0f * c.focal_mm)) / kDeg : c.fov_deg;
+}
+
+float framed_fov(const SceneState& st, float aspect) {
+  if (st.camera.frame <= 0 || aspect <= 0 || aspect >= st.camera.frame) return st.fov_deg;
+  return 2 * std::atan(std::tan(st.fov_deg * kDeg / 2) * st.camera.frame / aspect) / kDeg;
 }
 
 void events_between(const CinematicScene& scene, double from, double to, std::vector<const SceneEvent*>& out) {

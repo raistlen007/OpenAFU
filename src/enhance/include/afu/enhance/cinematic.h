@@ -202,6 +202,7 @@ struct SceneCamera {
   Quat orientation;              // looks along its +Z with +Y up, like a ship
   std::string follow;            // object id: position is in that object's frame
   float fov_deg = 40;            // vertical
+  float frame = 0;               // >0: the shape (width / height) the scene is composed for; narrower pictures show more above and below
   float focal_mm = 0;            // >0: overrides fov with a 36 x 24 mm camera's focal length
   float roll_deg = 0;
   float near_m = 1, far_m = 2.0e6f;
@@ -301,6 +302,8 @@ struct SceneState {
 bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
 bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
 void evaluate(const CinematicScene& scene, double t, SceneState& out);
+// The vertical field of view (degrees) for a picture of this shape: opened up when it is narrower than camera.frame.
+float framed_fov(const SceneState& st, float aspect);
 // Events with from < t <= to (playback calls this each frame with the last and current time).
 void events_between(const CinematicScene& scene, double from, double to, std::vector<const SceneEvent*>& out);
 // The ease curve: u in 0..1 -> 0..1.

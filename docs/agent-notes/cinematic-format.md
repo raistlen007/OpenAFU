@@ -5,7 +5,10 @@ file `warpout1.json` replaces `WARPOUT1.FVF` unless `"replaces"` says otherwise.
 still decides which film plays, when it counts as seen and how long the game clock moves on.
 
 The parser and timeline are in `src/enhance/cinematic.*`. Open a scene in `openafu-modelview` to play,
-pause and scrub it. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
+pause and scrub it. `openafu-cutscenes [film]` (by Scavanger, `src/platform/cutscene_view.cpp`) lists every new film and plays
+it with the original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from
+the repository, so F5 shows an edit at once; `--game <folder>` names the game files, `--shot file.png --time t --view new|original|both`
+saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
 The five warp sequences (`warpout1.json` to `warpout5.json`) ship with the game.
 
 ## Coordinates and units
@@ -133,7 +136,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `camera.look_at`: aims at an object, and `target` is then an offset from it. Without `look_at`,
   `target` is a point. `follow`: the camera rides with an object, and `position` and `target` are in
   its frame (chase and bridge shots). `focal_length` (millimetres on a 36 × 24 mm frame) can replace
-  `fov` (vertical degrees). `orientation` (or `rotation`) turns the camera like an object instead of aiming it: it
+  `fov` (vertical degrees). `frame`: the picture's shape (width / height) the scene is composed for. In a narrower window
+  the angle opens so that its full width stays in view; a wider one shows more at the sides. `orientation` (or `rotation`) turns the camera like an object instead of aiming it: it
   looks along its own +Z with +Y up, and `target`, `look_at` and `roll` are ignored. Use it where a shot passes straight up or down.
 
 ## Pictures on the bridge's viewscreen
@@ -243,3 +247,11 @@ The parser refuses a scene with a track on an unknown object, light or property,
 a key with the wrong number of values, two objects with the same id, or no length. It gives the line
 and column for JSON errors. A refused scene is logged, and the game plays the original film instead.
 Unknown ease names, aspects and light types give warnings, and the scene still plays.
+
+## The arrival at Allanor (`admarriv.json`)
+
+By Scavanger, except the moon and the stars. The camera flies past in a straight line at an even speed and turns after the ship.
+Its turn was measured from the original's stars, its way from the edges of planet and moon. The scene keeps the camera at the
+origin: `sky.progress` moves the eye past the planet in `Backdrops/allanor.glsl`, in radii of the planet, and the ship's track is
+relative to the camera. The ship was fitted by its extents, with place and attitude as smooth curves.
+`Planets/allanor.glsl` is the same planet for `chodesc.json` and `viewscreen-allanor.json`.

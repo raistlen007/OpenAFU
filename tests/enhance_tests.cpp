@@ -388,6 +388,13 @@ static void title_tests() {
   evaluate(sc, 2.5, st);
   CHECK(near(st.camera.position.x, 100));
 
+  // a picture narrower than the scene is made for keeps its full width; a wider one keeps the height
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 1, "camera": {"fov": 30, "frame": 1.6}})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err));
+  evaluate(sc, 0, st);
+  CHECK(near(framed_fov(st, 1.6f), 30) && near(framed_fov(st, 2.4f), 30));
+  CHECK(near(std::tan(framed_fov(st, 0.8f) / 2 / 57.29578f), 2 * std::tan(15 / 57.29578f), 0.001f));
+
   // a square A, and a B with a hole; both 1000 high
   Lettering l;
   CHECK(Json::parse(R"({"format":"openafu-lettering","styles":{"name":{"space":100,"tracking":50}},"kerning":{"AB":-50,"A B":-100},"glyphs":{
