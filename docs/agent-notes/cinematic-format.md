@@ -26,7 +26,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   "name": "Warp out 1",
   "replaces": ["warpout1.fvf"],           // films replaced (default: <file name>.fvf)
   "duration": 9.6,                        // seconds (default: the last key or event)
-  "aspect": "fill",                       // fill (whole window), 4:3, 16:9, 1.85:1, 2.39:1 (bars around)
+  "aspect": "fill",                       // fill (whole window), 4:3, 8:5, 16:9, 1.85:1, 2.39:1 (bars around)
   "audio": { "source": "film" },          // film: the replaced FVF's own sound; file: {"file": "x.wav"}; none
   "film": [[316, 471], [652, 742]],       // passages that stay the original film (left out: none; below)
   "environment": {
@@ -94,11 +94,27 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
     and `bands` (2 to 24 of `{ "at": 0.5, "colour": [r, g, b], "cover": 0.3 }` from one edge, 0, to the other, 1, the way the axis points).
 - A model's `opacity` (animated, 1 if left out) lets a cloaked ship fade in: the finished picture with it is laid over the one
   without it, so nothing inside the ship shows through. While it is between 0 and 1 the whole scene is drawn once more for each such model.
+- `"ripple": { "size": 0, "length": 90, "period": 1.6 }` of a model: waves over its picture, as through running water, for a cloak going up or down. `size` (metres
+  at the ship's middle, tracked as `<object>.ripple`) is how far they push the picture, `length` the way from crest to crest, `period` the seconds until the next
+  one comes by; they run in towards the ship's middle. The ship is drawn by itself and laid over the scene, so the stars and other ships stay still. All of it
+  counts as being as far away as its middle: nothing should fly between its parts while `size` is above 0.
+- `"transport": { "start": 20.2, "duration": 3.7, "linger": 1, "height": 1, "heart": [x, y, z], "seed": 0 }` of a model: it is beamed out from `start` on (seconds), with the light of the
+  game's own new transporter (`transporter_light.h`, one shader for both). `duration` is all of it, and for the last `linger` seconds only glitter is left, about the point `heart` (in the
+  model's axes). `height` (metres) sets how close and how fast the threads of light are: a standing person's, less for one seen foreshortened. The curtain keeps to the model's outline. Like `ripple`,
+  it draws the model by itself, over whatever is see-through, and nothing should stand in front of it. Other things that belong to it, such as a painted shadow, need their own `opacity` track.
+- `"shadows": false`: this model casts no shadow.
+  A model with a `ripple` or a `transport` fades with its `opacity` in the same picture, without the scene being drawn again.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
   `"disc": 1` draws a sun instead: a blinding disc of radius `size` that a planet's edge cuts as it rises, in a soft glare (`brightness`,
   as far as `vertical` and `horizontal`) that lies over everything; animate the brightness with the part of the disc in sight.
+  With `"behind": 1` as well, planets and ships in front hide the glare too, so no light lies over a dark planet.
+  `"line": [[x, y, z, ox, oy, oz], ...]` (2 to 8 places in the metres of the object `on`) draws the flash of a glowing engine strip instead: light that
+  swells out of that line, `width` metres to each side (times `scale`, which can be animated). `ox, oy, oz` is the way the place faces; it fades as that turns away.
   `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
+  `"glow": 1` draws engines flaring up: a white band about the line from `position` to `to`, `size` to each side, and a hem of
+  `colour` (display values) that is `vertical` wide. It goes over the finished picture, so nothing hides it. `"on": "<object>"` fixes both ends
+  to an object: they are then in its frame, and follow its place, turn and scale.
 - `beam`: light from one object to another, such as `"beam": {"from": "warbird", "from_offset": [-8, 48, 120], "to": "scout",
   "style": "tractor", "colour": [0.1, 0.36, 1], "brightness": 1, "width": 9, "spread": 0.8}`. The offsets are in each object's own
   metres; without `from` or `to` they are places in the scene. `width` is in metres, and `spread` widens it along the way.
@@ -118,18 +134,33 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   the metres its fastest spark flies. `spread` is in degrees to each side, and `every` the seconds between a source's bursts, about. Sparks fly
   straight on and fade as they cool. Whatever stands in front hides them, but nothing stops them: put sources on torn edges and
   in open ends, and check that no plating stands within `reach` in their cone.
+- `fireball`: something that burns on, at `position`, such as `"fireball": {"on": "lab", "core": 100, "size": 400, "colour": [1, 0.3, 0.055], "brightness": 1.5, "rough": 0.35}`.
+  `core` is the radius of its white ball (0, the default: only the glow), `size` where the uneven, streaming glow ends, both in metres. `rough` (0 to 1) makes the glow more ragged.
+  `"on"` fixes the position to an object: it is then in its frame. The fireball adds its light to the picture and faces the camera; what stands in front of its middle hides it. It lights nothing by itself: put a point light beside it.
+- `ray`: a beam of light (phaser, tractor beam) from `position` to `to`, `width` metres wide. It adds its light and is hidden by what stands in
+  front of it. `"on"` fixes the near end to an object and `"to_on"` the far end (left out: the same object as `on`); each is then in its object's frame. Only the part of the way
+  from `start` to `end` (0..1) shines: track `end` to let it shoot out and `start` to let it run out. `soft_start` and `soft_end`
+  (metres, 0 at first) let the shining part fade out towards its two ends. `path` (a list of points in the near end's frame) leads the way round bends, such as along a phaser
+  array; without it the beam is straight. The beam's depth is moved 1.5 widths towards the camera, so that light on a hull does not sink into it.
+  It lights nothing by itself, so add a point light at each end.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their
   `colour` (sRGB); `env.fade` and `env.flash` do. In a line, `size` (a capital's height), `x` (the line's middle
   from the picture's middle) and `y` (the baseline from the top) are parts of the picture's height. The object's `position`
   moves the text the same way (right, up), and `scale` enlarges it about the picture's middle.
+  `"sides": { "depth": 0.62, "colour": [0.09, 0.38, 0.94], "vanish": [0, 0.93] }` makes the letters solid: their sides run back towards the
+  point `vanish` (from the picture's middle, from its top) and fade out there. `depth` is how far back, in distances from the eye at scale 1.
+  `scale` is then about that point, so the letters move away along their own sides. Track `depth` to let the sides grow.
 - `starfield.size`: how wide the stars are drawn against the usual (1). Small, faint and many is nearer the original films.
+- `starfield.soft`: 1 draws the drifting stars small and soft, many of them gray and few bright (Scavanger's films).
 - `starfield.drift`: this many stars in a box `depth` metres across around the camera. They wrap
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
   `shutter` (seconds) is open, from the camera's and the stars' real movement.
   `distant` (0 to 1, 0 if left out) is the part of them that is too far off to pass by: they only turn with the camera.
+  `distant_speed` (0 to 1, 0 if left out; tracked as `env.star_distant_speed`) lets them pass by at that part of the ship's speed instead: the slow drift of the far
+  stars at warp in the teaser.
   `per_warp` (metres a second for each warp factor, viewer scenes only) moves them straight ahead at the ship's own speed instead:
   the game eases into a new speed over about two seconds. `openafu-modelview --warp "0:5,10:9"` tries warp 5, then 9 from 10 s on.
 - `lights`: a point light's `on` names an object, and its `position` is then in that object's own axes.
@@ -188,10 +219,24 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, fires), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (models, backdrops, texts), `progress`, `sun` (3) (backdrops) |
+| `<object>` | `ripple` (models), `to` (3) (rays), `end`, `soft_start`, `soft_end` (rays), `core`, `size` (fireballs), `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, fires), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (models, backdrops, texts), `progress`, `sun` (3) (backdrops) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
-| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_distant`, `shutter`, `star_travel` (3), `background` (3), `ambient` (3) |
+| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_distant`, `star_distant_speed`, `shutter`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |
+
+## Shots
+
+`shots` is for scenes with several cameras that dissolve into one another. Each shot has an `id`, begins at `from` (the first at 0) and comes in over
+`dissolve` seconds (0 or left out: a cut), while the one before it goes on underneath; it must have come in before the next begins. A track with
+`"shot": "near"` counts only in that shot, and one without in all of them. So give the camera, and whatever else differs, a track for each shot; a single key
+sets a fixed value. Both shots are drawn in full during a dissolve, which then takes the graphics card twice as long. Drifting stars leave no streaks across a shot's start.
+
+`"film": true` makes a shot show the original film's own pictures of the same moments (scene time plus `audio.offset`), so that a film can be drawn anew in part:
+`{"id": "crew", "from": 21.0667, "film": true}`. Give `from` as the film picture's number / 15. The first and last picture are kept to the shot whichever way the
+times round (`CinematicScene::film_picture`), so no picture of a neighbouring shot flashes up at a cut. Such a shot can dissolve into one drawn anew and the other way
+round, but not into another film shot. Of the tracks only `env.fade` counts there. The film's 320 x 200 points are shown square, so use `"aspect": "8:5"`: the picture then
+keeps its shape across the cuts. If the film cannot be read, the scene does not play and the caller plays the film as usual. `FilmReel` (`src/platform/film_reel.*`) reads the
+pictures; it is the place to hand in better ones, such as those of a video pack. `openafu-modelview` has no film and shows these shots black.
 
 ## Backdrop shaders
 
@@ -199,7 +244,12 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 `p` in halves of the picture's height from its middle (y up), `dir` the way the camera looks there. The engine
 puts `kBackdropHead` (`model_renderer.cpp`) in front: the uniforms `u_size`, `u_progress`, `u_eye`, `u_view` (the camera's
 right, up and forward), `u_zoom` and `u_sun`, and the functions `n3`, `fbm`, `ridge` (noise), `stars` and `sph` (ray and
-sphere). A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
+sphere). With `#pragma lattice` in the shader, `n3` reads a table (`u_lattice`), which is much faster, and repeats every 128 units. A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
+
+A shader may also define `vec4 chart(vec2 uv)`, a map with four values from 0 to 1 that is painted once, when the scene is loaded (4096 x 4096, some 90 MB on the card),
+and read with `textureGrad(u_chart, uv, dx, dy)`. It repeats and has mipmaps, so a surface seen at a flat angle does not flicker, and it may cost far more
+than the picture could. `uv` runs from 0 to 1, and the left edge must match the right and the top the bottom: use noise that repeats (`pn` in `unity-device.glsl`).
+Take `dFdx` and `dFdy` of `uv` outside of any `if`.
 
 At 4K a backdrop runs for 8 million points a picture, so what is slow and has no fine edges belongs in a layer, painted with
 fewer pixels: `vec4 wide(vec2 p, vec3 dir)` (at most 540 rows, for gas and light) and `vec4 soft(vec2 p, vec3 dir)` (at most 1080,
@@ -238,7 +288,8 @@ its ink ends), `advance` and `bearing` (added in front, except at a line's start
 Events fire once when playback passes their time, and again after a rewind. The viewer lists them
 as they fire and marks them on the timeline. `marker` is for authors. `cut` marks a new camera shot:
 the drifting stars' streaks do not reach across it. `dissolve` (with `duration`, 1 second) lets the last picture
-before it stand still and fade over the new shot. `sound` and `music` are **(reserved)**: they do
+before it stand still and fade over the new shot. With `"before": 40` the shot before keeps moving instead: its last keys, for as long as
+the dissolve lasts, stand from second 40 on, after the scene's end, and begin with a `cut` there. The picture is drawn twice meanwhile. `sound` and `music` are **(reserved)**: they do
 not play yet. The game plays only the replaced film's own sound.
 
 ## Errors
@@ -255,3 +306,20 @@ Its turn was measured from the original's stars, its way from the edges of plane
 origin: `sky.progress` moves the eye past the planet in `Backdrops/allanor.glsl`, in radii of the planet, and the ship's track is
 relative to the camera. The ship was fitted by its extents, with place and attitude as smooth curves.
 `Planets/allanor.glsl` is the same planet for `chodesc.json` and `viewscreen-allanor.json`.
+
+## The film finale2
+
+`finale2` is drawn anew but for one shot of the original film (68.5 to 79.7 s, the captain close by). Where it dissolves, the film's pictures already hold a ghost of the old ship. Ours stands where the
+film's does, so the ghost lies under it. In the four space shots (film pictures 0 to 203, 408 to 660, 814 to 1043 and from 1174) the camera stands at the origin and only turns, and its turning was measured
+from the stars; the ship flies on straight. In the third the picture comes out of white (`env.flash`, which is mixed in as light: the film's grey to the power of 2.2). The leap at 85.5 s goes
+along the ship's own axis, up to three times stretched. The nebula (`red-nebula.glsl`) has a fixed place on the sky, and the dome (`Glass-Capsule`) is a model of our own.
+In the dome shot (188 to 421) the camera keeps still, so `Glass-Dome` is painted for that one view. The ship's reflection is a second, tiny `Enterprise-D` in front of the glass. Models that are see-through as a whole are
+drawn before glass and would punch a hole into it; with a `ripple` too small to see they are drawn last instead. The Chodak shot (637 to 814) has no reflections either: figure and hall are there twice, the second time with a
+negative `scale` below a see-through floor. He does not rise, the liquid sinks. Camera, hands and balls of light were solved from marks in 18 pictures, with his height set to 1.3 m; everything is four times as large in the
+scene, because the camera shows nothing nearer than 2 m (`near`). His arms' shadow is a flattened copy (`shadow.glb`).
+The mist is nine upright sheets that drift against one another. In the dome shot the man pushes his upper body up from the floor; his shadow is a sheared copy of him, drawn with `opacity` alone, because a model with `ripple` has one depth for all of it.
+
+## Standing pictures
+
+`legaleze.json` replaces the logo and the copyright notice at the start of the game (`"replaces": ["legaleze.spr"]`, by Scavanger). It holds letters and
+backdrops only; `Cinematics::still` draws it at the original's time, and a language pack's own picture goes before it.

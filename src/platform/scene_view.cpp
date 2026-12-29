@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The turning and soft stars, the engines' glow and the solid letters are by Scavanger.
 #include "scene_view.h"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <filesystem>
 
 #include "afu/enhance/image_io.h"
+#include "afu/sprite/render.h"
 
 namespace afu::platform {
 
@@ -129,6 +131,7 @@ void SceneView::picture_rect(const std::string& aspect, int ww, int wh, int& x, 
   x = 0, y = 0, w = ww, h = wh;
   float a = 0;
   if (aspect == "4:3") a = 4.0f / 3.0f;
+  else if (aspect == "8:5") a = 1.6f;
   else if (aspect == "16:9") a = 16.0f / 9.0f;
   else if (aspect == "1.85:1") a = 1.85f;
   else if (aspect == "2.39:1") a = 2.39f;
@@ -144,28 +147,43 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
   for (std::size_t k = 0; k < scene_.events.size(); ++k) {
     const enhance::SceneEvent& e = scene_.events[k];
     if (e.type != "dissolve" || t < e.t || t >= e.t + e.params.num("duration", 1)) continue;
-    if (held_event_ != int(k) || held_w_ != w || held_h_ != h) {
+    const double before = e.params.num("before", -1);  // where the shot before goes on in the scene's time: then it keeps moving
+    if (before >= 0) {
+      draw_shot(r, before + (t - e.t), scene_.shot_at(before + (t - e.t)), 1, target_fbo, x, y, w, h, quality, shadows, lod, travel);
+      held_ = r.hold_picture(target_fbo, x, y, w, h, held_);
+      held_event_ = -1;
+    } else if (held_event_ != int(k) || held_w_ != w || held_h_ != h) {
       draw(r, e.t - 1e-3, target_fbo, x, y, w, h, quality, shadows, lod, travel);
       held_ = r.hold_picture(target_fbo, x, y, w, h, held_);
       held_event_ = int(k), held_w_ = w, held_h_ = h;
     }
-    draw_shot(r, t, target_fbo, x, y, w, h, quality, shadows, lod, travel);
+    draw_shot(r, t, scene_.shot_at(t), 1, target_fbo, x, y, w, h, quality, shadows, lod, travel);
     const float u = float((t - e.t) / e.params.num("duration", 1)), a = 1 - u * u * (3 - 2 * u);
     auto v = [&](float px, float py) { return ModelRenderer::Vertex2D{px * float(w), py * float(h), px, 1 - py, 1, 1, 1, a}; };
     r.draw_2d_at(target_fbo, x, y, w, h, {v(0, 0), v(1, 0), v(0, 1), v(1, 0), v(1, 1), v(0, 1)}, held_, true);
     return;
   }
   held_event_ = -1;
-  draw_shot(r, t, target_fbo, x, y, w, h, quality, shadows, lod, travel);
+  const int shot = scene_.shot_at(t);
+  const float share = scene_.shot_share(shot, t);
+  const auto film = [&](int k) { return k >= 0 && scene_.shots[std::size_t(k)].film; };
+  if (film_ && scene_.shows_film())  // wound on under the other shots too: catching up at the cut would take too long
+    film_->wind_to(scene_.film_picture(t, share < 1 && film(shot - 1) ? shot - 1 : shot, film_->us_per_frame() / 1e6));
+  if (share < 1) draw_shot(r, t, shot - 1, 1, target_fbo, x, y, w, h, quality, shadows, lod, travel);
+  draw_shot(r, t, shot, share, target_fbo, x, y, w, h, quality, shadows, lod, travel);
 }
 
-void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
+void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
                           int lod, const enhance::StarTravel* travel) const {
+  if (shot >= 0 && scene_.shots[std::size_t(shot)].film) {
+    draw_film(r, t, shot, share, target_fbo, x, y, w, h);
+    return;
+  }
   RenderQuality q = quality;
   q.shadow_size = std::max(q.shadow_size, 4096);  // scenes show ships close up
   q.shadow_softness = std::max(q.shadow_softness, 1.5f);
   enhance::SceneState st;
-  enhance::evaluate(scene_, t, st);
+  enhance::evaluate(scene_, t, st, shot);
   RenderCamera cam;
   cam.width = w;
   cam.height = h;
@@ -182,6 +200,7 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
   env.star_seed = e.star_seed;
   env.star_brightness = e.star_brightness;
   env.star_size = e.star_size;
+  env.star_soft = e.star_soft;
   env.warp = e.warp;
   env.exposure = e.exposure;
   env.bloom = e.bloom;
@@ -190,10 +209,13 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
   env.drift_count = e.drift_count;
   if (e.drift_count > 0) {
     enhance::SceneState open;
-    enhance::evaluate(scene_, enhance::shutter_open(scene_, t, e.shutter), open);
+    enhance::evaluate(scene_, enhance::shutter_open(scene_, t, e.shutter, shot), open, shot);
     env.drift_depth = e.drift_depth;
     env.drift_distant = e.drift_distant;
+    env.distant_speed = e.distant_speed;
     env.star_travel = e.star_travel;
+    env.star_turn = e.star_turn;
+    env.open_turn = open.environment.star_turn;
     env.open_travel = open.environment.star_travel;
     env.open_eye = open.eye;
     env.open_view = Mat4::look_at(open.eye, open.look, open.up);
@@ -218,9 +240,11 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
   }
   // Models that are only partly there (a ship that cloaks) are laid over the picture without them, one after the other:
   // a ship is then as see-through as the scene says, whatever parts of it lie behind each other.
+  // (One with a ripple or a transport is drawn by itself anyway and laid into the same picture, behind what stands before it.)
+  const auto alone = [](const SceneObject& o) { return o.ripple.size > 0 || o.transport.start >= 0; };
   std::vector<std::size_t> faint;
   for (std::size_t i = 0; i < st.objects.size(); ++i)
-    if (const SceneObject& o = st.objects[i]; o.kind == SceneObject::Kind::Model && o.visible && o.opacity > 0 && o.opacity < 1) faint.push_back(i);
+    if (const SceneObject& o = st.objects[i]; o.kind == SceneObject::Kind::Model && o.visible && o.opacity > 0 && o.opacity < 1 && !alone(o)) faint.push_back(i);
   for (std::size_t pass = 0; pass <= faint.size(); ++pass) {
   r.begin(cam, env, lights);
   for (std::size_t i = 0; i < st.objects.size(); ++i) {
@@ -258,6 +282,54 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
       r.add(b);
       continue;
     }
+    if (o.kind == SceneObject::Kind::Ray) {
+      auto placed = [&](const enhance::Vec3& v, const std::string& on) {
+        const int k = scene_.find_object(on);
+        if (k < 0) return v;
+        const SceneObject& b = st.objects[std::size_t(k)];
+        return b.position + b.rotation.rotate({v.x * b.scale.x, v.y * b.scale.y, v.z * b.scale.z});
+      };
+      std::vector<enhance::Vec3> way{placed(o.position, o.ray.on)};
+      for (const enhance::Vec3& p : o.ray.path) way.push_back(placed(p, o.ray.on));
+      way.push_back(placed(o.ray.to, o.ray.to_on));
+      float all = 0;
+      for (std::size_t k = 1; k < way.size(); ++k) all += enhance::length(way[k] - way[k - 1]);
+      const float start = std::clamp(o.ray.start, 0.0f, 1.0f) * all, end = std::clamp(o.ray.end, 0.0f, 1.0f) * all;
+      if (end <= start) continue;
+      RenderRay ray;  // the part of the way from start to end
+      float gone = 0;
+      for (std::size_t k = 1; k < way.size(); ++k) {
+        const enhance::Vec3 step = way[k] - way[k - 1];
+        const float len = enhance::length(step);
+        if (len > 0 && gone + len > start && gone < end) {
+          if (ray.points.empty()) ray.points.push_back(way[k - 1] + step * (std::max(start - gone, 0.0f) / len));
+          ray.points.push_back(way[k - 1] + step * (std::min(end - gone, len) / len));
+        }
+        gone += len;
+      }
+      ray.soft_start = o.ray.soft_start;
+      ray.soft_end = o.ray.soft_end;
+      ray.width = o.ray.width;
+      for (int k = 0; k < 3; ++k) ray.colour[k] = o.ray.colour[k] * o.ray.brightness;
+      r.add(ray);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Fireball) {
+      RenderFireball f;
+      f.position = o.position;
+      if (const int on = scene_.find_object(o.fireball.on); on >= 0) {
+        const SceneObject& b = st.objects[std::size_t(on)];
+        f.position = b.position + b.rotation.rotate({o.position.x * b.scale.x, o.position.y * b.scale.y, o.position.z * b.scale.z});
+      }
+      for (int k = 0; k < 3; ++k) f.colour[k] = o.fireball.colour[k] * o.fireball.brightness;
+      f.core = o.fireball.core * o.scale.x;
+      f.size = o.fireball.size * o.scale.x;
+      f.rough = o.fireball.rough;
+      f.time = float(t);
+      f.seed = float(i) * 7.3f;
+      r.add(f);
+      continue;
+    }
     if (o.kind == SceneObject::Kind::Flare) {
       RenderFlare f;
       f.position = o.position;
@@ -266,10 +338,29 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
       f.vertical = o.flare.vertical * o.scale.y;
       f.horizontal = o.flare.horizontal * o.scale.x;
       f.beam = o.flare.beam;
+      f.points = int(o.flare.line.size());
+      f.width = o.flare.width * o.scale.x;
+      for (int k = 0; k < f.points; ++k) {
+        f.line[k] = st.place(o.flare.on, o.flare.line[k]);
+        const enhance::Vec3 way = st.place(o.flare.on, o.flare.line[k] + o.flare.out[k]) - f.line[k], to = cam.eye - f.line[k];
+        const float u = enhance::length(way) * enhance::length(to);
+        const float facing = u > 0 ? (way.x * to.x + way.y * to.y + way.z * to.z) / u : 1.0f;
+        f.seen[k] = std::clamp((facing + 0.25f) / 0.35f, 0.0f, 1.0f);  // (its glow still shows a little past the edge)
+      }
+      if (f.points > 1) f.position = f.line[f.points / 2];
       if (o.flare.disc) {  // the disc shines as soon as it is there; the brightness is its glare's
         f.disc = o.flare.brightness > 0;
+        f.behind = o.flare.behind;
         f.glare = o.flare.brightness;
         for (int k = 0; k < 3; ++k) f.colour[k] = f.disc ? o.flare.colour[k] : 0;
+      }
+      f.glow = o.flare.glow;
+      f.end = o.position + o.flare.to;
+      if (const int on = f.points > 1 ? -1 : scene_.find_object(o.flare.on); on >= 0) {
+        const SceneObject& b = st.objects[std::size_t(on)];
+        auto placed = [&](const enhance::Vec3& v) { return b.position + b.rotation.rotate({v.x * b.scale.x, v.y * b.scale.y, v.z * b.scale.z}); };
+        f.position = placed(f.position);
+        f.end = placed(f.end);
       }
       r.add(f);
       continue;
@@ -363,6 +454,17 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
     in.time = t;
     in.emission = o.emission;
     in.lod = lod;
+    const auto layer = std::find(faint.begin(), faint.end(), i);  // (the layer of this pass is whole here: `cover` thins it; those below it keep their own)
+    in.opacity = alone(o) || (pass > 0 && layer < faint.begin() + std::ptrdiff_t(pass - 1)) ? o.opacity : 1;
+    in.shadows = o.shadows;
+    in.ripple = o.ripple.size;
+    in.ripple_length = o.ripple.length;
+    in.ripple_period = o.ripple.period;
+    if (o.transport.start >= 0 && t >= o.transport.start) {
+      const auto b = sprite::ScaledPicture::Beam::at(float(t - o.transport.start), true, o.transport.duration, o.transport.linger);
+      if (b.tail >= 1) continue;
+      in.transport = {b.seconds, b.opacity, b.progress, b.tail, o.transport.seed, o.transport.height, o.transport.heart};
+    }
     const enhance::ModelAsset* a = r.asset(in.model);
     if (a && !o.animation.empty())
       for (std::size_t k = 0; k < a->animations.size(); ++k)
@@ -377,17 +479,41 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
     }
     r.add(in);
   }
-    r.render_hdr(target_fbo, x, y, w, h, q, pass == 0 ? 1.0f : st.objects[faint[pass - 1]].opacity);
+    r.render_hdr(target_fbo, x, y, w, h, q, (pass == 0 ? 1.0f : st.objects[faint[pass - 1]].opacity) * share);
   }
   draw_texts(r, st, target_fbo, x, y, w, h);
 }
 
+// The original film's picture that draw() has wound to: 320 x 200 square points, as the new cameras take them, in the middle.
+void SceneView::draw_film(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h) const {
+  enhance::SceneState st;
+  enhance::evaluate(scene_, t, st, shot);
+  const float light = 1 - std::clamp(st.environment.fade, 0.0f, 1.0f);
+  auto fill = [&](float x0, float y0, float x1, float y1, float c, unsigned texture) {
+    auto v = [&](float px, float py, float u, float s) { return ModelRenderer::Vertex2D{px, py, u, s, c, c, c, share}; };
+    r.draw_2d_at(target_fbo, x, y, w, h,
+                 {v(x0, y0, 0, 0), v(x1, y0, 1, 0), v(x0, y1, 0, 1), v(x1, y0, 1, 0), v(x1, y1, 1, 1), v(x0, y1, 0, 1)}, texture, true);
+  };
+  const float W = float(w), H = float(h), pw = std::min(W, H * 1.6f), ph = pw / 1.6f;
+  const unsigned picture = film_ ? film_->texture(r) : 0;
+  if (!picture || pw < W - 1 || ph < H - 1) fill(0, 0, W, H, 0, 0);
+  if (!picture) return;
+  // (a picture made for 8:5 is a point off at most, by rounding: filled)
+  if (pw >= W - 1 && ph >= H - 1) fill(0, 0, W, H, light, picture);
+  else fill((W - pw) / 2, (H - ph) / 2, (W + pw) / 2, (H + ph) / 2, light, picture);
+}
+
 void SceneView::draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const {
+  bool ahead = false;
   for (std::size_t i = 0; i < st.objects.size() && i < drawn_.size(); ++i) {
     const SceneObject& o = st.objects[i];
-    if (o.kind != SceneObject::Kind::Text || !o.visible || o.opacity <= 0 || o.scale.x <= 0) continue;
+    if (o.kind != SceneObject::Kind::Text) continue;
     DrawnText& d = drawn_[i];
+    const bool shown = o.visible && o.opacity > 0 && o.scale.x > 0;
+    // one text a picture is drawn ahead of its time: a large one takes longer than a picture may
+    if (!shown && (ahead || d.height == h)) continue;
     if (d.height != h) {
+      ahead = true;
       if (d.texture) r.delete_texture(d.texture);
       d = DrawnText{};
       d.height = h;
@@ -400,14 +526,26 @@ void SceneView::draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsi
       d.w = float(pic.w) / d.detail;
       d.h = float(pic.h) / d.detail;
     }
-    if (!d.texture) continue;
+    if (!d.texture || !shown) continue;
     // whole pixels from the middle, so a still text is as sharp as it was drawn
     const float cx = float(w / 2) + o.position.x * float(h), cy = float(h) / 2 - o.position.y * float(h);
-    const float x0 = cx + d.left * o.scale.x, y0 = cy + d.top * o.scale.y, x1 = x0 + d.w * o.scale.x, y1 = y0 + d.h * o.scale.y;
+    const bool solid = scene_.objects[i].text.depth > 0;
+    const float vx = float(w / 2) + o.text.vanish[0] * float(h), vy = o.text.vanish[1] * float(h);
+    float x0 = cx + d.left * o.scale.x, y0 = cy + d.top * o.scale.y;
+    if (solid) {  // it moves away along the lines its sides run along
+      x0 = vx + (cx + d.left - vx) * o.scale.x;
+      y0 = vy + (cy + d.top - vy) * o.scale.y;
+    }
+    const float x1 = x0 + d.w * o.scale.x, y1 = y0 + d.h * o.scale.y;
     float c[4] = {0, 0, 0, std::min(1.0f, o.opacity)};
     for (int k = 0; k < 3; ++k) {
       const float dark = o.text.colour[k] * (1 - std::clamp(st.environment.fade, 0.0f, 1.0f));
       c[k] = dark + (1 - dark) * std::clamp(st.environment.flash, 0.0f, 1.0f);
+    }
+    if (solid) {
+      const float rect[4] = {x0, y0, x1, y1}, dark = 1 - std::clamp(st.environment.fade, 0.0f, 1.0f);
+      const float side[4] = {o.text.side[0] * dark, o.text.side[1] * dark, o.text.side[2] * dark, c[3]};
+      r.draw_sides_at(target_fbo, x, y, w, h, d.texture, rect, vx, vy, o.text.depth * o.scale.x, side);
     }
     auto v = [&](float px, float py, float u, float t) { return ModelRenderer::Vertex2D{px, py, u, t, c[0], c[1], c[2], c[3]}; };
     r.draw_2d_at(target_fbo, x, y, w, h,

@@ -1,4 +1,4 @@
-add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp)
+add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp film_reel.cpp)
 target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
 target_link_libraries(afu-glview PUBLIC afu-dos afu-enhance SDL3::SDL3)
 if(WIN32)
@@ -67,7 +67,7 @@ target_link_libraries(openafu-modelview PRIVATE afu-glview afu-enhance SDL3::SDL
 # Developer tool by Scavanger: plays the films that are drawn anew, with the original beside them
 # (docs/agent-notes/cinematic-format.md). It reads the scenes from the repository, so a changed scene needs no build.
 # Not part of the player downloads.
-add_executable(openafu-cutscenes WIN32 cutscene_view.cpp film_reel.cpp ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp)
+add_executable(openafu-cutscenes WIN32 cutscene_view.cpp ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp)
 target_link_libraries(openafu-cutscenes PRIVATE afu-glview afu-dos afu-enhance SDL3::SDL3)
 option(AFU_CUTSCENES_STANDALONE "openafu-cutscenes reads the scenes only from the folder beside it (to pass it on)" OFF)
 if(NOT AFU_CUTSCENES_STANDALONE)

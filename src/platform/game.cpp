@@ -1269,6 +1269,8 @@ static int session(int argc, char** argv) {
         }
       }
       bool go = true, keeping = false, hurry_set1 = false;
+      // the logo and the legal text drawn anew, unless a language pack has its own picture
+      const bool new_card = afu::language::pack.resource("legaleze.spr").empty();
       while (go && running && !(set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped))) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -1325,9 +1327,10 @@ static int session(int argc, char** argv) {
           SDL_Surface* sf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, out.data(), 640 * 4);
           SDL_SaveBMP(sf, (shot_prefix + "_" + std::to_string(shot_at.front()) + ".bmp").c_str());
           SDL_DestroySurface(sf);
+          if (!set1 && new_card && shot_at.front() >= 0) g.display.save_next(shot_prefix + "_new_" + std::to_string(shot_at.front()) + ".bmp");
           shot_at.erase(shot_at.begin());
         }
-        g.display.present(out.data(), 640, 480);
+        if (set1 || !new_card || !g.display.show_still("legaleze.spr", double(done) / 72.8)) g.display.present(out.data(), 640, 480);
         if (!(teaser_ready && title_ready) && !set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped)) {
           const Uint64 before = SDL_GetTicks();
           if (prepare_opening("teaser.fvf", teaser_ready)) prepare_opening("title.fvf", title_ready);
@@ -1335,6 +1338,7 @@ static int session(int argc, char** argv) {
         }
         SDL_Delay(5);
       }
+      g.display.end_still();
       std::uint32_t snd;
       std::memcpy(&snd, &show.actors[0].s[afu::sprite::spr::kSound], 4);
       if (snd && sounds) sounds->free(snd);  // the music stops with the picture
