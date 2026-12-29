@@ -1,0 +1,72 @@
+{
+ "format": "openafu-cinematic",
+ "version": 1,
+ "name": "The card before the opening films",
+ "credit": "By Scavanger.",
+ "replaces": [
+  "legaleze.spr"
+ ],
+ "duration": 20,
+ "aspect": "4:3",
+ "audio": {
+  "source": "none"
+ },
+ "environment": {
+  "starfield": {
+   "count": 0
+  },
+  "ambient": [0, 0, 0],
+  "bloom": 0
+ },
+ "lights": [],
+ "objects": [
+  {
+   "id": "logo",
+   "text": {
+    "font": "tng-title.json",
+    "colour": [0.125, 0.565, 0.91],
+    "lines": [
+     {"glyph": "star", "size": 0.174, "x": -0.2344, "y": 0.25833},
+     {"glyph": "trek", "size": 0.1756, "x": 0.2938, "y": 0.39792},
+     {"glyph": "the-next-generation", "size": 0.06404, "x": -0.0073, "y": 0.48333},
+     {"text": "®", "size": 0.0215, "x": 0.579, "y": 0.43333},
+     {"text": "“A Final Unity”", "size": 0.052, "x": -0.008, "y": 0.58333},
+     {"text": "™", "size": 0.03, "x": 0.214, "y": 0.5875}
+    ]
+   }
+  },
+  {
+   "id": "legal",
+   "opacity": 0,
+   "text": {
+    "font": "tng-title.json",
+    "colour": [0.125, 0.565, 0.91],
+    "lines": [
+     {"text": "® and © 1995 Paramount Pictures.  Star Trek: The Next Generation is a registered trademark of", "style": "text", "size": 0.0193, "x": 0, "y": 0.65625},
+     {"text": "Paramount Pictures.  Spectrum HoloByte, Inc. is an authorized user.", "style": "text", "size": 0.0193, "x": 0, "y": 0.69583},
+     {"text": "Star Trek: The Next Generation Main Title, A. Courage, J. Goldsmith.", "style": "text", "size": 0.0193, "x": 0, "y": 0.75417},
+     {"text": "Copyright Bruin Music Company and Ensign Music Corp., International Rights Secured.", "style": "text", "size": 0.0193, "x": 0, "y": 0.79167},
+     {"text": "Not for broadcast transmission. All rights reserved. DO NOT DUPLICATE. MUSIC NOT FOR RENTAL.", "style": "text", "size": 0.0193, "x": 0, "y": 0.82917},
+     {"text": "It is a violation of Federal Copyright Law to synchronize this multimedia disk in the form", "style": "text", "size": 0.0193, "x": 0, "y": 0.86667},
+     {"text": "of standard music notation without the express written permission of the copyright owner.", "style": "text", "size": 0.0193, "x": 0, "y": 0.90417}
+    ]
+   }
+  }
+ ],
+ "camera": {
+  "position": [0, 0, 0],
+  "orientation": [0, 0, 0, 1],
+  "fov": 30
+ },
+ "tracks": [
+  {
+   "target": "legal.opacity",
+   "ease": "step",
+   "keys": [
+    [0, 0],
+    [4.3, 1]
+   ]
+  }
+ ],
+ "events": []
+}
