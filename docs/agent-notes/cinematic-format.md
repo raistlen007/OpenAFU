@@ -234,8 +234,9 @@ sets a fixed value. Both shots are drawn in full during a dissolve, which then t
 `"film": true` makes a shot show the original film's own pictures of the same moments (scene time plus `audio.offset`), so that a film can be drawn anew in part:
 `{"id": "crew", "from": 21.0667, "film": true}`. Give `from` as the film picture's number / 15. The first and last picture are kept to the shot whichever way the
 times round (`CinematicScene::film_picture`), so no picture of a neighbouring shot flashes up at a cut. Such a shot can dissolve into one drawn anew and the other way
-round, but not into another film shot. Of the tracks only `env.fade` counts there. The film's 320 x 200 points are shown square, so use `"aspect": "8:5"`: the picture then
-keeps its shape across the cuts. If the film cannot be read, the scene does not play and the caller plays the film as usual. `FilmReel` (`src/platform/film_reel.*`) reads the
+round, but not into another film shot. Of the tracks only `env.fade` counts there. The film's 320 x 200 points are shown square, at 8:5 in the middle
+of the window, whatever the scene's `aspect`. Keep `"aspect": "fill"` (with `camera.frame` 1.6), so that the shots drawn anew fill the window on any screen. On screens wider than 8:5, look for
+things that a `visible` track switches on or off beside the old picture: they must be out of a 32:9 picture too. If the film cannot be read, the scene does not play and the caller plays the film as usual. `FilmReel` (`src/platform/film_reel.*`) reads the
 pictures; it is the place to hand in better ones, such as those of a video pack. `openafu-modelview` has no film and shows these shots black.
 
 ## Backdrop shaders
