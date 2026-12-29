@@ -5,6 +5,7 @@
 // Pictures are drawn the way the original draws them: decoded into a buffer, then copied with colour
 // 0x0d (the blank index of the game's sprites) as transparent.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -67,6 +68,12 @@ struct ScaledPicture {
     float seconds = -1, opacity = 1, progress = 0, tail = 0, seed = 0;
     int reference_height = 0;  // room pixels for beam speed and spacing, zero follows the sprite
     explicit operator bool() const { return seconds >= 0; }
+    // `seconds` after its start: the figure fades until `linger` seconds before the end, then only glitter is left.
+    static Beam at(float seconds, bool out, float duration, float linger) {
+      const float fade_end = duration - linger - .055f, x = std::clamp((seconds - .55f) / (fade_end - .55f), 0.f, 1.f);
+      const float progress = x * x * (3.f - 2.f * x);
+      return {seconds, out ? 1.f - progress : progress, progress, std::clamp((seconds - fade_end) / linger, 0.f, 1.f)};
+    }
   } beam{};
 };
 

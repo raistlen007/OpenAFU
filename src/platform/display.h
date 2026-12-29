@@ -171,6 +171,9 @@ class Display {
   // The bridge viewer's picture made anew: starts getting its scene ready (call it every frame). True: ready, and
   // present_layers shows the scene where Layers::viewer names the picture.
   bool prepare_viewer(const std::string& picture);
+  // A standing picture made anew (Cinematics::still), shown at once; false: show the original.
+  bool show_still(const std::string& name, double t);
+  void end_still();
   // That scene is only a sky: the original picture stays in front of it (Layers::viewer's opening leaves it out).
   bool viewer_sky_only(const std::string& picture) const;
   // The ship's flight through the viewer's stars, from now on.

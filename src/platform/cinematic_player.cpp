@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The standing pictures (the logo and the notice) are by Scavanger.
 #include "cinematic_player.h"
 
 #include <algorithm>
@@ -143,6 +144,50 @@ bool Cinematics::prepare(const std::string& film, const Screen& screen, const Op
   return true;
 }
 
+bool Cinematics::still(const std::string& name, double t, const Screen& screen, const Options& options) {
+  if (still_name_ != name) {
+    end_still();
+    still_name_ = name;
+    const std::string path = library_.for_film(name);
+    enhance::CinematicScene scene;
+    std::vector<std::string> notes;
+    std::string err;
+    if (path.empty()) return false;
+    if (!enhance::read_cinematic(path, scene, notes, err)) {
+      say(err + "; the original picture is shown");
+      return false;
+    }
+    if (!ensure_renderer()) return false;
+    auto view = std::make_unique<SceneView>();
+    // (letters and backdrops only: models would have to wait for the reading thread)
+    view->load(*renderer_, scene, ships_, root_, {}, {}, notes);
+    for (const std::string& n : notes) say(n);
+    if (!notes.empty()) {
+      view->unload(*renderer_);
+      say(name + ": the original picture is shown");
+      return false;
+    }
+    still_ = std::move(view);
+    say(name + ": drawn anew");
+  }
+  if (!still_) return false;
+  RenderQuality q;
+  q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
+  int w = 0, h = 0, x = 0, y = 0, pw = 0, ph = 0;
+  const unsigned target = screen.begin(w, h);
+  SceneView::picture_rect(still_->scene().aspect, w, h, x, y, pw, ph);
+  still_->draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, false);
+  screen.end();
+  return true;
+}
+
+void Cinematics::end_still() {
+  if (still_) still_->unload(*renderer_);
+  still_.reset();
+  still_name_.clear();
+}
+
 void Cinematics::drop_prepared() {
   for (auto& [film, view] : prepared_) view->unload(*renderer_);
   prepared_.clear();
@@ -198,6 +243,11 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     return result;
   }
   if (!ensure_renderer()) return result;
+  FilmReel reel;  // the film's own pictures, if some shots show them
+  if (scene.shows_film() && !reel.open(bytes)) {
+    say(film + ": its pictures cannot be read for the new scene; the original film plays");
+    return result;
+  }
 
   // the models and textures, under a black picture
   int w = 0, h = 0;
@@ -214,6 +264,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     if (!load_scene(film, scene, options.texture_cap, *loaded)) return result;
   }
   SceneView& view = *loaded;
+  if (reel.is_open()) view.set_film(&reel);
 
   // the film's own sound, whole
   SDL_AudioStream* sound = nullptr;
@@ -329,6 +380,8 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   if (sound) SDL_DestroyAudioStream(sound);
   SDL_GL_SetSwapInterval(interval);
   if (overlay) renderer_->delete_texture(overlay);
+  view.set_film(nullptr);
+  reel.close(*renderer_);
   view.unload(*renderer_);
   char b[96];
   std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", shown, double(result.ms) / 1000.0);

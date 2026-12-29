@@ -70,15 +70,18 @@ struct RenderEnvironment {
   unsigned star_seed = 1;
   float star_brightness = 1;
   float star_size = 1;           // how wide a star is drawn, against the usual
+  bool star_soft = false;        // the drifting ones small and soft, few of them bright, as on film
   float warp = 0;                // 0..1 star streaks
   // stars the camera flies through (render_hdr): a box of them, drift_depth metres a side, around the eye. Each is
   // a streak from where it stood when the shutter opened (the `open` values) to where it stands now.
   int drift_count = 0;
   float drift_depth = 20000;
   float drift_distant = 0;       // the part of them (0..1) that is too far off to pass by
+  float distant_speed = 0;       // ... or that passes by at this part of the speed only
   enhance::Vec3 star_travel, open_travel, open_eye;
   int star_turns = -1;           // >= 0: whole boxes flown through along +Z; the stars stand elsewhere in each new one
   enhance::Mat4 open_view;
+  enhance::Quat star_turn, open_turn;  // turns the whole box, now and when the shutter opened
   float fade = 0, flash = 0;     // to black / to white (0..1)
   float exposure = 1;            // multiplies RenderQuality::exposure
   float bloom = 1;               // multiplies RenderQuality::bloom_strength
@@ -127,8 +130,16 @@ struct RenderFlare {
   float colour[3] = {1, 1, 1};   // linear, brightness included
   float size = 0.03f, vertical = 0.6f, horizontal = 0.2f;
   bool beam = false;             // a tall, soft shaft with a fan of rays instead of a star
+  int points = 0;                // above 1: light that swells out of a line of places instead
+  enhance::Vec3 line[enhance::SceneFlare::kMostLine];
+  float seen[enhance::SceneFlare::kMostLine] = {};  // how much of each place's light the camera sees
+  float width = 0;               // of that light, in metres
+  bool behind = false;           // the sun's glare is hidden by what stands in front of it, like the disc
   bool disc = false;             // a sun: a blinding disc that a planet's edge can cut, in a glare that it cannot
   float glare = 1;               // of a disc: how strong the glare is
+  bool glow = false;             // white out to size around the line from position to end, then a hem of colour, vertical wide
+                                 // (colour in display values, over the finished picture)
+  enhance::Vec3 end;
 };
 
 // A beam of light between two points (enhance::SceneBeam).
@@ -148,6 +159,23 @@ struct RenderBurst {
   int puffs = 60, sparks = 400;
   unsigned seed = 1;
   float colour[3] = {0, 0, 0};   // black: fire
+};
+
+// A beam of light (enhance::SceneRay) along a line of points, added to the picture and hidden by what stands in front of it.
+struct RenderRay {
+  std::vector<enhance::Vec3> points;
+  float soft_start = 0, soft_end = 0;  // metres over which it fades out towards its ends
+  float colour[3] = {1, 1, 1};   // linear, brightness included
+  float width = 4;               // metres
+};
+
+// Something that burns on (enhance::SceneFireball): a white core in an uneven glow, facing the camera.
+struct RenderFireball {
+  enhance::Vec3 position;
+  float colour[3] = {1, 0.36f, 0.09f};  // linear, brightness included
+  float core = 0, size = 100, rough = 0.6f;  // metres, metres, 0..1
+  float time = 0;                // seconds
+  float seed = 0;                // another fire's flames
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
@@ -223,6 +251,11 @@ class ModelRenderer {
     std::map<std::string, float> emission;  // more levels by group pattern (cinematic tracks)
     float emission_scale = 1;
     bool shadows = true;                  // casts shadows
+    float opacity = 1;                    // of the whole model (render_hdr only)
+    float ripple = 0;                     // waves over its picture, as through running water: how far they push it (metres; render_hdr only)
+    float ripple_length = 0, ripple_period = 0;  // from crest to crest (metres), and the seconds until the next one comes by
+    // being beamed away (render_hdr only; see transporter_light.h): seconds since the start (below 0: not), a person's height in metres and the last glitter's place
+    struct Transport { float seconds = -1, opacity = 1, progress = 0, tail = 0, seed = 0, height = 1.8f; enhance::Vec3 heart; } transport;
   };
   void begin(const RenderCamera& camera, const RenderEnvironment& env, const std::vector<RenderLight>& lights);
   void add(const Instance& instance);
@@ -230,6 +263,8 @@ class ModelRenderer {
   void add(const RenderFlare& flare);  // (render_hdr only)
   void add(const RenderBeam& beam);  // (render_hdr only)
   void add(const RenderBurst& burst);  // (render_hdr only)
+  void add(const RenderRay& ray);      // (render_hdr only)
+  void add(const RenderFireball& fireball);    // (render_hdr only)
   void add(const RenderSparks& sparks);  // (render_hdr only)
   void add(const RenderFire& fire);    // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
@@ -302,6 +337,10 @@ class ModelRenderer {
   // Drawn into target_fbo's rectangle (x, y from the bottom left).
   void draw_2d_at(unsigned target_fbo, int x, int y, int w, int h, const std::vector<Vertex2D>& tris, unsigned texture, bool rgba);
   void draw_2d(const std::vector<Vertex2D>& tris, unsigned texture, bool rgba, int viewport_w, int viewport_h);
+  // The sides of letters (texture: their coverage) that stand in the rectangle x0..y1 of the viewport and run back towards
+  // the point (vx, vy), depth times their distance from the eye; r, g, b, a as in Vertex2D.
+  void draw_sides_at(unsigned target_fbo, int x, int y, int w, int h, unsigned texture, const float rect[4], float vx, float vy, float depth,
+                     const float rgba[4]);
   unsigned texture_r8(const std::uint8_t* data, int w, int h, bool mipmaps = false);
   // The pixels of a framebuffer's rectangle, top row first, RGBA8.
   bool read_pixels(unsigned fbo, int x, int y, int w, int h, std::vector<std::uint8_t>& rgba);

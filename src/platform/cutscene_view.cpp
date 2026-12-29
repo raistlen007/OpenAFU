@@ -191,6 +191,7 @@ struct Player {
     if (!whole && message.empty()) message = "something in the scene is missing";
     if (!v->scene().film.empty() && bytes.empty()) message = "some passages show the original film: they need the game files";
     view = std::move(v);
+    if (in_scene.is_open()) view->set_film(&in_scene);
     return true;
   }
 

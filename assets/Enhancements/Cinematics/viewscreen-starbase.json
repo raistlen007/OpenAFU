@@ -1,0 +1,156 @@
+{
+ "format": "openafu-cinematic",
+ "version": 1,
+ "name": "Viewscreen: inside the starbase",
+ "credit": "The dock by Scavanger.",
+ "replaces": [
+  "vwstarba.spr"
+ ],
+ "duration": 4.0,
+ "aspect": "fill",
+ "audio": {
+  "source": "none"
+ },
+ "environment": {
+  "starfield": false,
+  "ambient": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "exposure": 1.0,
+  "bloom": 0.3
+ },
+ "lights": [],
+ "objects": [
+  {
+   "id": "gate",
+   "model": "Spacedock-Gate",
+   "orientation": [
+    -0.542442,
+    0,
+    0,
+    0.840094
+   ],
+   "emission": {
+    "Hall_Wall": 2.0,
+    "Hall_Floor": 2.0
+   }
+  },
+  {
+   "id": "blink1",
+   "flare": {
+    "colour": [
+     0.25,
+     0.45,
+     1
+    ],
+    "brightness": 0,
+    "size": 0.004,
+    "vertical": 0.004,
+    "horizontal": 0.004
+   },
+   "position": [
+    60,
+    720,
+    -8900
+   ]
+  },
+  {
+   "id": "blink2",
+   "flare": {
+    "colour": [
+     0.25,
+     0.45,
+     1
+    ],
+    "brightness": 0,
+    "size": 0.004,
+    "vertical": 0.004,
+    "horizontal": 0.004
+   },
+   "position": [
+    120,
+    724,
+    -8900
+   ]
+  }
+ ],
+ "camera": {
+  "position": [
+   417,
+   -150,
+   -6100
+  ],
+  "fov": 30.5,
+  "near": 60,
+  "far": 200000,
+  "orientation": [
+   0.001522,
+   0.99844,
+   0.043593,
+   -0.034866
+  ]
+ },
+ "tracks": [
+  {
+   "target": "blink1.brightness",
+   "keys": [
+    [
+     0,
+     0
+    ],
+    [
+     1.0,
+     0
+    ],
+    [
+     1.0,
+     1.0
+    ],
+    [
+     1.9,
+     1.0
+    ],
+    [
+     1.9,
+     0
+    ],
+    [
+     4.0,
+     0
+    ]
+   ]
+  },
+  {
+   "target": "blink2.brightness",
+   "keys": [
+    [
+     0,
+     0
+    ],
+    [
+     1.0,
+     0
+    ],
+    [
+     1.0,
+     1.0
+    ],
+    [
+     1.9,
+     1.0
+    ],
+    [
+     1.9,
+     0
+    ],
+    [
+     4.0,
+     0
+    ]
+   ]
+  }
+ ],
+ "events": []
+}

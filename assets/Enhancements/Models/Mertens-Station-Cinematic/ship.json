@@ -1,0 +1,21 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Mertens-Station-Cinematic",
+  "faction": "Federation",
+  "class": "Research station",
+  "replaces": [],  // cinematics only
+  "length_m": 1646,
+  "credit": "Made for OpenAFU by Scavanger.",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.0,
+    "Ember": 1.5,
+    "Reactor": 1.0,
+    "Ribs": 1.0
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

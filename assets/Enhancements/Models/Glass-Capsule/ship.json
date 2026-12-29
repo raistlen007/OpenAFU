@@ -1,0 +1,18 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Glass-Capsule",
+  "faction": "Unknown",
+  "class": "Glass dome",
+  "replaces": [],  // cinematics only
+  "length_m": 4,
+  "credit": "Made for OpenAFU by Scavanger.",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.0
+  },
+  "cinematic": { "shadows": false, "emission_scale": 1.0 }
+}

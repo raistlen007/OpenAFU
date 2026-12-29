@@ -30,6 +30,7 @@ struct Track {
   std::vector<Key> keys; // sorted by time
   int width = 0;         // numbers per key (0: text)
   bool rotation = false; // Euler degrees (3) or quaternion (4): interpolated as rotations
+  int shot = -1;         // only in this shot (-1: in all)
 };
 
 struct ScenePlanet {
@@ -78,7 +79,17 @@ struct SceneFlare {
   float vertical = 0.6f;         // the spikes' lengths, also as parts of the picture's height
   float horizontal = 0.2f;
   bool beam = false;             // the show's burst: a tall, soft shaft of light and a fan of rays, instead of a star
+  // the flash of an engine's glowing strip: light that swells out of this line (up to kMostLine places in the axes of the object
+  // `on`, in metres) instead of a round burst. `out` is the way each place faces; it fades as that turns away from the camera.
+  static constexpr int kMostLine = 8;
+  std::string on;
+  std::vector<Vec3> line, out;
+  float width = 8;               // how far the light reaches from the line, in metres (times the object's scale)
+  bool behind = false;           // a sun whose glare stays behind the planet too, as in the original films
   bool disc = false;             // a sun: `size` is its radius, brightness that of its glare
+  bool glow = false;             // engines flaring up: white out to size around a line, then a hem of colour, vertical wide;
+                                 // over everything that stands there
+  Vec3 to;                       // where the line ends, from the position
 };
 
 // A beam between two points (a phaser, a tractor beam). Each end is a point of an object (in its own axes) or of the scene.
@@ -103,6 +114,29 @@ struct SceneBurst {
   float brightness = 1;
   Vec3 drift;                    // metres a second (the ship's own way)
   float colour[3] = {0, 0, 0};   // of its gas, white where it is hottest (black: the red to yellow of fire)
+};
+
+// A beam of light between two points: a phaser, a tractor beam. What stands in front of it hides it.
+struct SceneRay {
+  float colour[3] = {1, 1, 1};
+  float brightness = 1;
+  float width = 4;               // metres
+  Vec3 to;                       // the far end (the object's position is the near one)
+  std::string on, to_on;         // the objects the near and the far end are fixed to (empty: the scene; to_on: as on)
+  float start = 0, end = 1;      // the part of the way that shines (0..1, animated as it shoots out)
+  float soft_start = 0, soft_end = 0;  // metres over which the shining part fades out towards its two ends
+  std::vector<Vec3> path;        // points the way passes between its ends, in the near end's frame (empty: straight)
+};
+
+// Something that burns on without going out (a leaking reactor, glowing wreckage): a white core in an uneven, flickering glow.
+// What stands in front of its middle hides it.
+struct SceneFireball {
+  float colour[3] = {1, 0.36f, 0.09f};  // of the glow; the core is white
+  float brightness = 1;
+  float core = 0;                // the white ball's radius, metres (0: only the glow)
+  float size = 100;              // where the glow ends, metres from the middle
+  float rough = 0.6f;            // how uneven the glow is (0..1)
+  std::string on;                // the object the position is fixed to (empty: the scene)
 };
 
 // Fire that never ends: a tongue of burning gas from a point along a direction, or a ball of it around a glowing core.
@@ -151,16 +185,20 @@ struct SceneTextLine {
   float y = 0.5f;                // the baseline, from the picture's top
 };
 
-// Flat letters over the finished picture: no light, bloom or tone mapping changes their colour.
+// Letters over the finished picture: no light, bloom or tone mapping changes their colour.
 struct SceneText {
   std::string font;              // file name in Enhancements/Fonts
   float colour[3] = {1, 1, 1};   // as shown on the screen (sRGB)
   std::vector<SceneTextLine> lines;
+  // solid letters: their sides run back towards a point of the picture and fade out there; scale is then about that point
+  float depth = 0;               // how far back, in distances from the eye at scale 1 (0: flat; can be animated)
+  float side[3] = {0, 0, 0};     // the sides' colour (sRGB)
+  float vanish[2] = {0, 0.5f};   // the point: from the picture's middle, from its top
 };
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Beam, Burst, Fire, Sparks, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Beam, Burst, Ray, Fire, Sparks, Fireball, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -175,11 +213,17 @@ struct SceneObject {
   SceneFlare flare;
   SceneBeam beam;
   SceneBurst burst;
+  SceneRay ray;
+  SceneFireball fireball;
   SceneFire fire;
   SceneSparks sparks;
   SceneBackdrop backdrop;
   SceneText text;
-  float opacity = 1;             // backdrops, texts, models (a ship that cloaks) and planets (behind thinning mist)
+  float opacity = 1;             // of models, planets (behind thinning mist), backdrops and texts
+  bool shadows = true;           // models: casts shadows (where a light has them)
+  struct Ripple { float size = 0, length = 90, period = 1.6f; } ripple;  // models: waves running in over its picture (metres, seconds)
+  // models: beamed out from `start` on (seconds), as in the transporter room; height: a standing person's, metres; heart: where the last glitter is, in its axes
+  struct Transport { float start = -1, duration = 4.5f, linger = 1, height = 1.8f, seed = 0; Vec3 heart; } transport;
 };
 
 struct SceneLight {
@@ -215,11 +259,14 @@ struct SceneEnvironment {
   unsigned star_seed = 1;
   float star_brightness = 1;
   float star_size = 1;           // how wide a star is drawn, against the usual
+  bool star_soft = false;        // the drifting ones small and soft, few of them bright, as on film
   // stars that drift past as the ship travels: a box of them this many metres deep around the camera
   int drift_count = 0;
   float drift_depth = 20000;
   float drift_distant = 0;       // the part of them (0..1) too far off to pass by: they only turn with the camera
+  float distant_speed = 0;       // ... or pass by at this part of the ship's speed, for the slow drift of a far background
   Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
+  Quat star_turn;                // how they are turned (to carry the same sky across a jump of the camera); star_travel is in their frame
   float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
   float drift_per_warp = 0;      // metres a second through the drifting stars for each warp factor of the game's own ship
   float warp = 0;                // 0..1: star streaks
@@ -233,6 +280,14 @@ struct SceneEvent {
   double t = 0;
   std::string type;              // "sound", "marker", "music", ...
   Json params;
+};
+
+// A camera shot. Shots follow one another; each may dissolve in over the one before it, which goes on meanwhile.
+struct SceneShot {
+  std::string id;
+  double from = 0;               // seconds
+  double dissolve = 0;           // seconds from `from` until only this shot shows (0: a cut)
+  bool film = false;             // shows the original film's own pictures of these moments
 };
 
 struct SceneAudio {
@@ -263,6 +318,16 @@ struct CinematicScene {
   SceneAudio audio;
   std::vector<FilmPassage> film;  // in order; the scene is drawn between them
 
+  std::vector<SceneShot> shots;   // by time (empty: the scene is one shot)
+
+  int find_shot(const std::string& id) const;
+  int shot_at(double t) const;               // the shot that has begun last (-1: the scene has none)
+  bool shows_film() const;                   // in one shot or more
+  // The original film's picture (from 0) for time t of this shot (-1: the one shot_at() gives). Never one of the shot before
+  // or after, whichever way the times round, so that none of their pictures flashes up at a cut.
+  int film_picture(double t, int shot, double seconds_per_picture) const;
+  float shot_share(int shot, double t) const;  // how much of it shows over the shot before it (0..1)
+
   // Whether the original film's picture shows at this time instead of the scene.
   bool shows_film(double t) const;
   // The largest value a track gives an object's scale (its own scale if none does).
@@ -283,7 +348,8 @@ struct StarTravel {
 // The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
 // side of a "cut" event (a new shot) or of a passage of the original film.
 // `shutter`: seconds, where a track changes it (below 0: the scene's own).
-double shutter_open(const CinematicScene& scene, double t, double shutter = -1);
+// shot: as in evaluate(); no streak reaches back over its start either.
+double shutter_open(const CinematicScene& scene, double t, double shutter = -1, int shot = -1);
 
 // The scene at one moment.
 struct SceneState {
@@ -301,7 +367,8 @@ struct SceneState {
 
 bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
 bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
-void evaluate(const CinematicScene& scene, double t, SceneState& out);
+// shot: whose tracks count (-1: the one shot_at() gives). In a dissolve the shot before is asked for by its number.
+void evaluate(const CinematicScene& scene, double t, SceneState& out, int shot = -1);
 // The vertical field of view (degrees) for a picture of this shape: opened up when it is narrower than camera.frame.
 float framed_fov(const SceneState& st, float aspect);
 // Events with from < t <= to (playback calls this each frame with the last and current time).

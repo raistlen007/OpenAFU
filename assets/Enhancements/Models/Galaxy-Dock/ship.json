@@ -1,0 +1,26 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Galaxy-Dock",
+  "faction": "Federation",
+  "class": "Galaxy",
+  "replaces": [],  // cinematics only
+  "length_m": 642,
+  "credit": "Big D by Chris Kuhn (Kuhn Industries), Blend Swap #81407. Adapted under CC BY-NC-SA 3.0. Fan art. See README.md.",
+  "source": "https://www.blendswap.com/blends/view/81407",
+  "license": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 0.6,
+    "Nacelle_*": 0.35,
+    "Bussard_*": 0.35,
+    "Deflector": 0.5,
+    "Impulse_*": 0.1,
+    "NavLight_*": { "strength": 1.0, "pattern": "blink", "period": 2.0, "duty": 0.7 },
+    "Strobe": { "strength": 1.0, "pattern": "strobe", "period": 1.6, "duty": 0.04, "flashes": 2 }
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}
