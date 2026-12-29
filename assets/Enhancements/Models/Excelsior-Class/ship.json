@@ -1,0 +1,22 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Excelsior-Class",
+  "faction": "Federation",
+  "class": "Excelsior",
+  "registry": "NCC-14232",
+  "replaces": [],  // cinematics only
+  "length_m": 469.7,
+  "credit": "Excelsior Refit USS Enterprise NCC-1701-B by Major Stress (Sketchfab). Adapted for OpenAFU under CC BY 4.0. Fan art. See README.md.",
+  "source": "https://sketchfab.com/3d-models/excelsior-refit-uss-enterprise-ncc-1701-b-76c9ccff44f04333b18a54265a09707c",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.4,
+    "Impulse_*": 0.7
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

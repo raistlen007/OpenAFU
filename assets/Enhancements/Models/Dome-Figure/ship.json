@@ -1,0 +1,16 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Dome-Figure",
+  "faction": "Unknown",
+  "class": "Figure",
+  "replaces": [],  // cinematics only
+  "length_m": 0.8,
+  "credit": "Made for OpenAFU by Scavanger.",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" },
+    "shadow": { "file": "shadow.glb" }
+  },
+  "cinematic": { "shadows": false, "emission_scale": 1.0 }
+}

@@ -1,0 +1,22 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Miranda-Class",
+  "faction": "Federation",
+  "class": "Miranda",
+  "registry": "NCC-1948",
+  "replaces": [],  // cinematics only
+  "length_m": 233.2,
+  "credit": "Miranda Class ( Miranda II Lantree Variant) by Major Stress (Sketchfab). Adapted for OpenAFU under CC BY 4.0. Fan art. See README.md.",
+  "source": "https://sketchfab.com/3d-models/miranda-class-miranda-ii-lantree-variant-00a8549581d242318e1ddcd8b7f6b328",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.4,
+    "Impulse_*": 0.7
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

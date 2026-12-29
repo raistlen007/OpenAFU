@@ -1,0 +1,29 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Spacedock-Gate",
+  "faction": "Federation",
+  "class": "Starbase gate",
+  "replaces": [],  // cinematics only: Tactical keeps the original model
+  "length_m": 4763.2,
+  "credit": "Made for OpenAFU by Scavanger.",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": {
+    "Windows_*": 1.0,
+    "Lights_*": 1.0,
+    "Hall_*": 1.0,
+    "Strip": 1.0,
+    "Rail": 1.0,
+    "Pier": 1.0,
+    // the lamps on the beam: five turns of two of the film's pictures each, running towards the gate
+    "Beam_0": { "strength": 1.0, "pattern": "blink", "period": 0.66667, "duty": 0.2, "phase": 0.6667 },
+    "Beam_1": { "strength": 1.0, "pattern": "blink", "period": 0.66667, "duty": 0.2, "phase": 0.5333 },
+    "Beam_2": { "strength": 1.0, "pattern": "blink", "period": 0.66667, "duty": 0.2, "phase": 0.4000 },
+    "Beam_3": { "strength": 1.0, "pattern": "blink", "period": 0.66667, "duty": 0.2, "phase": 0.2667 },
+    "Beam_4": { "strength": 1.0, "pattern": "blink", "period": 0.66667, "duty": 0.2, "phase": 0.1333 }
+  },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}
