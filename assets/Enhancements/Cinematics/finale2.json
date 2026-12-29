@@ -4,7 +4,7 @@
   "name": "Finale 2", "credit": "By Scavanger; the Chodak's face, blink and shadow and the flash at the jump to warp were changed for OpenAFU.",
   "replaces": ["finale2.fvf"],
   "duration": 89.33,
-  "aspect": "8:5",
+  "aspect": "fill",
   "audio": {"source": "film"},
   "environment": {"starfield": {"count": 0, "seed": 12, "brightness": 3, "drift": 34000, "depth": 200000, "shutter": 0.045}, "ambient": [0.03, 0.028, 0.036], "exposure": 1, "bloom": 0.35},
   "lights": [
