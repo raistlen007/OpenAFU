@@ -1023,6 +1023,8 @@ static int session(int argc, char** argv) {
   using Stations = afu::bridge::Stations;
   Stations station;
   SideControls sides;
+  afu::away::AutoHide auto_hide;
+  auto hide_clock = test_ticks();
   auto side_enabled = [&] { return panel && art && g.display.enhanced() && g.graphics.wide_canvas && g.graphics.side_controls; };
   auto carried_items = [&] {
     std::vector<std::int32_t> all;
@@ -3378,6 +3380,18 @@ static int session(int argc, char** argv) {
     console.configure(sv,tp.open);
     if (!console_input()) console.close();
     if (!side_input()) sides.cancel();
+    const auto hide_now = test_ticks();
+    if (!g.graphics.hide_panels) auto_hide = {};
+    else if (av) {
+      // A panel comes when the pointer leaves the room on its side, unless a box or a menu is in use, and the
+      // items stay while one is dragged.
+      const int at = av.margin(layout, mouse_x);
+      const bool open = side_input();
+      auto_hide.step(double(hide_now - hide_clock), at == 0 && (open || !auto_hide.gone(0)),
+                     (at == 1 && (open || !auto_hide.gone(1))) || sides.source >= 0);
+      for (int k = 0; k < 2; ++k) av.slide[k] = auto_hide.slide(k, av.left);
+    }
+    hide_clock = hide_now;
     configure_station();
     if (astro.open && !station.view) layout.pad = 0;
     watchdog->beat(r.room.clock, host.runner.busy(), menu_open);

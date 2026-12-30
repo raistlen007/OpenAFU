@@ -6,6 +6,8 @@ The original 640 × 480 room starts at (0, 0). Left of it, x is negative. Right 
 
 Use `sprite::Layout::bounds` to choose Room, Canvas, Left or Right. Bounds have an inclusive start and an exclusive end. Use the same placed rectangle for drawing and hit testing. A screen that wants a control in a margin must route its click before the room fallback in `game.cpp`. The margins accept floating boxes and their scroll buttons. Use `AwayView` and `ShipView` to map wide controls and room clicks back to game coordinates.
 
+`AwayView::slide` moves the side panels out towards the window's edges (`hidepanels=on`, timed by `away::AutoHide`). `AwayView::pixel` and the shader use the same offset, so clicks always meet what is drawn. `AwayView::margin` tells which side of the room a point is on, panel or not.
+
 ## Rendering
 
 The enhanced path copies the original room background and records the sorted sprite and effects pass. Scripted screen text stays in the room plane so it lines up with instruments in the 400-row away view. Dialogue, windows and the pointer use the 480-row interface plane. Use `Canvas::put` for writes. A direct assignment to `pixels` alone bypasses the layer. A covered pixel stores its palette index plus one, so transparent pixels and opaque index zero are distinct. This also preserves coverage where a character matches the colour underneath.

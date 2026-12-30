@@ -100,6 +100,19 @@ int main() {
   sides.arrange(false, order);
   CHECK(sides.limit == 1);
 
+  // Panels that hide themselves: out a moment after their last use, back in at once, each on its own.
+  AutoHide hide;
+  hide.step(300, false, false);
+  CHECK(hide.slide(0, 96) == 0 && hide.slide(1, 96) == 0);
+  hide.step(140, false, false);
+  CHECK(hide.slide(0, 96) == 48);
+  hide.step(500, false, false);
+  CHECK(hide.gone(0) && hide.gone(1) && hide.slide(0, 96) == 96);
+  hide.step(200, true, false);
+  CHECK(hide.slide(0, 96) == 0 && hide.gone(1));
+  hide.step(340, false, true);
+  CHECK(hide.slide(0, 96) == 0 && hide.slide(1, 96) == 0);
+
   LoadedRoom room;
   pause_menu_press(m, room, 425, 264, 0);
   scroll_slots(m, 3);

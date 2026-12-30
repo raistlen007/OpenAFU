@@ -66,9 +66,9 @@ int filters(const std::string& prefix, int w, int h) {
   const char* const up[] = {"off", "lanczos", "xbr"};
   const char* const crt[] = {"off", "soft", "strong"};
   long bad[3] = {}, ties = 0;
-  const char* const ways[] = {"_plain_", "_layers_", "_away_"};
+  const char* const ways[] = {"_plain_", "_layers_", "_away_", "_sliding_"};
   const auto away = afu::sprite::AwayView::fit(layout);  // (none in a window that is not wide)
-  for (int way = 0; way < (away ? 3 : 2); ++way) {
+  for (int way = 0; way < (away ? 4 : 2); ++way) {
     if (way == 2) {  // a widescreen away mission: the room between two side panels, each its own half of one picture
       layers.away = away;
       std::fill(layers.ui.begin(), layers.ui.end(), uint16_t(0));
@@ -79,8 +79,12 @@ int filters(const std::string& prefix, int w, int h) {
         for (int x = 0; x < layers.sides.width; ++x)
           layers.sides.pixels[size_t(y * layers.sides.width + x)] = uint8_t(x < away.panel ? 40 + (x + y) % 60 : 140 + (x + 2 * y) % 60);
     }
+    if (way == 3) {  // the same with the left panel on its way out and the right one gone
+      layers.away.slide[0] = away.left / 3;
+      layers.away.slide[1] = away.left;
+    }
     for (int u = 0; u < 3; ++u)
-      for (int c = 0; c < 3; ++c) {
+      for (int c = 0; c < (way == 3 ? 1 : 3); ++c) {
         view.set_filters(u, c);
         auto show = [&] {
           if (way) view.present_layers(layers, palette);
@@ -117,12 +121,13 @@ int filters(const std::string& prefix, int w, int h) {
               const uint16_t v = layers.ui[size_t(sy * layers.width() + sx + layers.pad)];
               if ((out[size_t(y) * size_t(ow) + size_t(x)] ^ (v ? palette[v - 1] : rgb[size_t(sy * 640 + sx)])) & 0xffffff) ++bad[1];
             }
-        if (!u && !c && way == 2)
+        if (!u && !c && way >= 2)
           for (int y = 0; y < oh; ++y)
             for (int x = 0; x < ow; ++x) {
-              const auto at = away.pixel(x, y);
-              if (at.area != afu::sprite::AwayView::Area::Side) continue;
-              if ((out[size_t(y) * size_t(ow) + size_t(x)] ^ palette[layers.sides.pixels[size_t(at.y * layers.sides.width + at.x)]]) & 0xffffff) ++bad[2];
+              const auto at = layers.away.pixel(x, y);
+              if (at.area == afu::sprite::AwayView::Area::Room) continue;
+              const uint32_t want = at.area == afu::sprite::AwayView::Area::Side ? palette[layers.sides.pixels[size_t(at.y * layers.sides.width + at.x)]] : 0;
+              if ((out[size_t(y) * size_t(ow) + size_t(x)] ^ want) & 0xffffff) ++bad[2];
             }
         const std::string file = prefix + ways[way] + up[u] + "_" + crt[c] + ".bmp";
         SDL_Surface* s = SDL_CreateSurfaceFrom(ow, oh, SDL_PIXELFORMAT_XRGB8888, out.data(), ow * 4);

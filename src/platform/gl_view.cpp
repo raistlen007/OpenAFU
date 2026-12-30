@@ -339,6 +339,7 @@ void main() {
 const char* kLayersFs = R"(#version 330 core
 uniform usampler2D background, actors, ui, sides;
 uniform vec3 away;
+uniform vec2 awaySlide; // how far the side panels have moved out
 uniform vec2 shipOrigin, shipSize;
 uniform sampler2D preview;
 uniform vec2 previewAt;
@@ -443,16 +444,17 @@ void main() {
       roomAt = (vec2(x,pos.y)+.5)*roomStep;
       roomRows = 400;
     }
-    else if (x >= -s && x < w+s) {
+    int sx = x < 0 ? x+s+int(awaySlide.x) : x-w-int(awaySlide.y);
+    if (!room && sx >= 0 && sx < s) {
       ivec2 dim = textureSize(sides,0);
-      int u = (2*(x < 0 ? x+s : x-w)+1)*dim.x/(4*s) + (x < 0 ? 0 : dim.x/2);
+      int u = (2*sx+1)*dim.x/(4*s) + (x < 0 ? 0 : dim.x/2);
       int v = (2*pos.y+1)*dim.y/(2*int(sizePx.y));
       sideLow = x < 0 ? 0 : dim.x/2;
       sideHigh = sideLow+dim.x/2-1;
       if (upscaling == 0) base = fetchSides(ivec2(u,v)).rgb;
       else {
         vec2 scale = vec2(float(dim.x)/(2.*away.z), float(dim.y)/sizePx.y);
-        base = scaleSides((vec2(x < 0 ? x+s : x-w, pos.y)+.5)*scale+vec2(sideLow,0),scale).rgb;
+        base = scaleSides((vec2(sx, pos.y)+.5)*scale+vec2(sideLow,0),scale).rgb;
       }
     }
   }
@@ -1447,6 +1449,7 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
     gl.TexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,thumb.w,thumb.h,0,GL_BGRA,GL_UNSIGNED_BYTE,thumb.pixels.data());
   } else gl.BindTexture(GL_TEXTURE_2D,palette_tex_);
   gl.Uniform3f(gl.GetUniformLocation(layers_prog_, "away"), float(av.left - view.x), float(av.width), float(av.strip));
+  gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "awaySlide"), float(av.slide[0]), float(av.slide[1]));
   gl.ActiveTexture(GL_TEXTURE4);
   if ((av || sv) && (side_width_ != layers.sides.width || side_height_ != layers.sides.height)) {
     if (layers_tex_[3]) gl.DeleteTextures(1, &layers_tex_[3]);
