@@ -46,7 +46,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "newcutscenes=", "sceneresolution=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
+                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "newcutscenes=", "sceneresolution=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "hidepanels=", "expandedchoices=",
                                     "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "smoothloops=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 // The values of upscaling= and crt=, by the settings' numbers.
 const char* const kUpscaling[] = {"off", "lanczos", "xbr"};
@@ -88,6 +88,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
   else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
+  else if (starts_with(line, "hidepanels=")) hide_panels = on("hidepanels=");
   else if (starts_with(line, "launchermotion=")) launcher_motion = on("launchermotion=");
   else if (starts_with(line, "launchersound=")) launcher_sound = on("launchersound=");
   else if (starts_with(line, "updatecheck=")) update_check = on("updatecheck=");
@@ -169,6 +170,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("pixeleffects=", pixel_effects, d.pixel_effects);
   onoff("spritescaling=", sprite_scaling, d.sprite_scaling);
   onoff("sidecontrols=", side_controls, d.side_controls);
+  onoff("hidepanels=", hide_panels, d.hide_panels);
   onoff("launchermotion=", launcher_motion, d.launcher_motion);
   onoff("launchersound=", launcher_sound, d.launcher_sound);
   onoff("updatecheck=", update_check, d.update_check);

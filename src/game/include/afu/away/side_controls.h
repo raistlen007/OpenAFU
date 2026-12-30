@@ -1,10 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <cmath>
+
 #include "afu/away/panel.h"
 #include "afu/away/speech.h"
 #include "afu/sprite/layers.h"
 
 namespace afu::away {
+
+// Side panels that hide themselves: each slides in while it is wanted, and out again a moment after.
+struct AutoHide {
+  static constexpr double kSlide = 180, kLinger = 350;  // milliseconds
+  double out[2] = {0, 0};     // 0 in place, 1 gone
+  double unused[2] = {0, 0};  // since the panel was last wanted
+  bool gone(int side) const { return out[side] >= 1; }
+  void step(double ms, bool left, bool right) {
+    const bool wanted[2] = {left, right};
+    for (int k = 0; k < 2; ++k) {
+      unused[k] = wanted[k] ? 0 : unused[k] + ms;
+      if (wanted[k]) out[k] = std::max(0., out[k] - ms / kSlide);
+      else if (unused[k] > kLinger) out[k] = std::min(1., out[k] + std::min(ms, unused[k] - kLinger) / kSlide);
+    }
+  }
+  // The panel's way out in pixels, starting and stopping softly; 'margin' is the space beside the room.
+  int slide(int side, int margin) const {
+    const double t = out[side];
+    return int(std::lround(margin * t * t * (3 - 2 * t)));
+  }
+};
 
 struct SideControls {
   enum class Kind { None, Crew, Action, Computer, Hail, Phaser, Item, Scroll };

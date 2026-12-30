@@ -269,6 +269,14 @@ int main() {
     CHECK(full.locate(wide, -100, 240).area == View::Area::Side);
     CHECK(full.locate(wide, -60, 240).area == View::Area::Room);
     CHECK(full.locate(wide, 320, 479).y == 399);
+    // Panels on their way out: the left one half gone, the right one gone. The room does not move.
+    auto moved = compact;
+    moved.slide[0] = 32;
+    moved.slide[1] = 64;
+    CHECK(moved.pixel(0, 0).x == 32 && moved.pixel(31, 0).x == 63 && moved.pixel(32, 0).area == View::Area::Outside);
+    CHECK(moved.pixel(64, 719).area == View::Area::Room && moved.pixel(1215, 0).x == 639);
+    CHECK(moved.pixel(1216, 0).area == View::Area::Outside && moved.pixel(1279, 0).area == View::Area::Outside);
+    CHECK(full.margin(wide, -100) == 0 && full.margin(wide, -60) == -1 && full.margin(wide, 740) == 1 && View{}.margin(wide, -100) == -1);
     Canvas canvas;
     Layers layers;
     layers.begin(canvas, wide, canvas.pixels);

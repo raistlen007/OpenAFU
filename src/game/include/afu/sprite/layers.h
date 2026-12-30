@@ -52,6 +52,7 @@ struct Layout {
 struct AwayView {
   int left = 0, width = 0, strip = 0, height = 0;  // drawable pixels
   int panel = 0, rows = 0;  // source pixels per side
+  int slide[2] = {};        // how far the left and right panels have moved out towards the window's edges
   bool wide() const { return panel == 220; }
   explicit operator bool() const { return strip > 0; }
   static AwayView fit(const Layout& l) {
@@ -64,15 +65,19 @@ struct AwayView {
   enum class Area { Outside, Room, Side };
   struct Point { Area area; int x, y; };
   Point pixel(int x, int y) const {
-    if (!strip || y < 0 || y >= height || x < left - strip || x >= left + width + strip)
-      return {Area::Outside, -1, -1};
+    if (!strip || y < 0 || y >= height) return {Area::Outside, -1, -1};
     x -= left;
     if (x >= 0 && x < width) return {Area::Room, (2*x+1)*320/width, (2*y+1)*200/height};
-    const int sx = x < 0 ? x + strip : x - width;
+    const int sx = x < 0 ? x + strip + slide[0] : x - width - slide[1];
+    if (sx < 0 || sx >= strip) return {Area::Outside, -1, -1};
     return {Area::Side, (x < 0 ? 0 : panel) + (2*sx+1)*panel/(2*strip), (2*y+1)*rows/(2*height)};
   }
-  Point locate(const Layout& l, int x, int y) const {
-    return pixel(l.x + ((2*x+1)*l.w - (x < 0 ? 1279 : 0))/1280, (2*y+1)*l.h/960);
+  static int screen_x(const Layout& l, int x) { return l.x + ((2*x+1)*l.w - (x < 0 ? 1279 : 0))/1280; }
+  Point locate(const Layout& l, int x, int y) const { return pixel(screen_x(l,x), (2*y+1)*l.h/960); }
+  // The space beside the room that a point is in, with or without a panel there: 0 left, 1 right, -1 neither.
+  int margin(const Layout& l, int x) const {
+    const int px = screen_x(l,x);
+    return !strip ? -1 : px < left ? 0 : px >= left + width ? 1 : -1;
   }
 };
 
