@@ -81,9 +81,9 @@ class Side:  # a four-cornered face: a (left low), b (right low), c (right high)
             m = u[0] + (u[1] - u[0]) * (k + .5) / count
             self.plate(parts, skin, m - wide / self.w / 2, m + wide / self.w / 2, v[0], v[1], up)
 
-    def windows(self, parts, spots, size=(.75, .45), skin='Window'):
+    def windows(self, parts, spots, size=(.75, .45), skin='Window', up=.30):  # up: clear of a dark plate under them (.12)
         for u, v in spots:
-            self.plate(parts, skin, u - size[0] / self.w / 2, u + size[0] / self.w / 2, v - size[1] / self.h / 2, v + size[1] / self.h / 2, .12, taper=.02)
+            self.plate(parts, skin, u - size[0] / self.w / 2, u + size[0] / self.w / 2, v - size[1] / self.h / 2, v + size[1] / self.h / 2, up, taper=.02)
 
 
 # ---- the bow: a head with two prongs, guns, and the yellow deflector between them ------------------------------------
