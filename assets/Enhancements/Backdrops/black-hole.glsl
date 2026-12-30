@@ -17,7 +17,7 @@ vec4 soft(vec2 p, vec3 d) {
   vec2 e = vec2(cos(a + turn), sin(a + turn));
   float n = fbm(vec3(e * 1.7, r * 1.9 + 4.), 4) - .47, fine = fbm(vec3(e * 3.4 + 20., r * 6.5), 4) - .47;
   float s = max(r - 1., 0.);
-  float l = .78 * exp(-s * 2.9) + .10 * exp(-s * 1.15);
+  float l = .66 * exp(-s * 3.1) + .08 * exp(-s * 1.15);
   l *= 1. + (.50 * n + .42 * fine) * smoothstep(0., .35, s);
   l *= smoothstep(5.8, 2.6, r);
   return vec4(vec3(.97, .985, 1.) * l, 1.);
