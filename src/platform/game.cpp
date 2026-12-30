@@ -766,6 +766,7 @@ static int session(int argc, char** argv) {
   SDL_AudioStream* voice = g.voice;
   if (voice) SDL_ClearAudioStream(voice);
   bool voice_playing = false;
+  bool line_voiced = false;  // the line now up has a voice that is heard (also once it has been spoken)
   SDL_AudioDeviceID sound_device = g.sound_device;
   std::unique_ptr<SdlSounds> sounds = sound_device ? std::make_unique<SdlSounds>(sound_device, folders) : nullptr;
   if (sounds) sounds->smooth_loops = g.graphics.enhanced && g.graphics.smooth_loops;
@@ -4692,7 +4693,7 @@ static int session(int argc, char** argv) {
           head = std::move(scratch.actors[0]);
         }
         if (art) line_text = speech_lines(*art, line->text);
-        voice_playing = false;
+        voice_playing = line_voiced = false;
         if (voice) SDL_ClearAudioStream(voice);
         captions.clear();
         auto clip = line->voice_file.empty() ? std::nullopt : load_clip(folders, line->voice_file);
@@ -4704,6 +4705,7 @@ static int session(int argc, char** argv) {
           SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
           SDL_FlushAudioStream(voice);
           voice_playing = true;
+          line_voiced = true;
           host.last_voices[2] = host.last_voices[1];  // 0xb04fb / 0x1e3d0: the last three voices
           host.last_voices[1] = host.last_voices[0];
           host.last_voices[0] = line->voice_file;
@@ -5133,11 +5135,14 @@ static int session(int argc, char** argv) {
       if (host.runner.line()) {
         const bool view_line = ship && bridge.talk.on;
         canvas.floating = view_line ? view_moved : (layout.pad && wide_speech.has_value());
-        if (ship && bridge.talk.on)  // 0x63278 puts the box at (320, 440) while the viewscreen talks
+        // with TEXT OFF the original puts the box off the screen (0x1e3d0). A line that cannot be heard (no
+        // recording, no sound device) still shows here, or it would be lost
+        const bool shown = text_on || (line_shown_at >= 0 && !line_voiced);
+        if (shown && view_line)  // 0x63278 puts the box at (320, 440) while the viewscreen talks
           frames.push_back({Win::ViewSpeech, draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank,
                                                          view_speech_x, view_speech_y,
                                                          sv && !sv.ultra && !view_moved ? 409 : 480), 8, 8, 8, 8});
-        else
+        else if (shown)
           frames.push_back({Win::Speech, draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank,
                                                      layout.pad ? wide_speech.value_or(speech_left) : speech_left, speech_top), 8, 8, 8, 8});
         canvas.floating = false;

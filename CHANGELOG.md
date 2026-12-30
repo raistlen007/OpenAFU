@@ -34,6 +34,7 @@
 - **New Cutscenes**: the title sequence has small, soft stars, and the Enterprise's flybys during and after the credits follow the original more closely. By [Scavanger](https://github.com/Scavanger). The stars no longer change when the last flyby begins.
 - **New Cutscenes**: the logo and the copyright notice at the start of the game are drawn anew too, sharp at any window size. A language pack's own picture is still shown instead. By [Scavanger](https://github.com/Scavanger).
 - **New Cutscenes**: the opening chase and the second finale now fill the whole screen at any shape, showing more of space at the sides. The original pictures of the bridge crew keep their shape. On ultrawide screens, ships no longer vanish or appear inside the picture in the opening chase, the Chodak's escape and the attack on the outpost.
+- **Text Off** in the pause menu hides what people say on the bridge and on away missions, as in the original. Until now the box with the text still showed, and only closed by itself after the voice. Lines without a recording, or without a sound device, still show their text.
 
 ## 0.3.2-alpha
 
