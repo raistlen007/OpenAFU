@@ -351,6 +351,10 @@ uniform int pixelEffects;    // the light in steps of the game's own 640 x 480 p
 uniform vec2 spriteOrigin, spriteOffset, spriteStep, spritePitch;
 uniform sampler2D palette;
 uniform vec2 origin, sizePx;
+// Smooth upscaling: the pictures cleaned and enlarged beforehand (undither.h), without the fade.
+uniform sampler2D cleanRoom, cleanLeft, cleanRight, cleanSprite;  // cleanLeft: the whole console on the ship
+uniform int cleaned;       // bit 0: the room and the side panels, bit 1: this sprite
+uniform float cleanLight;  // the fade
 out vec4 colour;
 vec4 resolve(uint v) {
   if (v == 0u) return vec4(0);
@@ -424,7 +428,8 @@ void main() {
       sideLow = 0;
       sideHigh = textureSize(sides,0).x-1;
       vec2 scale = vec2(textureSize(sides,0))/shipSize;
-      base = upscaling == 0 ? fetchSides(uv).rgb : scaleSides((vec2(at)+.5)*scale,scale).rgb;
+      base = cleaned != 0 ? texture(cleanLeft, (vec2(at)+.5)/shipSize).rgb*cleanLight
+           : upscaling == 0 ? fetchSides(uv).rgb : scaleSides((vec2(at)+.5)*scale,scale).rgb;
       if (spriteOrder != 0) {
         roomStep = scale;
         roomAt = (vec2(at)+.5)*scale-vec2((textureSize(sides,0).x-640)/2,0);
@@ -451,7 +456,11 @@ void main() {
       int v = (2*pos.y+1)*dim.y/(2*int(sizePx.y));
       sideLow = x < 0 ? 0 : dim.x/2;
       sideHigh = sideLow+dim.x/2-1;
-      if (upscaling == 0) base = fetchSides(ivec2(u,v)).rgb;
+      if (cleaned != 0) {
+        vec2 to = vec2((float(sx)+.5)/away.z, (float(pos.y)+.5)/sizePx.y);
+        base = (x < 0 ? texture(cleanLeft, to) : texture(cleanRight, to)).rgb*cleanLight;
+      }
+      else if (upscaling == 0) base = fetchSides(ivec2(u,v)).rgb;
       else {
         vec2 scale = vec2(float(dim.x)/(2.*away.z), float(dim.y)/sizePx.y);
         base = scaleSides((vec2(sx, pos.y)+.5)*scale+vec2(sideLow,0),scale).rgb;
@@ -475,7 +484,13 @@ void main() {
     float hidden = scaleFront(roomAt, roomStep).a;
     if (hidden >= 1.) discard;
     vec2 texels = spriteStep/spritePitch;  // per screen pixel: a reduced sprite keeps the exact average
-    colour = all(lessThan(texels,vec2(1))) ? scaleSprite(((vec2(at)+.5)*spriteStep+spriteOffset)/spritePitch, texels)
+    vec2 whole = vec2(textureSize(background,0));
+    if ((cleaned & 2) != 0) {
+      vec2 to = ((vec2(at)+.5)*spriteStep+spriteOffset)/spritePitch;
+      colour = any(lessThan(to,vec2(0))) || any(greaterThan(to,whole)) ? vec4(0)
+             : textureGrad(cleanSprite, to/whole, vec2(texels.x/whole.x,0), vec2(0,texels.y/whole.y))*vec4(vec3(cleanLight),1);
+    }
+    else colour = all(lessThan(texels,vec2(1))) ? scaleSprite(((vec2(at)+.5)*spriteStep+spriteOffset)/spritePitch, texels)
                                            : spritePixel(at);
     if (transport.x >= 0.) colour = beamLight(colour,at,roomAt,roomStep);
     colour *= (1.-overlay.a)*(1.-hidden);
@@ -487,7 +502,7 @@ void main() {
     return;
   }
   // Off keeps the whole-number positions, which are exact at every window size.
-  vec3 world = !room ? base : upscaling == 0 ? fetchRoom(p).rgb : scaleRoom(roomAt, roomStep).rgb;
+  vec3 world = !room ? base : cleaned != 0 ? texture(cleanRoom, roomAt/vec2(640,roomRows)).rgb*cleanLight : upscaling == 0 ? fetchRoom(p).rgb : scaleRoom(roomAt, roomStep).rgb;
   colour = vec4(world*(1.-overlay.a) + overlay.rgb, 1);
 })";
 // Its pictures for the upscaling: the room with its actors, the side panels (away missions keep both in one
@@ -1072,6 +1087,10 @@ bool GlView::init(SDL_Window* window) {
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "palette"), 3);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "sides"), 4);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "preview"), 5);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "cleanRoom"), 8);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "cleanLeft"), 9);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "cleanRight"), 10);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "cleanSprite"), 11);
   for (int k = 0; k < 2; ++k) {
     const std::string head = std::string("#version 330 core\n#define INTERP ") + (k ? "smooth" : "noperspective") + "\n";
     const std::string vs = head + kScene3Vs, fs = head + kScene3Fs;
@@ -1381,6 +1400,45 @@ void GlView::finish_frame(int y, int h) {
   gl.BindVertexArray(0);
 }
 
+void GlView::set_filters(int upscaling, int crt) {
+  const bool smooth = upscaling == 3;
+  upscaling_ = smooth ? 1 : upscaling;
+  crt_ = crt;
+  if (smooth && !cleaner_) cleaner_ = std::make_unique<undither::Cleaner>();
+  if (!smooth && cleaner_) {
+    cleaner_.reset();
+    for (Cleaned* c : {&clean_room_, &clean_side_[0], &clean_side_[1]}) {
+      if (c->texture) gl.DeleteTextures(1, &c->texture);
+      *c = {};
+    }
+    for (auto& [key, s] : clean_sprites_) gl.DeleteTextures(1, &s.texture);
+    clean_sprites_.clear();
+  }
+}
+
+// What has changed of a cleaned picture, to its texture (made in the texture unit chosen before).
+void GlView::upload(Cleaned& c) {
+  constexpr int S = undither::kScale;
+  const auto& p = c.picture;
+  if (!c.texture || c.w != p.w || c.h != p.h) {
+    if (c.texture) gl.DeleteTextures(1, &c.texture);
+    c.w = p.w, c.h = p.h;
+    c.texture = make_texture(GL_RGBA8, p.w * S, p.h * S, GL_BGRA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, p.w * S, p.h * S, GL_BGRA, GL_UNSIGNED_BYTE, p.out.data());
+    return;
+  }
+  gl.BindTexture(GL_TEXTURE_2D, c.texture);
+  std::vector<uint32_t> part;
+  for (const auto& r : p.changed) {
+    part.clear();
+    for (int y = 0; y < r.h * S; ++y) {
+      const auto* row = p.out.data() + (r.y * S + y) * p.w * S + r.x * S;
+      part.insert(part.end(), row, row + r.w * S);
+    }
+    gl.TexSubImage2D(GL_TEXTURE_2D, 0, r.x * S, r.y * S, r.w * S, r.h * S, GL_BGRA, GL_UNSIGNED_BYTE, part.data());
+  }
+}
+
 void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from, int tw, int th,
                             const int* panel, const ViewerDraw& viewer) {
   int w = 0, h = 0;
@@ -1439,6 +1497,41 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   gl.Uniform1i(interface_only,0);
   const int sprite_order = gl.GetUniformLocation(layers_prog_, "spriteOrder");
   gl.Uniform1i(sprite_order,0);
+  const int cleaned = gl.GetUniformLocation(layers_prog_, "cleaned");
+  gl.Uniform1i(cleaned, cleaner_ ? 1 : 0);
+  gl.Uniform1f(gl.GetUniformLocation(layers_prog_, "cleanLight"), layers.full.empty() ? 1.f : layers.light);
+  const uint32_t* unfaded = layers.full.empty() ? palette : layers.full.data();
+  std::vector<std::vector<uint32_t>> sprite_colours;
+  ++frame_;
+  if (cleaner_) {
+    // The sprites are asked for first, so that their first estimates are made beside the room's.
+    for (const auto& s : layers.scaled) {
+      auto& c = sprite_colours.emplace_back();
+      for (const uint8_t i : s.image.pixels) c.push_back(i == 13 ? 0 : unfaded[i] | 255u << 24);
+      uint64_t version = 0;
+      if (!c.empty()) cleaner_->sprite(c.data(), s.image.width, s.image.height, version);
+    }
+    std::vector<uint32_t> c;
+    if (!sv) {
+      const int rows = av ? 400 : 480;
+      for (std::size_t i = 0; i < std::size_t(640 * rows); ++i)
+        c.push_back(unfaded[layers.actors[i] ? (layers.actors[i] - 1) & 255 : layers.background[i]]);
+      cleaner_->update(clean_room_.picture, c.data(), 640, 640, rows);
+      gl.ActiveTexture(GL_TEXTURE8);
+      upload(clean_room_);
+    }
+    if (sv || av) {
+      c.clear();
+      for (const uint8_t i : layers.sides.pixels) c.push_back(unfaded[i]);
+      const int across = layers.sides.width, each = sv ? across : across / 2;
+      for (int i = 0; i < (sv ? 1 : 2); ++i) {
+        cleaner_->update(clean_side_[i].picture, c.data() + i * each, across, each, layers.sides.height);
+        gl.ActiveTexture(GL_TEXTURE9 + unsigned(i));
+        upload(clean_side_[i]);
+      }
+    }
+    if (!layers.scaled.empty()) cleaner_->wait_quick(std::chrono::milliseconds(25));
+  }
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "pixelEffects"),pixel_effects_);
   const auto& thumb = layers.preview;
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "previewAt"),float(thumb.x-view.x),thumb.w ? float(thumb.y) : -1.f);
@@ -1507,10 +1600,36 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
       gl.Uniform2f(step,float(x.step),float(y.step));
       gl.Uniform2f(pitch,float(x.pitch),float(y.pitch));
       gl.TexImage2D(GL_TEXTURE_2D,0,GL_R8UI,s.image.width,s.image.height,0,GL_RED_INTEGER,GL_UNSIGNED_BYTE,s.image.pixels.data());
+      if (cleaner_) {
+        uint64_t version = 0;
+        const auto& c = sprite_colours[std::size_t(order-1)];
+        const uint32_t* clean = c.empty() ? nullptr : cleaner_->sprite(c.data(), s.image.width, s.image.height, version);
+        if (clean) {
+          gl.ActiveTexture(GL_TEXTURE11);
+          auto& t = clean_sprites_[version];
+          if (!t.texture) {
+            const int w3 = s.image.width*undither::kScale, h3 = s.image.height*undither::kScale;
+            t.texture = make_texture(GL_RGBA8,w3,h3,GL_BGRA,GL_UNSIGNED_BYTE,GL_LINEAR);
+            gl.TexSubImage2D(GL_TEXTURE_2D,0,0,0,w3,h3,GL_BGRA,GL_UNSIGNED_BYTE,clean);
+            gl.GenerateMipmap(GL_TEXTURE_2D);
+            gl.TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+          }
+          t.used = frame_;
+          gl.BindTexture(GL_TEXTURE_2D,t.texture);
+          gl.ActiveTexture(GL_TEXTURE0);
+        }
+        gl.Uniform1i(cleaned, clean ? 3 : 1);
+      }
       gl.DrawArrays(GL_TRIANGLES,0,6);
     }
     gl.Disable(GL_BLEND);
     gl.BlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    std::erase_if(clean_sprites_, [&](const auto& e) {
+      if (e.second.used+300 >= frame_) return false;
+      gl.DeleteTextures(1,&e.second.texture);
+      return true;
+    });
+    gl.Uniform1i(cleaned, cleaner_ ? 1 : 0);
     gl.Uniform1i(sprite_order,0);
     gl.BindTexture(GL_TEXTURE_2D,layers_tex_[0]);
     gl.Viewport(0,h-view.y-view.h,w,view.h);

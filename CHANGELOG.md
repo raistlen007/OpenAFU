@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Upscaling** has a new choice, **Smooth**: rooms, side panels and characters without the dots that mix the original's 256 colors, and with smooth edges. No AI: only arithmetic on the original picture, done while you play. Off by default.
 - **New Cutscenes** has four more films, the arrivals at Allanor, Morassia, Horst III and Shonoisho Epsilon VI. Their planets are drawn anew, with mountains, clouds, air and a night side, sharp on any screen. The ship's course and the sound are the original's.
 - Enhanced mode draws the Garidian warbird in space combat with a new high-detail model, colored like the one on the game's viewscreen ("Star Trek - D'Deridex Class Warbird" by Wholock on Sketchfab, CC BY 4.0, modified; credits in `Enhancements/Models/Garidian-Warbird`). Only the picture changes: weapons, hits, damage and timing stay the original's. **Enhancements → Space Combat → New Ship Models** turns it off.
 - **New Cutscenes** also covers the chase that opens the story: the warning shot, the Enterprise crossing the tractor beam and the loss of the scout are drawn live in 3D, with the original sound. The same goes for the bridge's viewscreen while it shows the warbird, the scout or a planet (Allanor, Morassia, Horst III, Shonoisho Epsilon VI and the nameless ones). Tactical shows the scout in the warbird's tractor beam as long as the story has it there; it is a picture only and changes nothing in the battle. Where the scout's model is not installed, the original films and pictures show.

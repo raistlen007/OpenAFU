@@ -34,6 +34,7 @@ int main() {
     again.after_reading();
     CHECK(again.lines() == s.lines());
   }
+  CHECK(s.read_line("upscaling=smooth") && s.upscaling == 3 && has(s, "upscaling=smooth"));
   CHECK(s.read_line("upscaling=XBR\r") && s.upscaling == 2);
   CHECK(s.read_line("upscaling=nonsense") && s.upscaling == 0);
   CHECK(s.smooth_loops && s.read_line("smoothloops=off") && !s.smooth_loops && has(s, "smoothloops=off"));

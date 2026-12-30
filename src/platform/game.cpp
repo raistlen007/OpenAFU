@@ -5454,7 +5454,12 @@ static int session(int argc, char** argv) {
       if (planet_now) g.display.present_planet(rgb.data(), astro.planet_scene, chart_over, colours.data(),wide);
       else g.display.present_chart(rgb.data(), astro.chart, chart_over, colours.data(),wide);
     } else if (layered) {
+      std::array<std::uint32_t, 256> unfaded{};
+      for (std::size_t k = 0; k < 256; ++k) unfaded[k] = full(pal[k].r) << 16 | full(pal[k].g) << 8 | full(pal[k].b);
+      layers.full = unfaded;
+      layers.light = float(fade) / 17.f;
       g.display.present_layers(layers, colours.data(), rgb.data());
+      layers.full = {};
     } else {
       g.display.present(rgb.data(), 640, 480);
     }

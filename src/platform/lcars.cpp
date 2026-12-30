@@ -36,10 +36,10 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->pixel_effects = !g->pixel_effects; },
        "The new transporter's light is drawn in the game's own 640 x 480 pixels, so it blends in with the original artwork.",
        [g] { return g->enhanced && g->tng_transporter; }},
-      {"GENERAL", "UPSCALING", [g] { return std::string(g->upscaling == 1 ? "LANCZOS" : g->upscaling == 2 ? "XBR" : "OFF"); },
-       [g] { g->upscaling = (g->upscaling + 1) % 3; },
+      {"GENERAL", "UPSCALING", [g] { return std::string(g->upscaling == 1 ? "LANCZOS" : g->upscaling == 2 ? "XBR" : g->upscaling == 3 ? "SMOOTH" : "OFF"); },
+       [g] { g->upscaling = (g->upscaling + 1) % 4; },
        "How rooms, panels, dialogue and films are enlarged. Lanczos: smooth and natural. xBR: clean curves instead of "
-       "stair-steps, like a drawing. Off: the original's square dots."},
+       "stair-steps, like a drawing. Smooth: also takes out the dots that mix the original's 256 colours. Off: the original's square dots."},
       {"GENERAL", "CRT SCREEN", [g] { return std::string(g->crt == 1 ? "SOFT" : g->crt == 2 ? "STRONG" : "OFF"); },
        [g] { g->crt = (g->crt + 1) % 3; },
        "The look of a 1990s tube monitor: scan lines, coloured stripes and a soft glow. Works with every upscaling "

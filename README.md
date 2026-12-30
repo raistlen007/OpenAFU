@@ -64,7 +64,7 @@ The same widescreen settings apply to incoming hails and the ship's stations.
 
 Both are under **Enhancements → Display** and are off by default. You can combine them. They need Enhanced mode.
 
-- **Upscaling** changes how rooms, characters, panels, dialogue and films are enlarged. **Lanczos** is smooth and natural. **xBR** turns stair-steps into clean curves, like a drawing. It suits people and lettering best and can make the dithered backgrounds look painted. The ships, planets and star map lines are not affected, since they are already drawn in full resolution.
+- **Upscaling** changes how rooms, characters, panels, dialogue and films are enlarged. **Lanczos** is smooth and natural. **xBR** turns stair-steps into clean curves, like a drawing. It suits people and lettering best and can make the dithered backgrounds look painted. **Smooth** first takes out the dots that mix the original's 256 colors in rooms, panels and characters, then enlarges them along their edges. It uses no AI. It keeps several processor cores busy for a moment in each new room. The ships, planets and star map lines are not affected, since they are already drawn in full resolution.
 - **CRT Screen** gives the whole picture fine scan lines, coloured dots and a soft glow, like a 1990s monitor. Choose **Soft** or **Strong**. It looks best in a window at least 1440 pixels high. In a smaller one, Soft leaves out the scan lines and Strong draws fewer.
 
 ## Away missions
@@ -125,7 +125,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `hidepanels=on` or `off` | Away missions show the side panels only while the pointer is beside the room. Requires Side Controls. Off by default. |
 | `tngtransporter=on` or `off` | Smooth fades and procedural transporter light in Enhanced mode. On by default. |
 | `spritescaling=on` or `off` | Draw scaled away mission sprites directly from the original artwork at display resolution. Enabled by default in Enhanced mode. |
-| `upscaling=off`, `lanczos` or `xbr` | Enhanced: how rooms, characters, panels, dialogue and films are enlarged. Off by default. |
+| `upscaling=off`, `lanczos`, `xbr` or `smooth` | Enhanced: how rooms, characters, panels, dialogue and films are enlarged. Off by default. |
 | `crt=off`, `soft` or `strong` | Enhanced: the picture as on a tube monitor. Off by default. |
 | `expandedchoices=on` or `off` | Fit dialogue replies to the available space and enable numbered shortcuts and wheel scrolling. |
 | `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |

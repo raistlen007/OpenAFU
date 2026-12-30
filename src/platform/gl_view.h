@@ -14,12 +14,14 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <memory>
 #include <vector>
 
 #include "afu/dos/scene3d.h"
 #include "afu/sprite/layers.h"
 #include "afu/space/gpu_capture.h"
 #include "tactical_models.h"
+#include "undither.h"
 
 namespace afu::astro {
 struct ChartScene;
@@ -115,9 +117,10 @@ class GlView {
   // A picture shown over every picture from now on (0xAARRGGBB, width x height, see-through where
   // alpha is low), stretched over the 4:3 area: OpenAFU's own menus. Null: none.
   void set_overlay(const uint32_t* argb, int width, int height);
-  // upscaling: 0 off, 1 Lanczos, 2 xBR, for the 2D pictures. crt: 0 off, 1 soft, 2 strong, over the
+  // upscaling: 0 off, 1 Lanczos, 2 xBR, 3 smooth, for the 2D pictures. crt: 0 off, 1 soft, 2 strong, over the
   // finished picture (OpenAFU's own menus stay clear of it).
-  void set_filters(int upscaling, int crt) { upscaling_ = upscaling; crt_ = crt; }
+  void set_filters(int upscaling, int crt);
+  void finish_cleaning() { if (cleaner_) cleaner_->finish(); }  // (smooth) waits for all that was asked for
   // The new transporter's light in steps of the game's own pixels.
   void set_pixel_effects(bool on) { pixel_effects_ = on; }
   // A picture drawn by someone else over the whole window (the cutscenes made anew): the framebuffer to draw
@@ -129,7 +132,19 @@ class GlView {
   bool kept(std::vector<uint32_t>& out, int& width, int& height);
 
  private:
-  int upscaling_ = 0, crt_ = 0;
+  int upscaling_ = 0, crt_ = 0;  // (upscaling_: the shaders' filter; smooth uses Lanczos where nothing is cleaned)
+  // Smooth: the room and the side panels (or the ship's console) cleaned, with their textures.
+  struct Cleaned {
+    undither::Cleaner::Picture picture;
+    unsigned texture = 0;
+    int w = 0, h = 0;
+  };
+  void upload(Cleaned& c);
+  std::unique_ptr<undither::Cleaner> cleaner_;
+  Cleaned clean_room_, clean_side_[2];
+  struct CleanSprite { unsigned texture = 0; uint64_t used = 0; };
+  std::unordered_map<uint64_t, CleanSprite> clean_sprites_;
+  uint64_t frame_ = 0;
   bool pixel_effects_ = false;
   unsigned crt_prog_ = 0, frame_fb_ = 0, frame_tex_ = 0;
   int frame_w_ = 0, frame_h_ = 0;

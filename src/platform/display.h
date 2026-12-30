@@ -54,7 +54,7 @@ struct GraphicsSettings {
   bool smooth_lines = true;     // smoothlines=on | off: (star maps) lines and dots smooth and where they really are
   bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
   bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
-  int upscaling = 0;            // upscaling=off | lanczos | xbr: the 2D pictures enlarged smoothly (kUpscaling)
+  int upscaling = 0;            // upscaling=off | lanczos | xbr | smooth: the 2D pictures enlarged smoothly (kUpscaling)
   int crt = 0;                  // crt=off | soft | strong: the finished picture as on a tube monitor (kCrt)
   bool wide_canvas = true;
   bool sprite_scaling = true;

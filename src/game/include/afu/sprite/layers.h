@@ -183,6 +183,8 @@ struct Layers {
   std::vector<std::uint8_t> background;
   std::vector<std::uint16_t> actors, ui;
   std::vector<ScaledPicture> scaled;
+  std::span<const std::uint32_t> full;  // the colours without the fade, and how much of them shows (0 to 1)
+  float light = 1;
   int pad = 0;
   int width() const { return 640 + 2 * pad; }
 

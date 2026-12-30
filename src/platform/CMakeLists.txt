@@ -1,4 +1,17 @@
-add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp film_reel.cpp)
+add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp film_reel.cpp
+  undither.cpp undither_plain.cpp undither_fast.cpp)
+# The Smooth upscaling's arithmetic, for every processor and for those with AVX2 (chosen when it runs).
+if(MSVC)
+  set_source_files_properties(undither_plain.cpp PROPERTIES COMPILE_OPTIONS "/O2;/fp:fast")
+  set_source_files_properties(undither_fast.cpp PROPERTIES COMPILE_OPTIONS "/O2;/fp:fast;/arch:AVX2")
+else()
+  set_source_files_properties(undither_plain.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+    set_source_files_properties(undither_fast.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math;-mavx2;-mfma")
+  else()
+    set_source_files_properties(undither_fast.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
+  endif()
+endif()
 target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
 target_link_libraries(afu-glview PUBLIC afu-dos afu-enhance SDL3::SDL3)
 if(WIN32)

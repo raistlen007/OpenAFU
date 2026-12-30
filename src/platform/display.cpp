@@ -49,10 +49,10 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "newcutscenes=", "sceneresolution=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "hidepanels=", "expandedchoices=",
                                     "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "smoothloops=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 // The values of upscaling= and crt=, by the settings' numbers.
-const char* const kUpscaling[] = {"off", "lanczos", "xbr"};
+const char* const kUpscaling[] = {"off", "lanczos", "xbr", "smooth"};
 const char* const kCrt[] = {"off", "soft", "strong"};
-int choice(const std::string& value, const char* const (&names)[3]) {
-  for (int i = 0; i < 3; ++i)
+template <int N> int choice(const std::string& value, const char* const (&names)[N]) {
+  for (int i = 0; i < N; ++i)
     if (value == names[i]) return i;
   return 0;
 }

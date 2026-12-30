@@ -63,7 +63,7 @@ int filters(const std::string& prefix, int w, int h) {
       const int dx = x < 12 ? 12 - x : x > 287 ? x - 287 : 0, dy = y < 412 ? 412 - y : y > 447 ? y - 447 : 0;
       if (dx * dx + dy * dy <= 144) layers.ui[size_t(y * layers.width() + x + 20)] = uint16_t((y % 12 < 2 ? 4 : 2) + 1);
     }
-  const char* const up[] = {"off", "lanczos", "xbr"};
+  const char* const up[] = {"off", "lanczos", "xbr", "smooth"};
   const char* const crt[] = {"off", "soft", "strong"};
   long bad[3] = {}, ties = 0;
   const char* const ways[] = {"_plain_", "_layers_", "_away_", "_sliding_"};
@@ -83,7 +83,7 @@ int filters(const std::string& prefix, int w, int h) {
       layers.away.slide[0] = away.left / 3;
       layers.away.slide[1] = away.left;
     }
-    for (int u = 0; u < 3; ++u)
+    for (int u = 0; u < 4; ++u)
       for (int c = 0; c < (way == 3 ? 1 : 3); ++c) {
         view.set_filters(u, c);
         auto show = [&] {
@@ -93,6 +93,7 @@ int filters(const std::string& prefix, int w, int h) {
         std::vector<uint32_t> out;
         int ow = 0, oh = 0;
         show();
+        view.finish_cleaning();
         view.keep_next();
         show();
         if (!view.kept(out, ow, oh)) return 1;
