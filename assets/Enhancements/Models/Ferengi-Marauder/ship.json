@@ -1,0 +1,18 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Ferengi Marauder",
+ "faction": "Ferengi",
+ "class": "D'Kora",
+ "replaces": [],
+ "length_m": 366,
+ "credit": "\"Ferengi Marauder\" by Crusty Bread (https://sketchfab.com/3d-models/ferengi-marauder-6fc27fc80c90416ea3619f00ab20b40d), CC BY 4.0; adapted for OpenAFU.",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ }
+}

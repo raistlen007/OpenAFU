@@ -1,0 +1,18 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Communications Relay 543, damaged",
+ "faction": "Federation",
+ "class": "Communications relay",
+ "replaces": [],
+ "length_m": 187,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ }
+}
