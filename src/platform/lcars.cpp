@@ -174,6 +174,11 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->side_controls = !g->side_controls; },
        "Use the full height on away missions. Drag items to empty slots and scroll with the wheel.",
        [g] { return g->enhanced && g->wide_canvas; }, "GAMEPLAY"},
+      {"SCREEN", "HIDE SIDE PANELS", [g] { return std::string(g->hide_panels ? "ON" : "OFF"); },
+       [g] { g->hide_panels = !g->hide_panels; },
+       "With side controls: away missions show only the room. Move the pointer to the left edge for the crew "
+       "or to the right edge for the items.",
+       [g] { return g->enhanced && g->wide_canvas && g->side_controls; }, "GAMEPLAY"},
       {"DIALOGUE", "EXPANDED CHOICES", [g] { return std::string(g->expanded_choices ? "ON" : "OFF"); },
        [g] { g->expanded_choices = !g->expanded_choices; },
        "Fit more replies on screen. Press a number to choose a reply or use the mouse wheel to scroll long lists.",

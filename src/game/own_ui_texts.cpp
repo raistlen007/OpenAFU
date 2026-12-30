@@ -79,6 +79,8 @@ constexpr OwnText kTexts[] = {
     {"launcher", "Use the sides of a wide window for movable dialogue boxes. Room art and films stay centred.", "Nutzt die Seiten eines breiten Fensters f\xfcr verschiebbare Dialogfelder. Raumbilder und Filme bleiben in der Mitte."},
     {"launcher", "SIDE CONTROLS", "SEITENLEISTEN"},
     {"launcher", "Use the full height on away missions. Drag items to empty slots and scroll with the wheel.", "Nutzt auf Au\xdf" "enmissionen die volle H\xf6he. Gegenst\xe4nde auf freie Pl\xe4tze ziehen und mit dem Mausrad scrollen."},
+    {"launcher", "HIDE SIDE PANELS", "LEISTEN AUSBLENDEN"},
+    {"launcher", "With side controls: away missions show only the room. Move the pointer to the left edge for the crew or to the right edge for the items.", "Mit Seitenleisten: Au\xdf" "enmissionen zeigen nur den Raum. Den Mauszeiger an den linken Rand bewegen f\xfcr die Crew, an den rechten f\xfcr die Gegenst\xe4nde."},
     {"launcher", "EXPANDED CHOICES", "MEHR ANTWORTEN"},
     {"launcher", "Fit more replies on screen. Press a number to choose a reply or use the mouse wheel to scroll long lists.", "Zeigt mehr Antworten auf einmal. Mit einer Zahlentaste antworten oder lange Listen mit dem Mausrad scrollen."},
     {"launcher", "EXTRA SLOTS", "MEHR PL\xc4TZE"},

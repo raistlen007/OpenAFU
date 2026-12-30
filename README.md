@@ -79,6 +79,8 @@ The right panel shows 12 slots at 16:9 or 24 at 21:9. Right-click an item to swi
 
 Drag an item into an empty slot to move it. Drop it on another item or a room object to use it there. When the inventory overflows, use the wheel over the panel, the arrow buttons, **↑** and **↓**, or **Page Up** and **Page Down**. Hold a dragged item over a scroll button to reach more slots.
 
+**Enhancements → Gameplay → Hide Side Panels** (off by default) shows only the room. Move the pointer past the left edge of the room for the crew and actions, or past the right edge for the items. The panel slides in, stays while you use it or drag an item, and slides away when the pointer leaves.
+
 Enhanced saves remember the layout, including empty spaces, when item memory is enabled. Narrow windows, Classic mode and **Enhancements → Gameplay → Side Controls** switched off use the original bottom panel.
 
 ## Dialogue choices
@@ -120,6 +122,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `settings=2` | Written with the settings: only the switches you turned off (or changed) are listed; any switch not listed is on |
 | `widecanvas=on` or `off` | Enhanced mode draws the background, actors and interface in layers and allows dialogue boxes in the side areas. |
 | `sidecontrols=on` or `off` | Move away mission controls to the sides on wide displays. Requires Wide Canvas. |
+| `hidepanels=on` or `off` | Away missions show the side panels only while the pointer is beside the room. Requires Side Controls. Off by default. |
 | `tngtransporter=on` or `off` | Smooth fades and procedural transporter light in Enhanced mode. On by default. |
 | `spritescaling=on` or `off` | Draw scaled away mission sprites directly from the original artwork at display resolution. Enabled by default in Enhanced mode. |
 | `upscaling=off`, `lanczos` or `xbr` | Enhanced: how rooms, characters, panels, dialogue and films are enlarged. Off by default. |
