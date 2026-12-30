@@ -1,0 +1,23 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Garidian Life Pod",
+ "faction": "Garidian",
+ "class": "Life pod",
+ "replaces": [],
+ "length_m": 14,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ },
+ "emission": {
+  "Lamp_1": {"strength": 5, "pattern": "blink", "period": 4, "duty": 0.25, "phase": 0},
+  "Lamp_2": {"strength": 5, "pattern": "blink", "period": 4, "duty": 0.25, "phase": -1},
+  "Lamp_3": {"strength": 5, "pattern": "blink", "period": 4, "duty": 0.25, "phase": 1}
+ }
+}
