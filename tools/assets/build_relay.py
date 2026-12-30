@@ -356,98 +356,147 @@ def pod(parts):  # the long housing on the far end of the cross boom
     greeble(parts, (-1.3, -.3, -9.6), (1.30, .4, z0 - .6), (0, 1), 26, .16, (.08, .6), 'Hull')
 
 
-def sail(parts, damaged):  # a square plate on its corner, that corner cut off: a rounded frame with slats along x
-    s = np.sqrt(.5)
-    cut, side = 2.05, 3.2
-    right, left = np.array([cut + s * side, SAIL + s * side]), np.array([-cut - s * side, SAIL + s * side])
-    far = np.array([0, right[1] + right[0]])
-    plan = np.array([(-cut, SAIL), (cut, SAIL), right, far, left])
-    mid = plan.mean(0)
-    line, inner = soft(plan, .35, 6), soft(mid + (plan - mid) * .90, .22, 6)
-    n = len(line)
-    a = np.linspace(0, 2 * np.pi, 13)
-    keep = np.ones(n, bool)
-    rows = []
-    for t in a:  # a round tube between the two outlines
-        k = (1 - np.cos(t)) / 2
-        q = np.zeros((n, 3))
-        q[:, [0, 2]] = line * (1 - k) + inner * k
-        q[:, 1] = np.sin(t) * .24
-        rows.append(q)
-    fine = 14  # points between two corners' points
-    rows = [np.stack([np.interp(np.arange(0, n, 1 / fine), np.arange(n + 1), np.r_[q[:, k], q[:1, k]]) for k in range(3)], 1) for q in rows]
+PANEL = np.array([(-2.45, SAIL), (2.0, SAIL), (4.75, 7.45), (.05, 11.75), (-4.5, 7.5)])  # its corners (x, z), as measured
+
+
+def inset(plan, d):  # the outline with every side moved inwards
+    out = []
+    for a, b, c in zip(np.roll(plan, 1, 0), plan, np.roll(plan, -1, 0)):
+        u, v = (b - a) / np.linalg.norm(b - a), (c - b) / np.linalg.norm(c - b)
+        m, n = np.array([-u[1], u[0]]), np.array([-v[1], v[0]])  # to the inside
+        out.append(np.linalg.solve(np.array([m, n]), [m @ (b + m * d), n @ (b + n * d)]))
+    return np.array(out)
+
+
+def sail(parts, damaged):  # a five-sided tray: a deep, smooth frame round a sunk field of slats along x
+    # the frame's section: how far inwards, how high
+    section = [(.05, -.30), (0, -.24), (0, .16), (.035, .25), (.10, .30), (.22, .30), (.27, .28), (.34, .16), (.36, .08), (.36, -.30)]
+    fine, rows = 22, []
+    for d, y in section:
+        line = soft(inset(PANEL, d), max(.42 - d * .7, .13), 9)
+        n = len(line)
+        q = np.stack([np.interp(np.arange(0, n, 1 / fine), np.arange(n + 1), np.r_[line[:, c], line[:1, c]]) for c in (0, 1)], 1)
+        rows.append(np.stack([q[:, 0], 0 * q[:, 0] + y, q[:, 1]], 1))
     tri = []
-    for p, q in zip(rows[:-1], rows[1:]):
+    for p, q in zip(rows, rows[1:] + rows[:1]):
         p1, q1 = np.roll(p, -1, 0), np.roll(q, -1, 0)
-        tri += [np.stack([p, q, q1], 1), np.stack([p, q1, p1], 1)]
+        tri.append(np.stack([np.stack([p, q, q1], 1), np.stack([p, q1, p1], 1)], 1).reshape(-1, 3, 3))  # two by two
     tri = np.concatenate(tri)
     normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    top = tri[:, :, 1].mean(1) > .1
+    top = tri[:, :, 1].min(1) > .29
     if normal[top, 1].sum() < 0:
         tri = tri[:, ::-1]
     if damaged:
-        tri = tri[~gone(tri.mean(1), 1.0)]
+        mid = tri.reshape(-1, 6, 3).mean(1).repeat(2, 0)
+        way, far = along(mid)
+        rough = .03 * np.sin(mid[:, 1] * 23) + .02 * np.sin(mid[:, 1] * 61 + 1)
+        here = far < .6
+        whole = ~here | (way + rough < .10) | (way + rough > .80)
+        black = here & ((way < .20) | (way + rough < .90)) | (mid[:, 0] > 3.6 + 7 * rough) & (mid[:, 2] < 7.6)
+        parts.add('Burnt', tri[whole & black])
+        tri = tri[whole & ~black]
+        a, b = PANEL[2], PANEL[3]  # what still hangs where the frame was: bent rods
+        for w0, w1, bend in ((.08, .30, .34), (.12, .42, -.20), (.60, .84, .30), (.70, .83, -.25), (.40, .55, .1)):
+            n = 7
+            w = np.linspace(w0, w1, n)
+            c = a + (b - a) * w[:, None] + np.stack([-(b - a)[1], (b - a)[0]]) / np.linalg.norm(b - a) * (.2 + bend * np.sin((w - w0) / (w1 - w0) * 2.6))[:, None]
+            c = np.stack([c[:, 0], .08 + .25 * bend * np.linspace(0, 1, n) ** 2 + rng.normal(0, .03, n), c[:, 1]], 1)
+            for e, f in zip(c[:-1], c[1:]):
+                parts.add('Burnt', rod(e, f, .028))
     parts.add('Hull', tri)
-    # slats
-    poly = mid + (plan - mid) * .905
-    count = 26
+    # slats: broad boards, each a little tilted, with a dark gap between
+    poly, count = inset(PANEL, .36), 14
     zs = np.linspace(poly[:, 1].min(), poly[:, 1].max(), count + 1)
+
+    def reach(z):
+        x = [p[0] + (q[0] - p[0]) * (z - p[1]) / (q[1] - p[1]) for p, q in zip(poly, np.roll(poly, -1, 0)) if (p[1] - z) * (q[1] - z) < 0]
+        return min(x), max(x)
+
+    def board(x0, x1, z0, z1, y=.03, thick=.05, tilt=.022):  # its ends follow the frame
+        (a0, a1), (b0, b1) = reach(z0 + 1e-3), reach(z1 - 1e-3)
+        a0, b0, a1, b1 = max(a0, x0), max(b0, x0), min(a1, x1), min(b1, x1)
+        if a1 - a0 < .02 and b1 - b0 < .02:
+            return None
+        t = np.array([(a0, y - tilt, z0), (a1, y - tilt, z0), (b1, y + tilt, z1), (b0, y + tilt, z1)])
+        return hull(np.r_[t, t - [0, thick, 0]], [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+
     for z0, z1 in zip(zs[:-1], zs[1:]):
-        zc = (z0 + z1) / 2
-        x = []
-        for p, q in zip(poly, np.roll(poly, -1, 0)):
-            if (p[1] - zc) * (q[1] - zc) < 0:
-                x.append(p[0] + (q[0] - p[0]) * (zc - p[1]) / (q[1] - p[1]))
-        if len(x) < 2:
-            continue
-        x0, x1 = min(x), max(x)
-        w = (z1 - z0) * .40
+        g = (z1 - z0) * .045
         if not damaged:
-            parts.add('Slat', box((x0, -.05, zc - w), (x1, .07, zc + w), .02))
+            t = board(-9, 9, z0 + g, z1 - g)
+            if t is not None:
+                parts.add('Slat', t)
             continue
-        c = np.arange(x0, x1, .05)
-        near = rim(np.stack([c, 0 * c, 0 * c + zc], 1)) + rng.normal(0, .05)
-        left = near > .82
-        ends = np.flatnonzero(np.diff(np.r_[False, left, False].astype(int)))
-        for i, j in zip(ends[::2], ends[1::2]):  # what is left of it: burnt towards the hole, its end bent
-            k = i + int((near[i:j] < 1.12).sum()) if near[i] < near[j - 1] else j - int((near[i:j] < 1.12).sum())
-            for u, v in ((i, k), (k, j)):
-                if v - u < 3:
-                    continue
-                burnt = near[(u + v) // 2] < 1.12
-                t = box((c[u], -.05, zc - w), (c[min(v, len(c) - 1)], .07, zc + w), .012)
-                if burnt:
-                    free = (t[..., 0] - c[u]) / (c[min(v, len(c) - 1)] - c[u])
-                    free = 1 - free if near[u] < near[v - 1] else free
-                    t[..., 1] += free ** 2 * rng.normal(0, .22)
-                    t[..., 2] += free ** 2 * rng.normal(0, .05)
-                parts.add('Burnt' if burnt else 'Slat', t)
-    for x in np.arange(-3.6, 3.7, 1.2):  # bearers below them
-        z = [SAIL + max(abs(x) - cut, 0) + .25, far[1] - abs(x) - .3]
-        steps = np.arange(z[0], z[1], .1)
-        whole = ~gone(np.stack([0 * steps + x, 0 * steps, steps], 1), .7) if damaged else np.ones(len(steps), bool)
-        ends = np.flatnonzero(np.diff(np.r_[False, whole, False].astype(int)))
-        for c, d in zip(steps[ends[::2]], steps[ends[1::2] - 1] + .1):
-            parts.add('Dark', box((x - .06, -.18, c), (x + .06, -.05, d), .01))
+        m = 5  # each board has split lengthwise
+        for w0, w1 in zip(np.linspace(z0 + g, z1 - g, m + 1)[:-1], np.linspace(z0 + g, z1 - g, m + 1)[1:]):
+            zc = (w0 + w1) / 2
+            x0, x1 = reach(zc)
+            end = edge_of(zc) + rng.normal(0, .28) + (rng.random() < .12) * rng.uniform(.3, 1.6)
+            y = .03 + (zc - (z0 + z1) / 2) / (z1 - z0) * .04
+            t = board(-9, end - .5, w0, w1, y, tilt=.003) if end - .5 > x0 else None
+            if t is not None:
+                parts.add('Slat', t)
+            a, b = max(end - .52, x0), min(end + rng.uniform(.0, .3), x1)
+            if b - a > .06 and rng.random() < .85:
+                t = box((a, y - .04, w0 + .008), (b, y, w1 - .008), .008)
+                f = (t[..., 0] - a) / (b - a)
+                t[..., 1] += f ** 2 * rng.normal(-.03, .09)
+                t[..., 2] += f ** 2 * rng.normal(0, .05)
+                parts.add('Burnt', t)
+            if zc > 9.2 and rng.random() < .55 or rng.random() < .07:  # stumps on the far side
+                a = x1 - rng.uniform(.15, .8)
+                if a > end + .1:
+                    parts.add('Burnt', box((a, y - .04, w0 + .01), (x1, y, w1 - .01), .008))
+    if damaged:
+        for _ in range(9):  # torn strips across the hole
+            z = rng.uniform(5.6, 10.4)
+            e = np.array([edge_of(z) + rng.uniform(.0, .5), -.05, z])
+            for _ in range(4):
+                f = e + [rng.uniform(.15, .42), rng.normal(0, .07), rng.normal(0, .12)]
+                if along(f[None])[1][0] < .1 or f[2] > 11:
+                    break
+                parts.add('Burnt', rod(e, f, .016))
+                e = f
+    for x in np.arange(-3.6, 3.7, 1.2):  # bearers below
+        lo, hi = SAIL + .3 + max(x - 1.7, -x - 2.15, 0) * 1.0, 11.4 - max((x - .05) * .93, (.05 - x) * .93)
+        if damaged:
+            z = np.arange(lo, hi, .1)
+            z = z[x < np.array([edge_of(v) for v in z]) - .25]
+            if len(z) < 3:
+                continue
+            lo, hi = z[0], z[-1]
+        if hi - lo > .2:
+            parts.add('Dark', box((x - .06, -.27, lo), (x + .06, -.14, hi), .01))
     if not damaged:
-        parts.add('Dark', loft([ring(poly, 1.), ring(poly, 1.)], (-.21, -.19), axis=1))
-    parts.add('Hull', box((-.75, -.36, SAIL - .30), (.75, .36, SAIL + .22), .08))
+        q = inset(PANEL, .3)
+        parts.add('Dark', loft([ring(q, 1.), ring(q, 1.)], (-.30, -.28), axis=1))
+    parts.add('Hull', box((-.50, -.32, SAIL - .25), (.50, .27, SAIL + .06), .06))
 
 
-def rim(p):  # how whole the sail is there: 0 at the middle of the hole, over 1 where nothing was hit
-    d = np.hypot((p[:, 0] - 4.6) / 4.3, (p[:, 2] - 8.6) / 4.0)
-    n = .11 * np.sin(p[:, 0] * 5.1 + p[:, 2] * 2.) + .09 * np.sin(p[:, 2] * 7.3 - p[:, 0] * 3.1) + .06 * np.sin(p[:, 0] * 17 + p[:, 2] * 13)
-    return d + n
+def along(p):  # beside the outer side that was hit: the way along it (0 to 1), and how far from it
+    a, b = PANEL[2], PANEL[3]
+    d = b - a
+    q = p[:, [0, 2]] - a
+    return q @ d / (d @ d), abs(q @ np.array([-d[1], d[0]])) / np.linalg.norm(d)
 
 
-def gone(p, limit):
-    return rim(p) < limit
+def edge_of(z):  # where the slats end in the damaged sail
+    return float(np.interp(z, [5.0, 5.4, 6.4, 7.7, 9.4, 10.9], [2.6, 1.9, 1.2, .55, .35, .1]))
+
+
+def rod(a, b, r):  # a thin four-sided piece from a to b
+    d = (b - a) / np.linalg.norm(b - a)
+    u = np.cross(d, [0, 1, .01])
+    u /= np.linalg.norm(u)
+    v = np.cross(d, u)
+    c = [u * r, v * r, -u * r, -v * r]
+    return hull(np.array([a + e for e in c] + [b + e for e in c]), [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
 
 
 def scraps(parts):  # loose pieces that still drift by the torn sail
     for i in range(60):
         d = abs(rng.normal(0, 1.2))
-        p = np.array([rng.uniform(2.0, 5.0), rng.normal(0, .3), rng.uniform(7.0, 10.5)]) + [d * .4, 0, 0]
+        p = np.array([rng.uniform(1.4, 4.6), rng.normal(0, .3), rng.uniform(5.8, 10.2)]) + [d * .4, 0, 0]
         size = rng.uniform(.02, .13, 3) * [2.6, .3, .7]
         t = box(-size / 2, size / 2, .005)
         q = np.linalg.qr(rng.normal(0, 1, (3, 3)))[0]
