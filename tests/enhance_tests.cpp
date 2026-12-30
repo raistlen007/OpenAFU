@@ -592,9 +592,9 @@ static void star_travel_tests() {
 
   CinematicLibrary cl;
   cl.scan(AFU_SOURCE_ENHANCEMENTS);
-  for (const char* picture : {"vwklingn.spr", "VWREBROK.SPR", "vwrelay.spr", "vwstfern.spr", "vwwonk.spr", "vwsthole.spr"})
-    CHECK(cl.only_sky(picture));
   for (const char* picture : {"vwspace.spr", "vwwarped.spr", "viewpent.spr", "vwstunit.spr"}) CHECK(!cl.only_sky(picture));
+  for (const char* picture : {"vwklingn.spr", "VWREBROK.SPR", "vwrelay.spr", "vwstfern.spr", "vwwonk.spr", "vwsthole.spr"})  // scenes of their own
+    CHECK(!cl.for_film(picture).empty() && !cl.only_sky(picture));
 }
 
 static void convention_tests() {

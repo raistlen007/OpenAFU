@@ -1,0 +1,25 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Vor'cha-Class Cruiser",
+ "faction": "Klingon",
+ "class": "Vor'cha",
+ "replaces": [],
+ "length_m": 465,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ },
+ "emission": {
+  "Windows": 1.6,
+  "Deflector": 1.0,
+  "Bussard": 1.0,
+  "NavLight_Red": {"strength": 2.2, "pattern": "pulse", "period": 2.5, "min": 0.25},
+  "NavLight_Amber": {"strength": 2.2, "pattern": "pulse", "period": 2.5, "min": 0.35}
+ }
+}
