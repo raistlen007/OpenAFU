@@ -1,46 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A red star as on the game's own viewscreen (vwwonk.spr): a white-hot middle in a peach glow with faint rays, a
-// deep red corona that ends in a thin brighter ring, haze round it, and a lens's faint blue ghosts opposite it.
+// A shining red sun where the game's own viewscreen has one (vwwonk.spr): a white-hot middle in a smooth red glow, with
+// a few short, soft rays of uneven length, as the sun over Morassia has (sunrise.glsl).
 // "sun" is the way to it. "progress" (0 to 1) lets the rays shimmer, and ends as it began.
-#pragma lattice
-const float R = .1125;  // the ring's radius, as a slope
-float ghost(vec2 q, vec2 at, float r) { return smoothstep(r, r * .80, length(q - at)); }
+const float R = .1125;  // how far the red glow reaches, as a slope
 vec4 soft(vec2 p, vec3 d) {
   vec3 z = normalize(u_sun), x = normalize(cross(vec3(0, 1, 0), z)), y = cross(z, x);
   float c = dot(d, z);
   if (c < .3) return vec4(0.);
   vec2 q = vec2(dot(d, x), dot(d, y)) / c / R;
-  float r = length(q);
-  vec2 e = q / max(r, 1e-4);
-  float t = u_progress * 2. * PI;
-  // rays: many of uneven length, each slowly longer and shorter
-  float a = atan(e.y, e.x), rays = 0.;
-  for (int i = 0; i < 3; i++) {
-    float n = float(12 + i * 5), k = float(i);
-    float w = abs(sin(a * n * .5 + k * 1.3 + .10 * sin(t * (2. + k) + k)));
-    float len = .5 + .5 * sin(a * (3. + 2. * k) + k * 2.1 + .5 * sin(t * (3. - k) + k));
-    rays += exp(-w * w * (24. + 150. * r * r)) * (.35 + .65 * len);
+  float r = length(q), a = atan(q.y, q.x), t = u_progress * 2. * PI, rays = 0.;
+  const float RAY[8] = float[](.32, 1.15, 1.72, 2.38, 3.30, 4.02, 4.83, 5.83);
+  const float LONG[8] = float[](.9, .7, 1.15, .65, 1.05, .8, 1.2, .7);
+  for (int i = 0; i < 8; i++) {
+    float o = mod(a - RAY[i] + PI, 2. * PI) - PI, k = float(i);
+    float len = LONG[i] * (1. + .10 * sin(t * (5. + mod(k * 3., 7.)) + k * 2.1));
+    if (abs(o) < 1.2) rays += exp(-pow(r * sin(o) / (.020 + .045 * r), 2.)) * exp(-r / (.155 * len));
   }
-  rays *= exp(-r * 3.1) * smoothstep(.12, .32, r);
-  vec3 l = vec3(1., .97, .94) * 1.7 * exp(-pow(r / .185, 2.4));
-  l += vec3(1., .60, .42) * .50 * exp(-pow(r / .30, 1.7));
-  l += vec3(.62, .13, .12) * .12 * exp(-pow(r / .62, 2.2));
-  l += vec3(1., .62, .50) * rays * .34;
-  float in_ = smoothstep(1.03, .97, r);
-  l += vec3(.085, .0040, .0125) * in_ * (1. - .52 * smoothstep(.72, .93, r));
-  l += vec3(.050, .0035, .0040) * exp(-pow((r - .985) / .030, 2.));
-  l += vec3(.030, .0026, .0048) * exp(-max(r - 1., 0.) * 2.2) * (1. - in_);
+  vec3 l = vec3(1.6, 1.25, 1.0) * exp(-pow(r / .135, 2.6));                                    // the sun itself
+  l += vec3(1., .22, .13) * .80 * exp(-pow(r / .20, 1.5)) + vec3(1., .15, .085) * 1.0 * rays;
+  l += vec3(.36, .017, .013) * exp(-r / .24) + vec3(.062, .0026, .0032) * exp(-r / .55);      // its glow
   return vec4(l, 1.);
 }
 vec3 backdrop(vec2 p, vec3 d) {
-  vec3 z = normalize(u_sun);
-  vec3 s = sqrt(stars(d, .27 / min(u_size.y, 1080.))) * .26;
-  vec3 glow = soft_layer().rgb;
-  // the ghosts lie on the line from the star through the picture's middle
-  vec3 x = normalize(cross(vec3(0, 1, 0), z)), y = cross(z, x);
-  float c = max(dot(d, z), .2);
-  vec2 q = vec2(dot(d, x), dot(d, y)) / c / R;
-  vec3 g = vec3(.0012, .0016, .0055) * ghost(q, vec2(1.82, -.09), .58) + vec3(.0010, .0032, .0060) * ghost(q, vec2(1.74, -.06), .40)
-         + vec3(.0010, .0045, .0075) * ghost(q, vec2(-2.05, .07), .27) + vec3(.002, .010, .024) * ghost(q, vec2(-2.05, .07), .11);
-  return s * (1. - clamp(glow.r * 2.2, 0., 1.)) + glow + g;
+  vec3 l = soft_layer().rgb;
+  return sqrt(stars(d, .27 / min(u_size.y, 1080.))) * .26 * (1. - clamp(l.r * 9., 0., 1.)) + l;
 }
