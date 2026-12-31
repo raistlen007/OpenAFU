@@ -189,7 +189,7 @@ will find the rules for new cutscenes in `docs/agent-notes/cinematic-format.md` 
 
 ## Community and reporting problems
 
-Questions, ideas or a bug? **Open an issue: https://github.com/raistlen007/OpenAFU/issues**
+Questions, ideas or a bug? **Join us on Discord: https://discord.gg/AnGKjNfVwz**
 
 When you report a problem, please bring `openafu.log` from the program's folder and, if you can, an F12 snapshot taken right when the problem is visible. Please don't share any of the game's own files.
 

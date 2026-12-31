@@ -35,4 +35,4 @@ The new models make the download much larger than before, about 500 MB.
 
 You need your own copy of *Star Trek: The Next Generation – A Final Unity*. To upgrade, close OpenAFU and extract the contents into your existing OpenAFU folder. Include both the `Enhancements` and `languages` folders. Keep your `openafu.ini`, saves, companion files and any custom packs.
 
-This is an alpha. Please [report problems on GitHub](https://github.com/raistlen007/OpenAFU/issues) with your version and whether you used Classic or Enhanced mode.
+This is an alpha. Please [report problems on Discord](https://discord.gg/AnGKjNfVwz) with your version and whether you used Classic or Enhanced mode.
