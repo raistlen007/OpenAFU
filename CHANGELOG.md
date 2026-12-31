@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.3-alpha
 
 - **New Cutscenes** has four more films, the arrivals at Allanor, Morassia, Horst III and Shonoisho Epsilon VI. Their planets are drawn anew, with mountains, clouds, air and a night side, sharp on any screen. The ship's course and the sound are the original's.
 - Enhanced mode draws the Garidian warbird in space combat with a new high-detail model, colored like the one on the game's viewscreen ("Star Trek - D'Deridex Class Warbird" by Wholock on Sketchfab, CC BY 4.0, modified; credits in `Enhancements/Models/Garidian-Warbird`). Only the picture changes: weapons, hits, damage and timing stay the original's. **Enhancements → Space Combat → New Ship Models** turns it off.
