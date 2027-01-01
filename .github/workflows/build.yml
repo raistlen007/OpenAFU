@@ -39,22 +39,6 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
-      - name: Pictures (temporary)
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        continue-on-error: true
-        timeout-minutes: 12
-        run: |
-          set +e
-          sw_vers; system_profiler SPDisplaysDataType | head -30
-          mkdir -p /tmp/s /tmp/u; cd build/src/platform
-          AFU_USERDIR=/tmp/u AFU_PICKERSHOT=3000,/tmp/s/launcher.bmp perl -e 'alarm 60; exec @ARGV' ./OpenAFU.app/Contents/MacOS/OpenAFU; echo "launcher $?"
-          ls -R /tmp/u | head; cat /tmp/u/openafu.log
-          for x in title:40 udarriv1:5 romvade:10 finale2:25 admarriv:12 teaser:20; do
-            perl -e 'alarm 90; exec @ARGV' ./openafu-cutscenes ${x%:*} --shot /tmp/s/${x/:/-}.png --time ${x#*:} --size 960x540; echo "$x $?"
-          done
-          perl -e 'alarm 60; exec @ARGV' ./openafu-modelview --test-ship --shot /tmp/s/model.png --size 960x540; echo "model $?"
-          perl -e 'alarm 60; exec @ARGV' ./afu-gl-test --filters /tmp/f 1280 720; echo "filters $?"; ls /tmp/f*; cp /tmp/f_layers_2_*.bmp /tmp/s/ 2>/dev/null
-          for p in /tmp/s/*; do sips -Z 960 -s format jpeg -s formatOptions 70 "$p" --out /tmp/x.jpg >/dev/null; echo "PICTURE $(basename $p)"; base64 -i /tmp/x.jpg -b 4000; echo "END"; done
       # openafu.pdb goes with the program: with it a crash in openafu.log has the functions' names and lines.
       - name: Package (Windows)
         if: runner.os == 'Windows'
