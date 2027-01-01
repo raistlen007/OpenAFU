@@ -1154,6 +1154,7 @@ static int session(int argc, char** argv) {
   std::vector<afu::MovieEntry> movies;
   if (auto f = find_game_file(folders, "movie.map"))
     if (auto m = afu::parse_movie_map(*f, false)) movies = std::move(*m);
+  host.restore_warp_film(movies);
   // arriving with the viewer on (0x625c7): 0x5f5b1 puts the bridge back and the pass count goes to -1,
   // so the triggers run in that same pass (twice) before the screen is flushed: a film they start
   // comes before the bridge is ever shown. The last picture stays until the film, a line or menu

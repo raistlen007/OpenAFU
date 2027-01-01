@@ -6,6 +6,7 @@
 #include "afu/away/screen_text.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -3196,6 +3197,19 @@ void ScriptHost::fad6d4(std::span<std::uint8_t> info) {
   info[0x22] = rec[0x36];
 }
 
+void ScriptHost::restore_warp_film(std::span<const MovieEntry> movies) {
+  if (warp_film_new || warp_films < 2) return;  // (one film and none seen: a new game)
+  const std::string last = "warpout" + std::to_string(warp_films) + ".fvf";
+  for (std::size_t k = 0; k < movies.size() && k < movie_seen.size(); ++k) {
+    std::string file = movies[k].file;
+    for (char& c : file) c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (file != last || movie_seen[k]) continue;
+    --warp_films;
+    warp_film_new = true;
+    return;
+  }
+}
+
 std::vector<std::uint8_t> ScriptHost::save_file() {
   if (!save_) return {};
   const std::int32_t clock = r_.room.clock;
@@ -3214,7 +3228,7 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
       if (id == -1) break;
       const std::size_t n = id == 2 ? 0x20 : id == 4 ? 1 : 4;
       if (id == 3 && at + 8 <= l.size()) std::memcpy(&l[at + 4], &autowarp_pending, 4);
-      if (id == 4 && at + 5 <= l.size()) l[at + 4] = std::uint8_t(warp_films);
+      if (id == 4 && at + 5 <= l.size()) l[at + 4] = std::uint8_t(warp_films + (warp_film_new && warp_films < 5 ? 1 : 0));
       at += 4 + n;
     }
   }

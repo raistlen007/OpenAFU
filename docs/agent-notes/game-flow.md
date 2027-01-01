@@ -17,7 +17,7 @@
 - Native: ScriptHost autowarp_target/pending/speed, ship_result, in_astro/astro_poll; astro start_autowarp / aim_astro / astro_engage. Test hook AFU_AUTOWARP="code,speed".
 
 ## Warp-out films (0x46566, warp from rest)
-- 0x159ebc = films shown so far (initial 1, loader id 4); 0x21066c (general result 1000) = show the next. If flag && count == 5 → flag off. !flag && count ≠ 0: warpout[(rand>>3) % count]; else count++ and warpout{count}. Journeys > 3.5 LY set 0x167f8c = −1 (pending encounter id; combat, not native).
+- 0x159ebc = films shown so far (initial 1, loader id 4); 0x21066c (general result 1000) = show the next. If flag && count == 5 → flag off. !flag && count ≠ 0: warpout[(rand>>3) % count]; else count++ and warpout{count}. Most missions set the flag at their end, before the beam-up (o_030312, o_040617, o_040901, o_050119, o_050124, o_050511, o_050512, w003c009); on the ship o_5f0322 and w05fc031 do. The original does not save 0x21066c. Our beam-up is a save and a load, so a save with the flag set counts the film that is due, and `restore_warp_film` takes it back: the last film counted is not marked as seen. Journeys > 3.5 LY set 0x167f8c = −1 (pending encounter id; combat, not native).
 
 ## End of the game (0x146b8(n))
 - n 3 or 0x20: credits 0x142e8("credit1.txt", "theme.rac") → quit. n 4 → 1. Else endgame.rm, conversation (0x5f, 34, 43) responses 0..13 state 3, response n−1 state 2, world +0 = 0, speech box 0x102f18 = (0x32, 0x1c7), object 0x5f0106 active, talk "@95,34,43" (Admiral's logs: 14 endings), then 0x1200d(0) (menu without RESUME/SAVE, difficulty shown) until a result with a high byte or 0xff.

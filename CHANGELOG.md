@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Finished missions unlock the next warp sequence again, up to all five, as in the original. Beaming back to the ship had lost the unlock. It now also survives saving and loading before the next warp. A game already under way gets its next one with the next mission that gives one.
+
 ## 0.3.4-alpha
 
 - `openafu.log` tells much more when something goes wrong. It starts with the program itself, so problems in the launcher are in it too, and says what system, graphics card, driver, screen and sound device the game runs on. A crash or a freeze writes where in the program it happened. Failures that were silent until now are logged: graphics the driver refuses, sounds and films that are missing or damaged, a game copy that cannot be read to its end, and saved games or settings that cannot be written.
