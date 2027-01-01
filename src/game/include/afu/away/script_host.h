@@ -23,6 +23,7 @@
 #include "afu/away/tricorder.h"
 #include "afu/away/load.h"
 #include "afu/away/savegame.h"
+#include "afu/maps.h"
 #include "afu/worldfiles.h"
 #include "afu/conversation/store.h"
 #include "afu/script/event.h"
@@ -263,6 +264,10 @@ class ScriptHost : public script::EventHost {
   // the warp-out films (0x46566): how many the game shows (0x159ebc, loader id 4) and 0x21066c, set by a
   // script (general result 1000): the next warp shows a new one
   int warp_films = 1;
+  // The original keeps 0x21066c in memory only. Our beam-up is a save and a load, and most missions set it
+  // just before the beam-up, so save_file counts the film that is due, and this takes it back after
+  // load_save: the last film counted was never shown. The original reads such a save as it is.
+  void restore_warp_film(std::span<const MovieEntry> movies);
   // the Enterprise's systems (save block 7, engineer/*.cpp); none until a save is loaded
   std::optional<engineering::ShipSystems> ship;
   bool warp_film_new = false;

@@ -91,6 +91,42 @@ static void test_crew_recovery() {
   CHECK(ph[10] == 1);
 }
 
+// A mission's end asks for a new warp film just before the beam-up, which saves and loads (issue 44).
+static void test_warp_film_over_beam_up() {
+  using namespace afu::away;
+  const std::vector<afu::MovieEntry> movies{{21, "warpout1.fvf", ""}, {22, "WARPOUT2.FVF", ""}, {23, "warpout3.fvf", ""}};
+  LoadedRoom room;
+  ScriptHost host(room, 5, 4);
+  SaveGame start;
+  start.blocks[2] = {1, 0, 0};
+  start.blocks[8] = {4, 0, 0, 0, 1, 0xff, 0xff, 0xff, 0xff};
+  auto reload = [&](ScriptHost& from, ScriptHost& to) {
+    const auto saved = parse_savegame(from.save_file());
+    CHECK(saved);
+    if (saved) to.load_save(*saved);
+    to.restore_warp_film(movies);
+  };
+  host.load_save(start);
+  host.restore_warp_film(movies);
+  CHECK(host.warp_films == 1 && !host.warp_film_new);
+  host.set_flag_21066c();
+  LoadedRoom ship_room, later_room, last_room, new_room;
+  ScriptHost ship(ship_room, 0x5f, 0), later(later_room, 0x5f, 0), last(last_room, 0x5f, 0), fresh(new_room, 0x5f, 0);
+  reload(host, ship);
+  CHECK(ship.warp_films == 1 && ship.warp_film_new);
+  reload(ship, later);  // saved and loaded again before the next warp
+  CHECK(later.warp_films == 1 && later.warp_film_new);
+  later.warp_films = 2;  // shown
+  later.warp_film_new = false;
+  later.movie_seen[1] = 1;
+  reload(later, last);
+  CHECK(last.warp_films == 2 && !last.warp_film_new);
+  start.blocks[2] = {0, 0, 0};  // a new game has seen none
+  fresh.load_save(start);
+  fresh.restore_warp_film(movies);
+  CHECK(fresh.warp_films == 1 && !fresh.warp_film_new);
+}
+
 // A minimal bound LE with the German object sizes and one data page. No game files needed.
 static void test_combat_program() {
   using namespace afu::space;
@@ -166,6 +202,7 @@ int main() {
   test_viewer_sky();
   test_combat_program();
   test_crew_recovery();
+  test_warp_film_over_beam_up();
   {
     using namespace afu::sprite;
     using Transport = afu::away::Actor::Transport;
