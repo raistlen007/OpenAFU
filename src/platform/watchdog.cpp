@@ -329,7 +329,7 @@ pthread_t g_main;
 // that crashed when it called no other). Null elsewhere.
 void* stopped_at([[maybe_unused]] void* context) {
 #if defined(__APPLE__) && defined(__aarch64__)
-  return context ? reinterpret_cast<void*>(arm_thread_state64_get_pc(static_cast<ucontext_t*>(context)->uc_mcontext->__ss)) : nullptr;
+  return context ? reinterpret_cast<void*>(static_cast<ucontext_t*>(context)->uc_mcontext->__ss.__pc) : nullptr;
 #else
   return nullptr;
 #endif
