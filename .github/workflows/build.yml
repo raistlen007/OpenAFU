@@ -34,12 +34,13 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
+      # openafu.pdb goes with the program: with it a crash in openafu.log has the functions' names and lines.
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path "pkg/$env:NAME" | Out-Null
-          Copy-Item build/src/platform/Release/openafu.exe, build/src/platform/Release/openafu-modelview.exe, build/src/tools/Release/afu-lang.exe, README.md, LICENSE, CHANGELOG.md, src/platform/assets/Antonio-OFL.txt "pkg/$env:NAME/"
+          Copy-Item build/src/platform/Release/openafu.exe, build/src/platform/Release/openafu.pdb, build/src/platform/Release/openafu-modelview.exe, build/src/tools/Release/afu-lang.exe, README.md, LICENSE, CHANGELOG.md, src/platform/assets/Antonio-OFL.txt "pkg/$env:NAME/"
           Copy-Item -Recurse assets/languages "pkg/$env:NAME/languages"
           Copy-Item -Recurse assets/Enhancements "pkg/$env:NAME/Enhancements"
           Compress-Archive -Path "pkg/$env:NAME" -DestinationPath "$env:NAME.zip"

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -41,6 +42,7 @@ struct Log {
   std::mutex lock;
   std::FILE* file = nullptr;
   std::set<std::string> told;
+  bool fatal = false;
 };
 Log& log() {
   static Log* l = new Log;  // never freed: a thread may outlive main
@@ -141,8 +143,9 @@ void write(const std::string& text) {  // (the lock is held)
 }
 
 std::string stamp() {
+  static const auto start = std::chrono::steady_clock::now();  // (SDL's own clock starts again when SDL ends)
   char b[32];
-  std::snprintf(b, sizeof b, "%8.1f s  ", double(SDL_GetTicks()) / 1000.0);
+  std::snprintf(b, sizeof b, "%8.1f s  ", std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
   return b;
 }
 
@@ -177,6 +180,7 @@ bool log_open(const fs::path& folder, const std::string& title) {
 #else
   g_raw = fileno(log().file);
 #endif
+  stamp();  // (the times count from here)
   write(title);
   char when[64] = "?";
   const std::time_t now = std::time(nullptr);
@@ -196,6 +200,7 @@ bool log_is_open() {
 
 void log_line(const std::string& text) {
   std::lock_guard<std::mutex> l(log().lock);
+  if (text.rfind("FATAL", 0) == 0) log().fatal = true;
   write(stamp() + text);
 }
 
@@ -212,7 +217,9 @@ void log_once(const std::string& text) {
   SDL_Log("%s", text.c_str());
 }
 
-void log_close() { log_line(kClosed); }
+void log_close() {
+  if (!log().fatal) log_line(kClosed);
+}
 
 void log_raw(const char* text) {
 #ifdef _WIN32

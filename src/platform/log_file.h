@@ -18,7 +18,7 @@ void log_plain(const std::string& text);  // without
 // For what can go wrong again with every picture or sound: only the first time. Goes through SDL's log, so the
 // tools without an openafu.log show it too.
 void log_once(const std::string& text);
-// The last line of a run that ended by itself.
+// The last line of a run that ended by itself (left out after a FATAL line: that log is kept as a crash's is).
 void log_close();
 
 // For the crash handlers: straight to the file, without locks or memory of its own.
