@@ -820,6 +820,17 @@ static int session(int argc, char** argv) {
   bool music_pending = !save && !ship;
   std::vector<std::uint32_t> oneshots;  // a mission start (not a loaded save) begins with the world's music
   ScriptHost host(r, world, screen);
+  // 0x1319a: srand(time). A load or a beam-up starts a new session here, so each gets a seed of its own; with
+  // the same one every time, the first warp after a load always showed the same sequence. Tests (AFU_SAVE) keep
+  // the fixed seed, or take AFU_SEED=n.
+  if (const char* seed = SDL_getenv("AFU_SEED")) host.seed(std::uint32_t(std::strtoul(seed, nullptr, 0)));
+  else if (!SDL_getenv("AFU_SAVE")) {
+    SDL_Time now = 0;
+    SDL_GetCurrentTime(&now);
+    const auto seed = std::uint32_t(std::uint64_t(now) / 1000000u) ^ std::uint32_t(g.sessions) * 0x9e3779b9u;
+    host.seed(seed);
+    r.room.rand_state = ~seed;
+  }
   host.difficulty = &g.difficulty;
   host.ship_side = world == 0x5f;
   host.on_report = [](const std::string& t) {  // sweep: loud failures, written at once
