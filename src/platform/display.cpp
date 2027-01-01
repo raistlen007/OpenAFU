@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // See display.h.
 #include "display.h"
+#include "app_paths.h"
 #include "cinematic_player.h"
 #include "loading_screen.h"
 #include "tactical_models.h"
@@ -212,18 +213,21 @@ bool Display::open(const std::string& title) {
   if (window_) return true;
   // The window is made able to carry OpenGL (its pixel format cannot change later on Windows), with no
   // anti-aliasing of its own: enhanced drawing renders its 3D into buffers of its own.
-  Uint32 hidden = SDL_getenv("AFU_HIDE_WINDOW") ? SDL_WINDOW_HIDDEN : 0;  // tests: no window on the screen
+  Uint32 extra = SDL_getenv("AFU_HIDE_WINDOW") ? SDL_WINDOW_HIDDEN : 0;  // tests: no window on the screen
+#ifdef __APPLE__
+  extra |= SDL_WINDOW_HIGH_PIXEL_DENSITY;  // all of a Retina screen's pixels, not a quarter of them enlarged
+#endif
   SDL_GL_ResetAttributes();
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   if (!SDL_getenv("AFU_NO_GL")) {
-    window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | hidden);
+    window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | extra);
     gl_window_ = window_ != nullptr;
     if (!window_) gl_problem_ = std::string("no OpenGL window: ") + SDL_GetError();
   } else {
     gl_problem_ = "AFU_NO_GL is set";
   }
-  if (!window_) window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | hidden);
+  if (!window_) window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | extra);
   if (!window_) return false;
 
   // Can this computer do OpenGL 3.3? (A context is made and put away again; the game's own comes in start().)
@@ -1051,9 +1055,9 @@ SceneOptions Display::scene_options() const {
     o.model_options.texture_cap = settings_.model_textures;
     o.model_options.samples = o.samples;
   }
-  if (settings_.true_colour && settings_.new_textures) {  // the textures folder beside the program
-    const char* base = SDL_GetBasePath();
-    o.texture_folder = std::string(base ? base : "") + "textures";
+  if (settings_.true_colour && settings_.new_textures) {  // the textures folder among the player's files
+    const auto folder = (user_folder() / "textures").u8string();
+    o.texture_folder = std::string(folder.begin(), folder.end());
   }
   return o;
 }

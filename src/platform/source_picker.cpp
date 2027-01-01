@@ -78,6 +78,16 @@ std::vector<std::pair<std::string, fs::path>> likely_places() {
        {"C:\\GOG Games", "C:\\Program Files (x86)\\GOG Galaxy\\Games", "C:\\Program Files (x86)\\GOG.com",
         "C:\\Program Files (x86)\\Steam\\steamapps\\common", "C:\\Program Files\\Steam\\steamapps\\common"})
     look_in(root, std::strstr(root, "Steam") ? "STEAM" : "GOG");
+#elif defined(__APPLE__)
+  for (const auto& e : fs::directory_iterator("/Volumes", ec)) {  // CDs and opened disk images
+    std::error_code e2;
+    if (fs::exists(e.path() / "STTNG.ZIP", e2) || fs::exists(e.path() / "sttng.zip", e2)) out.emplace_back("CD DRIVE", e.path());
+  }
+  look_in("/Applications", "GOG");
+  if (const char* home = SDL_getenv("HOME")) {
+    look_in(fs::path(home) / "GOG Games", "GOG");
+    look_in(fs::path(home) / "Library/Application Support/Steam/steamapps/common", "STEAM");
+  }
 #else
   if (const char* home = SDL_getenv("HOME")) {
     look_in(fs::path(home) / "GOG Games", "GOG");

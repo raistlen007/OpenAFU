@@ -102,6 +102,13 @@ void toggle_borderless(SDL_Window* w, bool repeat) {
     SDL_SyncWindow(w);
     return;
   }
+#ifdef __APPLE__
+  // The system's own full screen: the menu bar and the Dock stay in front of a borderless window.
+  SDL_SetWindowFullscreenMode(w,nullptr);
+  SDL_SetWindowFullscreen(w,true);
+  SDL_SyncWindow(w);
+  return;
+#endif
   SDL_Rect bounds{};
   if (!SDL_GetDisplayBounds(SDL_GetDisplayForWindow(w), &bounds)) return;
   auto* restore = new Restore;
