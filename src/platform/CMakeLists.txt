@@ -1,4 +1,4 @@
-add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp film_reel.cpp log_file.cpp)
+add_library(afu-glview STATIC app_paths.cpp gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp film_reel.cpp log_file.cpp)
 target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
 target_link_libraries(afu-glview PUBLIC afu-dos afu-enhance SDL3::SDL3)
 if(WIN32)
@@ -29,6 +29,9 @@ if(WIN32)
   enable_language(RC)
   set(AFU_ICON openafu.rc)
   set_source_files_properties(openafu.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/openafu.ico)
+elseif(APPLE)
+  set(AFU_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/openafu.icns)  # goes into the app
+  set_source_files_properties(${AFU_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 else()
   set(AFU_ICON_PNG ${CMAKE_CURRENT_SOURCE_DIR}/assets/openafu-icon.png)
   set(AFU_ICON ${CMAKE_CURRENT_BINARY_DIR}/window_icon.cpp)
@@ -37,8 +40,11 @@ else()
             -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
     DEPENDS ${AFU_ICON_PNG} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
 endif()
-add_executable(openafu WIN32 game.cpp language_export.cpp film_player.cpp film_subtitles.cpp combat_screen.cpp watchdog.cpp source_picker.cpp update_check.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
+add_executable(openafu WIN32 MACOSX_BUNDLE game.cpp language_export.cpp film_player.cpp film_subtitles.cpp combat_screen.cpp watchdog.cpp source_picker.cpp update_check.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp ${AFU_ICON})
+if(APPLE)  # OpenAFU.app; what it reads is in Contents/Resources, what it writes elsewhere (app_paths.h)
+  set_target_properties(openafu PROPERTIES OUTPUT_NAME OpenAFU MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in)
+endif()
 # HEAD can change without reconfiguring. Only rewrite the header when its contents change.
 find_package(Git QUIET)
 add_custom_target(afu-build-info
@@ -81,5 +87,10 @@ add_dependencies(openafu-cutscenes openafu-modelview)  # both use font_antonio_m
 # The Enhancements folder (external ship models, each with its own licence and credits in its folder)
 # beside the game and the viewer, where they look for it.
 set(AFU_ENHANCEMENTS ${PROJECT_SOURCE_DIR}/assets/Enhancements)
+if(APPLE)
+  set(AFU_RESOURCES $<TARGET_BUNDLE_CONTENT_DIR:openafu>/Resources)
+else()
+  set(AFU_RESOURCES $<TARGET_FILE_DIR:openafu>)
+endif()
 add_custom_command(TARGET openafu POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${AFU_ENHANCEMENTS} $<TARGET_FILE_DIR:openafu>/Enhancements)
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${AFU_ENHANCEMENTS} ${AFU_RESOURCES}/Enhancements)

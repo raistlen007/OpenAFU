@@ -1,10 +1,17 @@
 cmake_minimum_required(VERSION 3.24)
-project(OpenAFU VERSION 0.3.3 LANGUAGES CXX)
-set(AFU_VERSION_TEXT "0.3.3-alpha")  # shown in the window title and the log
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS the program runs on")
+project(OpenAFU VERSION 0.3.4 LANGUAGES CXX)
+set(AFU_VERSION_TEXT "0.3.4-alpha")  # shown in the window title and the log
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Apple's compiler joins a multiplication and an addition into one rounding step on Apple silicon. The game's
+# arithmetic follows the original's, step by step, so keep them apart as on the other systems.
+if(APPLE)
+  add_compile_options(-ffp-contract=off)
+endif()
 
 option(AFU_BUILD_PLATFORM "Build the SDL3 front end" ON)
 option(AFU_BUILD_TESTS "Build tests" ON)

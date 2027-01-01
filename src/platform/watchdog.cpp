@@ -24,6 +24,9 @@
 #else
 #include <pthread.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/ucontext.h>
+#endif
 #if __has_include(<execinfo.h>)
 #include <cxxabi.h>
 #include <dlfcn.h>
@@ -322,11 +325,28 @@ void on_asked(int) {
 std::atomic<bool> g_crashed{false};
 pthread_t g_main;
 
-void write_stack() {
+// Where the program was when a signal stopped it, where backtrace() leaves that out (macOS steps over the function
+// that crashed when it called no other). Null elsewhere.
+void* stopped_at([[maybe_unused]] void* context) {
+#if defined(__APPLE__) && defined(__aarch64__)
+  return context ? reinterpret_cast<void*>(static_cast<ucontext_t*>(context)->uc_mcontext->__ss.__pc) : nullptr;
+#else
+  return nullptr;
+#endif
+}
+
+void write_stack([[maybe_unused]] void* crashed = nullptr) {
 #ifdef AFU_BACKTRACE
   void* at[48];
   const int count = backtrace(at, 48);
   log_raw("  stack: ");
+  if (crashed) {
+    char b[600];
+    name_of(crashed, b, sizeof b);
+    log_raw("at ");
+    log_raw(b);
+    log_raw("; ");
+  }
   for (int n = 0; n < count; ++n) {
     char b[600];
     name_of(at[n], b, sizeof b);
@@ -337,7 +357,7 @@ void write_stack() {
 #endif
 }
 
-void on_crash(int signal, siginfo_t* info, void*) {
+void on_crash(int signal, siginfo_t* info, void* context) {
   std::signal(signal, SIG_DFL);  // (comes again as this handler returns: the system's own crash report follows)
   if (!g_crashed.exchange(true)) {
     std::signal(SIGALRM, SIG_DFL);
@@ -350,7 +370,7 @@ void on_crash(int signal, siginfo_t* info, void*) {
     std::snprintf(b, sizeof b, "CRASH %s (signal %d, address %p) on %s\n", name, signal, signal == SIGABRT ? nullptr : info->si_addr,
                   pthread_equal(pthread_self(), g_main) ? "the main thread" : "another thread");
     log_raw(b);
-    write_stack();
+    write_stack(stopped_at(context));
     alarm(0);
   }
   if (signal == SIGABRT || info->si_code <= 0) raise(signal);  // (sent, not caused: it would not come again)

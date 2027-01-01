@@ -60,6 +60,7 @@
 #include "afu/enhance/image_io.h"
 #include "film_player.h"
 #include "film_subtitles.h"
+#include "app_paths.h"
 #include "log_file.h"
 #include "watchdog.h"
 #include "combat_screen.h"
@@ -405,14 +406,15 @@ class CombatSoundsOn final : public CombatSounds {
   SdlSounds& s_;
 };
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
 extern "C" const unsigned char afu_window_icon[];  // assets/openafu-icon.png
 extern "C" const unsigned int afu_window_icon_size;
 #endif
 
-// On Windows SDL takes the icon from the program's resources (openafu.rc). Without an icon the game still runs.
+// On Windows SDL takes the icon from the program's resources (openafu.rc); a Mac app has its own
+// (openafu.icns). Without an icon the game still runs.
 static void set_window_icon([[maybe_unused]] SDL_Window* window) {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
   int w = 0, h = 0;
   std::vector<std::uint8_t> rgba;
   if (!afu::enhance::decode_image({afu_window_icon, afu_window_icon + afu_window_icon_size}, w, h, rgba)) return;
@@ -444,8 +446,7 @@ static std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return st
 // The drawing settings (from the launcher or combat's F1 menu) into openafu.ini beside the program, after its
 // game= line; the file's other lines are kept.
 static void remember_graphics() {
-  const char* base_c = SDL_GetBasePath();
-  const fs::path ini = (base_c ? from_utf8(base_c) : fs::current_path()) / "openafu.ini";
+  const fs::path ini = afu::platform::user_folder() / "openafu.ini";
   std::vector<std::string> lines;
   if (std::ifstream in(ini); in)
     for (std::string line; std::getline(in, line);) {
@@ -518,8 +519,7 @@ static std::vector<afu::platform::SavedGame> launcher_saves(const fs::path& dir)
 // "graphics=" in openafu.ini. Tests and sweeps pass the launcher with launcher=off or AFU_NO_LAUNCHER (when
 // the remembered copy works). False if the player closed the launcher.
 static bool choose_game(bool exporting) {
-  const char* base_c = SDL_GetBasePath();
-  const fs::path base = base_c ? from_utf8(base_c) : fs::current_path();
+  const fs::path base = afu::platform::user_folder();
   const fs::path ini = base / "openafu.ini";
   g.window_ini = ini;
   std::vector<std::string> lines;
@@ -541,7 +541,10 @@ static bool choose_game(bool exporting) {
   g.graphics.after_reading();
   if (const char* id = SDL_getenv("AFU_LANGUAGE")) text_id = id;
   if (const char* id = SDL_getenv("AFU_VOICES")) voice_id = id;
-  if (!exporting) afu::language::pack.load(base / "languages", text_id, voice_id);
+  if (!exporting) {
+    afu::platform::bring_language_packs();
+    afu::language::pack.load(base / "languages", text_id, voice_id);
+  }
   if (developer && !exporting) return true;
   std::string problem;
   if (!picked.empty()) {
@@ -637,8 +640,7 @@ static int session(int argc, char** argv) {
   fs::path save_path;  // away_save= in openafu.ini, or AFU_SAVE: start from an original save
   std::vector<std::string> start_films;  // play_film= in openafu.ini: films shown before the away screen
   bool startup_on = true;                // startup=off in openafu.ini: straight to the away screen
-  const char* base_c = SDL_GetBasePath();
-  const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
+  const fs::path base = afu::platform::user_folder();
   if (std::ifstream ini(base / "openafu.ini"); ini) {
     for (std::string line; std::getline(ini, line);) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -1101,8 +1103,7 @@ static int session(int argc, char** argv) {
       log_plain("drawing settings: " + t);
     }
     if (g.display.enhanced()) {  // external ship models (the Enhancements folder beside the program)
-      const char* bp = SDL_GetBasePath();
-      g.display.configure_models(std::string(bp ? bp : "") + "Enhancements", [](const std::string& t) {
+      g.display.configure_models(to_utf8(afu::platform::program_folder() / "Enhancements"), [](const std::string& t) {
         log_plain(t);
       });
       log_plain(g.display.models_summary());
@@ -5499,8 +5500,7 @@ int main(int argc, char** argv) {
   const bool exporting = argc > 1 && std::string_view(argv[1]) == "--export-language";
   if (exporting && argc != 3) return 2;
   if (!exporting) {
-    const char* base = SDL_GetBasePath();
-    afu::platform::log_open(base ? from_utf8(base) : fs::current_path(), std::string("OpenAFU ") + AFU_VERSION + ", " + AFU_BUILD_INFO);
+    afu::platform::log_open(afu::platform::user_folder(), std::string("OpenAFU ") + AFU_VERSION + ", " + AFU_BUILD_INFO);
     afu::platform::install_crash_log();
     afu::dos::set_problem_log([](const std::string& t) { log_once("game files: " + t); });
   }

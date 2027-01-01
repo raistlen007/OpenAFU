@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>OpenAFU</string>
+  <key>CFBundleDisplayName</key><string>OpenAFU</string>
+  <key>CFBundleIdentifier</key><string>io.github.raistlen007.openafu</string>
+  <key>CFBundleExecutable</key><string>OpenAFU</string>
+  <key>CFBundleIconFile</key><string>openafu</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>${PROJECT_VERSION}</string>
+  <key>CFBundleVersion</key><string>${PROJECT_VERSION}</string>
+  <key>LSMinimumSystemVersion</key><string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.adventure-games</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSDesktopFolderUsageDescription</key><string>OpenAFU reads your copy of the game from the place you choose.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>OpenAFU reads your copy of the game from the place you choose.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>OpenAFU reads your copy of the game from the place you choose.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>OpenAFU looks for the game's CD and reads the game from it.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>OpenAFU reads your copy of the game from the place you choose.</string>
+</dict>
+</plist>

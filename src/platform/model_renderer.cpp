@@ -2999,6 +2999,12 @@ static void draw_depths(ModelRenderer::Impl& P, const std::vector<DrawItem>& ite
   set_mat4(pr["u_view"], P.cam.view);
   set_mat4(pr["u_proj"], P.cam.projection);
   gl.ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+#ifdef __APPLE__
+  // Apple's OpenGL doesn't keep `invariant`: the two shaders' depths differ a little, and the hull came out full
+  // of holes. A little farther away, these depths still hide what is covered but never the surface itself.
+  gl.Enable(GL_POLYGON_OFFSET_FILL);
+  gl.PolygonOffset(2, 16);
+#endif
   for (const DrawItem& it : items) {
     const enhance::Material* m = it.prim->material >= 0 ? &it.model->asset->materials[std::size_t(it.prim->material)] : nullptr;
     if (m && m->alpha != enhance::AlphaMode::Opaque) continue;
@@ -3008,6 +3014,9 @@ static void draw_depths(ModelRenderer::Impl& P, const std::vector<DrawItem>& ite
     gl.BindVertexArray(it.prim->vao);
     gl.DrawElements(GL_TRIANGLES, it.prim->count, GL_UNSIGNED_INT, nullptr);
   }
+#ifdef __APPLE__
+  gl.Disable(GL_POLYGON_OFFSET_FILL);
+#endif
   gl.FrontFace(GL_CCW);
   gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }

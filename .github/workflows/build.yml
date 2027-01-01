@@ -19,7 +19,12 @@ jobs:
           # The oldest supported Ubuntu, so the Linux program also runs on older systems.
           - os: ubuntu-22.04
             package: linux
+          # Apple silicon (M1 and later). Nobody has played it on a real Mac yet.
+          - os: macos-15
+            package: macos
     runs-on: ${{ matrix.os }}
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
     steps:
       - uses: actions/checkout@v4
       - name: Package name
@@ -53,6 +58,20 @@ jobs:
           cp -r assets/Enhancements "pkg/$NAME/Enhancements"
           strip "pkg/$NAME/openafu" "pkg/$NAME/openafu-modelview" "pkg/$NAME/afu-lang"
           tar -C pkg -czf "$NAME.tar.gz" "$NAME"
+      # OpenAFU.app. It has no Apple developer signature, so players must allow it once (README). The ad-hoc
+      # signature (-s -) is still needed: without it macOS calls a downloaded app damaged.
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "pkg/$NAME"
+          app="pkg/$NAME/OpenAFU.app"
+          ditto build/src/platform/OpenAFU.app "$app"
+          cp -R assets/languages "$app/Contents/Resources/languages"
+          cp src/platform/assets/Antonio-OFL.txt LICENSE "$app/Contents/Resources/"
+          cp README.md LICENSE CHANGELOG.md src/platform/assets/Antonio-OFL.txt "pkg/$NAME/"
+          codesign --force -s - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          ditto -c -k --keepParent "pkg/$NAME" "$NAME.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: openafu-${{ matrix.package }}
@@ -96,3 +115,4 @@ jobs:
           files: |
             dist/openafu-windows/*.zip
             dist/openafu-linux/*.tar.gz
+            dist/openafu-macos/*.zip
