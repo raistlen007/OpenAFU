@@ -11,6 +11,18 @@ namespace afu::dos {
 
 namespace fs = std::filesystem;
 
+namespace {
+std::function<void(const std::string&)>& problem_log() {
+  static auto* f = new std::function<void(const std::string&)>;
+  return *f;
+}
+void problem(const std::string& what) {
+  if (problem_log()) problem_log()(what);
+}
+}  // namespace
+
+void set_problem_log(std::function<void(const std::string&)> log) { problem_log() = std::move(log); }
+
 std::FILE* open_file(const fs::path& p, const char* mode) {
 #ifdef _WIN32
   std::wstring m(mode, mode + std::strlen(mode));
@@ -451,8 +463,14 @@ std::vector<uint8_t> GameFiles::read_all(const Entry& e) const {
   if (e.kind == 0) { if (std::FILE* fp = open_file(e.path, "rb")) f = std::make_unique<DiskFile>(fp); }
   else if (e.kind == 1) f = std::make_unique<ImageFile>(e.image, e.extent, e.size);
   else return *e.data;
-  if (!f) return {};
-  out.resize(f->read(out.data(), out.size()));
+  const std::string name = e.kind == 0 ? utf8(e.path) : "a file on the CD image";
+  if (!f) {
+    problem(name + " cannot be opened");
+    return {};
+  }
+  const size_t whole = out.size();
+  out.resize(f->read(out.data(), whole));
+  if (out.size() != whole) problem(name + ": only " + std::to_string(out.size()) + " of its " + std::to_string(whole) + " bytes could be read");
   return out;
 }
 
@@ -529,17 +547,21 @@ std::optional<std::vector<uint8_t>> GameFiles::resource(const std::string& name)
   if (const auto s = base.find_last_of('/'); s != std::string::npos) base = base.substr(s + 1);
   const auto m = members_.find(base);
   if (m == members_.end()) return std::nullopt;
+  const auto damaged = [&](const char* why) -> std::optional<std::vector<uint8_t>> {
+    problem(base + " in STTNG.ZIP " + why);
+    return std::nullopt;
+  };
   auto f = open("sttng.zip");
-  if (!f) return std::nullopt;
+  if (!f) return damaged("cannot be read: the archive cannot be opened");
   uint8_t h[30];
   f->seek(m->second.local);
-  if (f->read(h, 30) != 30 || le32(h) != 0x04034b50) return std::nullopt;
+  if (f->read(h, 30) != 30 || le32(h) != 0x04034b50) return damaged("is not where the archive's list says (the game copy is cut off or damaged)");
   f->seek(int64_t(m->second.local) + 30 + le16(h + 26) + le16(h + 28));
   std::vector<uint8_t> packed(m->second.csize);
-  if (f->read(packed.data(), packed.size()) != packed.size()) return std::nullopt;
+  if (f->read(packed.data(), packed.size()) != packed.size()) return damaged("cannot be read to its end (the game copy is cut off, or the disc was taken out)");
   if (m->second.method == 0) return packed;
   std::vector<uint8_t> out;
-  if (m->second.method != 8 || !inflate(packed.data(), packed.size(), out, m->second.usize)) return std::nullopt;
+  if (m->second.method != 8 || !inflate(packed.data(), packed.size(), out, m->second.usize)) return damaged("is damaged");
   return out;
 }
 

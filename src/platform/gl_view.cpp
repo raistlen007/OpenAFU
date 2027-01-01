@@ -4,6 +4,8 @@
 #define NOMINMAX
 #endif
 #include "gl_view.h"
+
+#include "gl_log.h"
 #include "transporter_light.h"
 #include "window_state.h"
 
@@ -994,7 +996,7 @@ in vec2 v_uv;
 out vec4 colour;
 void main() { colour = texture(screen, v_uv); })";
 
-unsigned compile(const char* vs, const char* fs, std::string& error) {
+unsigned compile(const char* name, const char* vs, const char* fs, std::string& error) {
   auto stage = [&](GLenum type, const char* src) -> GLuint {
     GLuint sh = gl.CreateShader(type);
     gl.ShaderSource(sh, 1, &src, nullptr);
@@ -1002,9 +1004,10 @@ unsigned compile(const char* vs, const char* fs, std::string& error) {
     GLint ok = 0;
     gl.GetShaderiv(sh, GL_COMPILE_STATUS, &ok);
     if (!ok) {
-      char log[1024] = {};
+      char log[3000] = {};
       gl.GetShaderInfoLog(sh, sizeof log, nullptr, log);
-      error = std::string("shader: ") + log;
+      error = std::string(type == GL_VERTEX_SHADER ? "vertex" : "fragment") + " shader \"" + name + "\": " + log;
+      log_once("graphics: " + error);  // (also the few whose loss is not fatal)
       return 0;
     }
     return sh;
@@ -1018,9 +1021,10 @@ unsigned compile(const char* vs, const char* fs, std::string& error) {
   GLint ok = 0;
   gl.GetProgramiv(p, GL_LINK_STATUS, &ok);
   if (!ok) {
-    char log[1024] = {};
+    char log[3000] = {};
     gl.GetProgramInfoLog(p, sizeof log, nullptr, log);
-    error = std::string("shader link: ") + log;
+    error = std::string("linking shader \"") + name + "\": " + log;
+    log_once("graphics: " + error);
     return 0;
   }
   return p;
@@ -1053,12 +1057,12 @@ bool GlView::init(SDL_Window* window) {
     error_ = "OpenGL function missing: " + missing;
     return false;
   }
-  screen_prog_ = compile(kScreenVs, before_main(kScreenFs, kScaleCommon + scaler("Screen", kScreenTexel)).c_str(), error_);
-  scene_prog_ = screen_prog_ ? compile(kSceneVs, kSceneFs, error_) : 0;
+  screen_prog_ = compile("screen", kScreenVs, before_main(kScreenFs, kScaleCommon + scaler("Screen", kScreenTexel)).c_str(), error_);
+  scene_prog_ = screen_prog_ ? compile("scene", kSceneVs, kSceneFs, error_) : 0;
   if (!scene_prog_) return false;
-  layers_prog_ = compile(kScreenVs, layers_shader().c_str(), error_);
-  crt_prog_ = layers_prog_ ? compile(kScreenVs, kCrtFs, error_) : 0;
-  viewer_prog_ = crt_prog_ ? compile(kScreenVs, kViewerFs, error_) : 0;
+  layers_prog_ = compile("layers", kScreenVs, layers_shader().c_str(), error_);
+  crt_prog_ = layers_prog_ ? compile("crt", kScreenVs, kCrtFs, error_) : 0;
+  viewer_prog_ = crt_prog_ ? compile("viewer", kScreenVs, kViewerFs, error_) : 0;
   if (!viewer_prog_) return false;
   gl.UseProgram(viewer_prog_);
   gl.Uniform1i(gl.GetUniformLocation(viewer_prog_, "scene"), 6);
@@ -1075,7 +1079,7 @@ bool GlView::init(SDL_Window* window) {
   for (int k = 0; k < 2; ++k) {
     const std::string head = std::string("#version 330 core\n#define INTERP ") + (k ? "smooth" : "noperspective") + "\n";
     const std::string vs = head + kScene3Vs, fs = head + kScene3Fs;
-    scene3_prog_[k] = compile(vs.c_str(), fs.c_str(), error_);
+    scene3_prog_[k] = compile("scene3", vs.c_str(), fs.c_str(), error_);
     if (!scene3_prog_[k]) return false;
     gl.UseProgram(scene3_prog_[k]);
     gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "atlas"), 0);
@@ -1084,7 +1088,7 @@ bool GlView::init(SDL_Window* window) {
     gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "fog"), 4);
     gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "tex"), 5);
   }
-  fx_prog_ = compile(kFxVs, kFxFs, error_);
+  fx_prog_ = compile("fx", kFxVs, kFxFs, error_);
   if (!fx_prog_) return false;
   gl.GenVertexArrays(1, &fx_vao_);
   gl.GenBuffers(1, &fx_vbo_);
@@ -1104,15 +1108,15 @@ bool GlView::init(SDL_Window* window) {
   gl.BindVertexArray(0);
   gl.GetFloatv(0x84FF, &max_anisotropy_);  // GL_MAX_TEXTURE_MAX_ANISOTROPY (0 if the driver has none)
   if (gl.GetError() != GL_NO_ERROR) max_anisotropy_ = 0;
-  over_prog_ = compile(kScreenVs, before_main(kOverFs, kScaleCommon + scaler("Over", kOverTexel)).c_str(), error_);
-  panel_prog_ = compile(kScreenVs, kPanelFs, error_);
-  star_prog_ = compile(kStarVs, kStarFs, error_);
-  chart_prog_ = compile(kChartVs, kChartFs, error_);
+  over_prog_ = compile("over", kScreenVs, before_main(kOverFs, kScaleCommon + scaler("Over", kOverTexel)).c_str(), error_);
+  panel_prog_ = compile("panel", kScreenVs, kPanelFs, error_);
+  star_prog_ = compile("star", kStarVs, kStarFs, error_);
+  chart_prog_ = compile("chart", kChartVs, kChartFs, error_);
   if (!chart_prog_) return false;
-  planet_prog_ = compile(kPlanetVs, kPlanetFs, error_);
+  planet_prog_ = compile("planet", kPlanetVs, kPlanetFs, error_);
   if (!planet_prog_) return false;
-  blur_prog_ = compile(kGlowVs, kBlurFs, error_);
-  glow_prog_ = compile(kGlowVs, kGlowFs, error_);
+  blur_prog_ = compile("blur", kGlowVs, kBlurFs, error_);
+  glow_prog_ = compile("glow", kGlowVs, kGlowFs, error_);
   if (!blur_prog_ || !glow_prog_) return false;
   gl.UseProgram(blur_prog_);
   gl.Uniform1i(gl.GetUniformLocation(blur_prog_, "src"), 0);
@@ -1215,7 +1219,7 @@ bool GlView::init(SDL_Window* window) {
   }
   gl.BindVertexArray(0);
   if (gl.GetError() != GL_NO_ERROR) {
-    error_ = "OpenGL setup failed";
+    error_ = "OpenGL setup failed (an error while the buffers were made)";
     return false;
   }
   return true;
@@ -1358,7 +1362,7 @@ unsigned GlView::frame_target(int w, int h) {
     frame_h_ = h;
     gl.BindFramebuffer(GL_FRAMEBUFFER, frame_fb_);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, frame_tex_, 0);
-    if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) crt_ = 0;  // shown without it
+    if (!gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the CRT screen", w, h)) crt_ = 0;  // shown without it
   }
   return crt_ ? frame_fb_ : 0;
 }
@@ -1560,7 +1564,19 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   }
   finish_frame(h - view.y - view.h, view.h);
   draw_overlay(view.x, h - view.y - view.h, view.w, view.h);
-  SDL_GL_SwapWindow(window_);
+  swap("the layers");
+}
+
+// The finished picture onto the screen. OpenGL keeps quiet about what it refuses until it is asked: asked now and
+// then (each time makes the driver catch up with its work), with what was being drawn.
+void GlView::swap(const char* what) {
+  if (!SDL_GL_SwapWindow(window_)) log_once(std::string("graphics: the picture could not be shown: ") + SDL_GetError());
+  if (++swaps_ > 20 && swaps_ % 100) return;
+  for (int k = 0; k < 8; ++k) {
+    const GLenum e = gl.GetError();
+    if (e == GL_NO_ERROR) break;
+    log_once(std::string("graphics: OpenGL reports ") + gl_error_name(e) + " while drawing " + what);
+  }
 }
 
 unsigned GlView::begin_picture(int& w, int& h) {
@@ -1579,7 +1595,7 @@ void GlView::end_picture() {
   drawable_size(window_, w, h);
   finish_frame(0, h);
   draw_overlay(0, 0, 0, 0);
-  SDL_GL_SwapWindow(window_);
+  swap("a film or scene");
 }
 
 void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame,
@@ -1592,7 +1608,7 @@ void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuF
   draw(rgb, width, height, frame, palette, x, h - y - ph, pw, ph, w, h);
   finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
-  SDL_GL_SwapWindow(window_);
+  swap("a picture");
 }
 
 bool GlView::capture(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame,
@@ -1824,7 +1840,7 @@ bool GlView::target(int w, int h, int samples, bool glow) {
     else gl.RenderbufferStorage(GL_RENDERBUFFER, GL_R11F_G11F_B10F, w, h);
     gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_RENDERBUFFER, glow_rb_);
   }
-  bool ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  bool ok = gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the 3D", w, h, samples);
   if (ok && glow) {
     gl.GenFramebuffers(1, &glow_src_fb_);
     gl.BindFramebuffer(GL_FRAMEBUFFER, glow_src_fb_);
@@ -1833,7 +1849,7 @@ bool GlView::target(int w, int h, int samples, bool glow) {
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glow_src_tex_, 0);
-    ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    ok = gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the glow", w, h);
     target_glow_ = ok;
   }
   if (ok && samples > 1) {  // the anti-aliased picture is resolved into this one
@@ -1843,7 +1859,7 @@ bool GlView::target(int w, int h, int samples, bool glow) {
     gl.BindRenderbuffer(GL_RENDERBUFFER, resolve_rb_);
     gl.RenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
     gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolve_rb_);
-    ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    ok = gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the smoothed 3D", w, h);
   }
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
   target_w_ = w;
@@ -2568,7 +2584,7 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
   finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
-  SDL_GL_SwapWindow(window_);
+  swap("combat");
 }
 
 bool GlView::capture_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
@@ -2823,7 +2839,7 @@ void GlView::show_target(int tw, int th, const sprite::Layers* station, const ui
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, tw == pw ? GL_NEAREST : GL_LINEAR);
   finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
-  SDL_GL_SwapWindow(window_);
+  swap("the star map");
 }
 
 bool GlView::read_target(int out_w, int out_h, std::vector<uint32_t>& out) {

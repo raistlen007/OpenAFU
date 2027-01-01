@@ -28,7 +28,8 @@ std::optional<SaveExtras> read_extras(const std::filesystem::path& path, std::sp
 // Write the original bytes unchanged. A companion file failure is reported separately.
 enum class SaveResult { Failed, Incomplete, Saved };
 SaveResult write_slot(const std::filesystem::path& dir, int number, std::span<const std::uint8_t> save,
-                      std::span<const std::uint8_t> index, const SaveExtras* extras);
+                      std::span<const std::uint8_t> index, const SaveExtras* extras,
+                      std::string* why = nullptr);  // (why not, or why not whole: for the log)
 
 // Keep carried items in their arranged slots. Fill gaps first in pickup order.
 void sync_inventory(std::vector<std::int32_t>& order, const std::vector<std::int32_t>& carried);

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -99,6 +100,10 @@ class GameFiles {
   mutable std::unordered_map<std::string, Member> members_;  // STTNG.ZIP: lower-case name -> where
   std::string description_;
 };
+
+// What goes wrong while the game's files are read (a CD image that is cut off, a disc taken out, damaged data)
+// is told here, each time it happens, with the file's name. May be called from any thread.
+void set_problem_log(std::function<void(const std::string& what)> log);
 
 // fopen for any path (Unicode folder names on Windows).
 std::FILE* open_file(const std::filesystem::path& p, const char* mode);

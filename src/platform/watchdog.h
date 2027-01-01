@@ -15,6 +15,9 @@ std::string backtrace_here(int skip = 1);
 std::string backtrace_thread(void* thread_handle);
 // The calling thread's native handle (duplicated, usable from any thread).
 void* current_thread_handle();
+// From now on a crash (an access to wrong memory, an uncaught C++ exception, abort(), a full stack) is written to
+// openafu.log with its stack before the program ends as it would have: "CRASH ...". Called once, on the main thread.
+void install_crash_log();
 
 // The main loop beats once per frame with the game clock and whether a script runs. A watchdog
 // thread writes FREEZE (with both threads' stacks) when no frame finished for 5 s, or a script runs

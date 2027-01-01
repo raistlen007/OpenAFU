@@ -2,6 +2,8 @@
 #include "afu/away/save_slots.h"
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <charconv>
 #include <fstream>
 #include <iomanip>
@@ -50,18 +52,27 @@ std::optional<SaveExtras> decode(const fs::path& path, std::span<const std::uint
 }
 
 // Stage beside the target so a failed write never truncates a player's existing save.
-bool replace_file(const fs::path& path, std::span<const std::uint8_t> bytes) {
+bool replace_file(const fs::path& path, std::span<const std::uint8_t> bytes, std::string& why) {
   fs::path temp = path;
   temp += ".tmp";
+  errno = 0;
+  auto failed = [&](const char* what, const std::string& more) {
+    const auto name = path.filename().u8string();
+    why += (why.empty() ? "" : "; ") + std::string(name.begin(), name.end()) + " " + what + (more.empty() ? "" : " (" + more + ")");
+  };
   std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-  if (!out) return false;
+  if (!out) {
+    failed("cannot be created", errno ? std::strerror(errno) : "");
+    return false;
+  }
   out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
   out.close();
   std::error_code ec;
   if (out) {
     fs::rename(temp, path, ec);
     if (!ec) return true;
-  }
+    failed("cannot be replaced", ec.message());
+  } else failed("cannot be written", errno ? std::strerror(errno) : "");
   fs::remove(temp, ec);
   return false;
 }
@@ -98,13 +109,16 @@ std::optional<SaveExtras> read_extras(const fs::path& path, std::span<const std:
 }
 
 SaveResult write_slot(const fs::path& dir, int number, std::span<const std::uint8_t> save,
-                      std::span<const std::uint8_t> index, const SaveExtras* extras) {
+                      std::span<const std::uint8_t> index, const SaveExtras* extras, std::string* why) {
+  std::string unused;
+  std::string& reason = why ? *why : unused;
   std::error_code ec;
   fs::create_directories(dir, ec);
   const auto path = slot_path(dir, number);
-  if (ec || number < 1 || save.empty() || (number <= 9 && index.size() != 279) || !replace_file(path, save))
-    return SaveResult::Failed;
-  bool ok = number > 9 || replace_file(dir / "savegame.idx", index);
+  if (ec) reason = "the save folder cannot be made (" + ec.message() + ")";
+  else if (number < 1 || save.empty() || (number <= 9 && index.size() != 279)) reason = "there is nothing right to write";
+  if (!reason.empty() || !replace_file(path, save, reason)) return SaveResult::Failed;
+  bool ok = number > 9 || replace_file(dir / "savegame.idx", index, reason);
   if (extras) {
     std::ostringstream out;
     out << "OpenAFU-1 " << sha::sha256_hex(save.data(), save.size()) << '\n'
@@ -114,10 +128,13 @@ SaveResult write_slot(const fs::path& dir, int number, std::span<const std::uint
     if (extras->speech_x || extras->choice_x)
       out << "wide " << extras->speech_x.value_or(-4096) << ' ' << extras->choice_x.value_or(-4096) << '\n';
     const auto text = out.str();
-    if (!replace_file(companion(path), {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()})) ok = false;
+    if (!replace_file(companion(path), {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, reason)) ok = false;
   } else {
     fs::remove(companion(path), ec);
-    if (ec) ok = false;
+    if (ec) {
+      ok = false;
+      reason += (reason.empty() ? "" : "; ") + std::string("the old extra details cannot be removed (") + ec.message() + ")";
+    }
   }
   return ok ? SaveResult::Saved : SaveResult::Incomplete;
 }
