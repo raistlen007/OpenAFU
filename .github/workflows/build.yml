@@ -40,7 +40,7 @@ jobs:
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Pictures (temporary)
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         continue-on-error: true
         timeout-minutes: 12
         run: |
