@@ -138,7 +138,7 @@ constexpr OwnText kTexts[] = {
     {"launcher", "SCANNING", "SUCHE L\xc4UFT"},
     {"launcher", "GAME NOT FOUND", "SPIEL NICHT GEFUNDEN"},
     {"launcher", "LOCATE YOUR GAME", "WO IST DEIN SPIEL?"},
-    {"launcher", "Choose your installed game folder, CD drive or disc image (.cue, .iso, .bin or .gog).", "W\xe4hle den Ordner des installierten Spiels, das CD-Laufwerk oder ein CD-Abbild (.cue, .iso, .bin oder .gog)."},
+    {"launcher", "Choose your installed game folder, CD drive or disc image (.cue, .iso, .bin, .nrg or .gog).", "W\xe4hle den Ordner des installierten Spiels, das CD-Laufwerk oder ein CD-Abbild (.cue, .iso, .bin, .nrg oder .gog)."},
     {"launcher", "CHOOSE FOLDER", "ORDNER W\xc4HLEN"},
     {"launcher", "CHOOSE CD IMAGE", "CD-ABBILD W\xc4HLEN"},
     {"launcher", "TEXT", "TEXT"},

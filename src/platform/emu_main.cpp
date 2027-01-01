@@ -253,7 +253,7 @@ int main(int, char**) {
           "OpenAFU plays your own copy of Star Trek: The Next Generation - A Final Unity "
           "(GOG, Steam or the original CD). Nothing is installed or changed.\n\n"
           "Choose the folder where the game is installed, your CD drive, or a CD image file "
-          "(.cue, .iso, .bin, GOG's .gog).",
+          "(.cue, .iso, .bin, .nrg, GOG's .gog).",
           3, buttons, nullptr};
       int which = 0;
       if (!SDL_ShowMessageBox(&box, &which) || which == 0) { SDL_Quit(); return 0; }
@@ -261,7 +261,7 @@ int main(int, char**) {
       if (which == 1) {
         SDL_ShowOpenFolderDialog(folder_chosen, &choice, window, nullptr, false);
       } else {
-        static const SDL_DialogFileFilter filters[] = {{"CD images", "cue;iso;bin;img;gog;inst;dat"}, {"All files", "*"}};
+        static const SDL_DialogFileFilter filters[] = {{"CD images", "cue;iso;bin;img;nrg;gog;inst;dat"}, {"All files", "*"}};
         SDL_ShowOpenFileDialog(folder_chosen, &choice, window, filters, 2, nullptr, false);
       }
       while (!choice.done) {

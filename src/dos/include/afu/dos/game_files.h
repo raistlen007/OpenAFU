@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The player's own copy of the game, read where it is: an installed DOS folder, a CD drive or
-// folder copy of the CD, a CD image (.cue/.bin/.iso, GOG's .gog/.inst/.dat), or any mix of them
-// in one folder (GOG and Steam ship an installed folder plus a CD image). Nothing is unpacked to
+// folder copy of the CD, a CD image (.cue/.bin/.iso, Nero's .nrg, GOG's .gog/.inst/.dat), or any
+// mix of them in one folder (GOG and Steam ship an installed folder plus a CD image). Nothing is unpacked to
 // disk: CD images are read in place (ISO 9660), and the program files are taken out of the CD's
 // install archive (STTNGINS.ZIP) into memory. The game itself reads its data from the CD's
 // STTNG.ZIP, as a "minimal" install of the original does.

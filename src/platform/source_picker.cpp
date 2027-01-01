@@ -304,7 +304,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     static SDL_DialogFileFilter filters[2];
     images = ui("CD images");
     all = ui("All files");
-    filters[0] = {images.c_str(), "cue;iso;bin;img;gog;inst;dat"};
+    filters[0] = {images.c_str(), "cue;iso;bin;img;nrg;gog;inst;dat"};
     filters[1] = {all.c_str(), "*"};
     if (folder)
       SDL_ShowOpenFolderDialog(dialog_done, &dialog, window, nullptr, false);
@@ -669,7 +669,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         p.rect(left + position * (field - 76), 322, 76, 6, kPeach);
       }
       text(body,
-           state == State::Waiting ? ui("Choose your installed game folder, CD drive or disc image (.cue, .iso, .bin or .gog).")
+           state == State::Waiting ? ui("Choose your installed game folder, CD drive or disc image (.cue, .iso, .bin, .nrg or .gog).")
            : ready                 ? afu::language::ui_source(detail)
                                    : detail,
            left, 444, field, state == State::Failed ? kRed : kPeach, 3);

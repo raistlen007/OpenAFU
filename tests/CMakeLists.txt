@@ -9,6 +9,10 @@ add_executable(afu-unit-tests unit_tests.cpp)
 target_link_libraries(afu-unit-tests PRIVATE afu-game)
 add_test(NAME unit COMMAND afu-unit-tests)
 
+add_executable(afu-game-files-tests game_files_tests.cpp)
+target_link_libraries(afu-game-files-tests PRIVATE afu-dos)
+add_test(NAME game_files COMMAND afu-game-files-tests)
+
 add_executable(afu-save-slot-tests save_slot_tests.cpp)
 target_link_libraries(afu-save-slot-tests PRIVATE afu-game)
 add_test(NAME save_slots COMMAND afu-save-slot-tests)

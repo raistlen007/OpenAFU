@@ -26,7 +26,7 @@ The pack takes over the texts, the pictures with lettering and the film subtitle
 3. Start `openafu.exe` (on Linux: `openafu`; on a Mac: see [On a Mac](#on-a-mac)).
 4. OpenAFU opens with its launcher. The first time, it asks where your game is. You can choose:
    - a **folder**: the folder where the game is installed (GOG or Steam), your CD drive, or a folder with the CD's files;
-   - a **CD image**: `.cue`, `.bin`, `.iso`, or GOG's `.gog`/`.inst` files.
+   - a **CD image**: `.cue`, `.bin`, `.iso`, Nero's `.nrg`, or GOG's `.gog`/`.inst` files.
 
    OpenAFU checks your choice at once and shows what it found. Press **ENGAGE** (or Enter) to begin. It remembers your choice: from then on the launcher opens ready, and Enter starts the game.
 
