@@ -35,6 +35,9 @@ std::string icon_file(const LoadedRoom& r, std::int32_t id);
 // the folders don't have.
 using GameFileSource = std::function<std::optional<std::vector<std::uint8_t>>(const std::string& name)>;
 void set_game_file_source(GameFileSource source);
+// The last few names asked for that the game copy does not have, for the log when something cannot be loaded.
+// (Alone they are no fault: many files are only tried.)
+std::string missing_game_files();
 
 // Finds a file by name in the folders (any letter case), else in the game file source.
 std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name);

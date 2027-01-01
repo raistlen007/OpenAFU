@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // See display.h.
 #include "display.h"
+
+#include "log_file.h"
 #include "cinematic_player.h"
 #include "loading_screen.h"
 #include "tactical_models.h"
@@ -208,6 +210,29 @@ bool GraphicsSettings::is_setting(const std::string& line) {
 
 Display::Display() = default;
 
+namespace {
+// What draws the pictures: the first thing to know about any report of a wrong one. (A context is current.)
+void log_graphics(const char* what) {
+  using GetString = const unsigned char*(SDLCALL*)(unsigned);
+  const auto get = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString"));
+  const auto text = [&](unsigned name) {
+    const auto* t = get ? get(name) : nullptr;
+    return std::string(t ? reinterpret_cast<const char*>(t) : "?");
+  };
+  log_line(std::string(what) + text(0x1F00) + ", " + text(0x1F01) + ", OpenGL " + text(0x1F02) + ", GLSL " + text(0x8B8C));
+}
+
+void log_screen(SDL_Window* window) {
+  const SDL_DisplayID id = SDL_GetDisplayForWindow(window);
+  const SDL_DisplayMode* m = id ? SDL_GetDesktopDisplayMode(id) : nullptr;
+  const char* driver = SDL_GetCurrentVideoDriver();
+  char t[200];
+  std::snprintf(t, sizeof t, "screen: %s, %d x %d at %.0f Hz, scale %.2f, %d screen(s)", driver ? driver : "?", m ? m->w : 0, m ? m->h : 0,
+                m ? double(m->refresh_rate) : 0.0, double(SDL_GetWindowDisplayScale(window)), [] { int n = 0; SDL_free(SDL_GetDisplays(&n)); return n; }());
+  log_line(t);
+}
+}  // namespace
+
 bool Display::open(const std::string& title) {
   if (window_) return true;
   // The window is made able to carry OpenGL (its pixel format cannot change later on Windows), with no
@@ -219,22 +244,29 @@ bool Display::open(const std::string& title) {
   if (!SDL_getenv("AFU_NO_GL")) {
     window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | hidden);
     gl_window_ = window_ != nullptr;
-    if (!window_) gl_problem_ = std::string("no OpenGL window: ") + SDL_GetError();
+    if (!window_) {
+      gl_problem_ = std::string("no OpenGL window: ") + SDL_GetError();
+      log_line("graphics: " + gl_problem_);
+    }
   } else {
     gl_problem_ = "AFU_NO_GL is set";
   }
   if (!window_) window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | hidden);
   if (!window_) return false;
+  log_screen(window_);
 
   // Can this computer do OpenGL 3.3? (A context is made and put away again; the game's own comes in start().)
   if (gl_window_) {
     ask_for_gl33();
+    log_line("graphics: asking for OpenGL 3.3");  // (a driver that crashes does it here or soon after)
     if (SDL_GLContext c = SDL_GL_CreateContext(window_)) {
       gl_ok_ = true;
+      log_graphics("graphics: ");
       SDL_GL_MakeCurrent(window_, nullptr);
       SDL_GL_DestroyContext(c);
     } else {
       gl_problem_ = std::string("no OpenGL 3.3: ") + SDL_GetError();
+      log_line("graphics: " + gl_problem_);
     }
   }
   // The launcher's renderer: on an OpenGL window, SDL's OpenGL renderer (one drawing API per window).
@@ -243,9 +275,13 @@ bool Display::open(const std::string& title) {
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     renderer_ = SDL_CreateRenderer(window_, "opengl");
+    if (!renderer_) log_line(std::string("graphics: SDL's OpenGL renderer could not start: ") + SDL_GetError());
   }
   if (!renderer_) renderer_ = SDL_CreateRenderer(window_, nullptr);
-  if (!renderer_) return false;
+  if (!renderer_) {
+    log_line(std::string("graphics: no SDL renderer could start: ") + SDL_GetError());
+    return false;
+  }
   SDL_SetRenderLogicalPresentation(renderer_, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_HideCursor();  // the game draws its own pointer
   return true;
@@ -270,10 +306,12 @@ void Display::start(bool enhanced) {
       return;
     }
     gl_problem_ = view->error();
+    log_line("graphics: the enhanced drawing could not start: " + gl_problem_);
     view.reset();
     renderer_ = SDL_CreateRenderer(window_, "opengl");
     if (!renderer_) renderer_ = SDL_CreateRenderer(window_, nullptr);
     if (renderer_) SDL_SetRenderLogicalPresentation(renderer_, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    else log_line(std::string("graphics: no SDL renderer could start: ") + SDL_GetError());
   }
   if (enhanced) description_ = "classic (enhanced was chosen, but " + gl_problem_ + ")";
   else description_ = "classic";
@@ -310,7 +348,7 @@ void Display::present(const std::uint32_t* rgb, int width, int height) {
   SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
   SDL_RenderClear(renderer_);
   SDL_RenderTexture(renderer_, texture, nullptr, nullptr);
-  SDL_RenderPresent(renderer_);
+  if (!texture || !SDL_RenderPresent(renderer_)) log_once(std::string("graphics: the picture could not be shown: ") + SDL_GetError());
 }
 
 sprite::Layout Display::layout() const {

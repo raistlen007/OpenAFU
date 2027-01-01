@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- `openafu.log` tells much more when something goes wrong. It starts with the program itself, so problems in the launcher are in it too, and says what system, graphics card, driver, screen and sound device the game runs on. A crash or a freeze writes where in the program it happened. Failures that were silent until now are logged: graphics the driver refuses, sounds and films that are missing or damaged, a game copy that cannot be read to its end, and saved games or settings that cannot be written.
+- The log of a run that crashed is kept as `openafu-crash.log`, and the one before the current as `openafu-previous.log`. Until now the next start overwrote it.
+- OpenAFU says why when it cannot open its window, instead of closing without a word.
+
 ## 0.3.3-alpha
 
 - **New Cutscenes** has four more films, the arrivals at Allanor, Morassia, Horst III and Shonoisho Epsilon VI. Their planets are drawn anew, with mountains, clouds, air and a night side, sharp on any screen. The ship's course and the sound are the original's.

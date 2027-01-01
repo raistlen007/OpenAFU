@@ -6,7 +6,9 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
+#include <mutex>
 #include <unordered_map>
 
 #include "afu/asset_import.h"
@@ -62,14 +64,44 @@ GameFileSource& game_file_source() {
 
 void set_game_file_source(GameFileSource source) { game_file_source() = std::move(source); }
 
+namespace {
+struct Missing {
+  std::mutex lock;
+  std::deque<std::string> names;
+};
+Missing& missing() {
+  static auto* m = new Missing;
+  return *m;
+}
+void note_missing(const std::string& name) {
+  std::lock_guard<std::mutex> l(missing().lock);
+  auto& names = missing().names;
+  if (std::find(names.begin(), names.end(), name) != names.end()) return;
+  names.push_back(name);
+  if (names.size() > 12) names.pop_front();
+}
+}  // namespace
+
+std::string missing_game_files() {
+  std::lock_guard<std::mutex> l(missing().lock);
+  std::string out;
+  for (const auto& n : missing().names) out += (out.empty() ? "" : ", ") + n;
+  return out.empty() ? "none" : out;
+}
+
 static std::optional<std::vector<std::uint8_t>> original_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
   const auto path = locate_game_file(folders, name);
   if (!path) {
-    if (const auto& source = game_file_source()) return source(name);
-    return std::nullopt;
+    std::optional<std::vector<std::uint8_t>> found;
+    if (const auto& source = game_file_source()) found = source(name);
+    if (!found) note_missing(name);
+    return found;
   }
   std::ifstream in(*path, std::ios::binary);
-  if (!in) return std::nullopt;
+  if (!in) {
+    note_missing(name + " (there, but cannot be opened)");
+    return std::nullopt;
+  }
   return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
