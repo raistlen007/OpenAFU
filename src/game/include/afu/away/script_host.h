@@ -332,6 +332,7 @@ class ScriptHost : public script::EventHost {
   std::vector<script::Object*> room_objects() override { return list_objects(0x78); }
   std::int32_t current_sector() override { return world_number_; }
   std::uint32_t rand_b1b57() override;
+  void seed(std::uint32_t state) { rand_ = state; }  // srand (0x1319a, with the time)
   std::int32_t f275d0(std::uint32_t sprite) override;
   void damage(script::Object& o, std::int32_t slot, std::int8_t amount) override;
   void fab55e(script::Object* shooter, script::Object& target) override;
