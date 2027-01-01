@@ -85,10 +85,11 @@ int64_t DiskFile::size() const {
 // a 16-byte (mode 1) or 24-byte (mode 2) header before the 2048 bytes of data.
 struct GameFiles::Image {
   std::FILE* f = nullptr;
+  int64_t base = 0;  // where the track's first sector is in the file (not 0 in some Nero images)
   uint32_t sector = 2048, header = 0;
   ~Image() { if (f) std::fclose(f); }
   bool read_sector(uint32_t lba, uint8_t* out) const {
-    const int64_t at = int64_t(lba) * sector + header;
+    const int64_t at = base + int64_t(lba) * sector + header;
 #ifdef _WIN32
     if (_fseeki64(f, at, SEEK_SET) != 0) return false;
 #else
@@ -186,6 +187,67 @@ bool parse_cue(const fs::path& cue, fs::path& data, uint32_t& sector, uint32_t& 
   return fs::exists(data);
 }
 
+// A Nero image (.nrg) is the disc's tracks one after another, then a list of chunks (big-endian: a name of four
+// letters, the size, the data) that says where the tracks are, then where that list starts: "NERO" and 32 bits,
+// or "NER5" and 64 bits since Nero 5.5. Finds the first data track: where its first sector is and, unless it is of
+// an unknown kind, the sector size. False if the file is no Nero image, or has no data track.
+bool nero_data_track(const fs::path& image, int64_t& base, uint32_t& sector) {
+  std::FILE* opened = open_file(image, "rb");
+  if (!opened) return false;
+  DiskFile f(opened);
+  const int64_t size = f.size();
+  auto read = [&](int64_t at, uint8_t* out, size_t n) {
+    if (at < 0 || at > size - int64_t(n)) return false;
+    f.seek(at);
+    return f.read(out, n) == n;
+  };
+  auto be32 = [](const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | uint32_t(p[3]); };
+  auto be64 = [&](const uint8_t* p) { return uint64_t(be32(p)) << 32 | be32(p + 4); };
+  uint8_t end[12];
+  if (!read(size - 12, end, 12)) return false;
+  uint64_t list = 0;
+  if (std::memcmp(end, "NER5", 4) == 0) list = be64(end + 4);
+  else if (std::memcmp(end + 4, "NERO", 4) == 0) list = be32(end + 8);
+  else return false;
+  if (list >= uint64_t(size)) return false;
+  int64_t at = int64_t(list);
+  for (int chunk = 0; chunk < 1000; ++chunk) {
+    uint8_t head[8];
+    if (!read(at, head, 8) || std::memcmp(head, "END!", 4) == 0) return false;
+    const uint32_t n = be32(head + 4);
+    const std::string id(reinterpret_cast<const char*>(head), 4);
+    at += 8;
+    // Track at once: where the track is, its length, its mode... Disc at once: 22 bytes about the disc, then for
+    // each track its code (12 bytes), sector size, mode, where the gap before it, the track and its end are.
+    const bool tao = id == "ETNF" || id == "ETN2", wide = id == "ETN2" || id == "DAOX";
+    if (tao || id == "DAOI" || id == "DAOX") {
+      const size_t first = tao ? 0 : 22, each = tao ? (wide ? 32 : 20) : (wide ? 42 : 30);
+      if (n > 65536) return false;
+      std::vector<uint8_t> d(n);
+      if (!read(at, d.data(), n)) return false;
+      for (size_t k = first; k + each <= n; k += each) {
+        const uint8_t* t = &d[k];
+        const uint8_t mode = tao ? t[wide ? 19 : 11] : t[14];
+        if (mode == 7 || mode == 0x10) continue;  // sound
+        const uint8_t* start = tao ? t : t + (wide ? 26 : 22);
+        const uint64_t where = wide ? be64(start) : be32(start);
+        if (where >= uint64_t(size)) return false;
+        base = int64_t(where);
+        switch (mode) {
+          case 0: case 2: sector = 2048; break;
+          case 3: sector = 2336; break;
+          case 5: case 6: sector = 2352; break;
+          case 0x0f: case 0x11: sector = 2448; break;  // raw, with the subchannels
+          default: sector = tao ? 0 : uint32_t(t[12]) << 8 | t[13];
+        }
+        return true;
+      }
+    }
+    at += n;
+  }
+  return false;
+}
+
 bool looks_like_cue(const fs::path& p) {
   std::ifstream in(p, std::ios::binary);
   char buf[512] = {};
@@ -206,8 +268,10 @@ bool GameFiles::add_image(const fs::path& file, std::string& why) {
   auto img = std::make_shared<Image>();
   img->f = open_file(data, "rb");
   if (!img->f) { why = "cannot open " + utf8(data); return false; }
+  std::vector<std::pair<uint32_t, uint32_t>> layouts = {{sector, header}, {2048, 0}, {2352, 16}, {2352, 24}, {2336, 8}};
+  if (uint32_t size = 0; nero_data_track(data, img->base, size))
+    layouts.insert(layouts.begin(), {{size, 0}, {size, 8}, {size, 16}, {size, 24}});
   // Find the ISO 9660 volume descriptor ("CD001" at sector 16) with the known layouts.
-  const std::pair<uint32_t, uint32_t> layouts[] = {{sector, header}, {2048, 0}, {2352, 16}, {2352, 24}, {2336, 8}};
   uint8_t pvd[2048];
   bool found = false;
   for (auto [s, h] : layouts) {
@@ -369,7 +433,7 @@ std::shared_ptr<GameFiles> GameFiles::detect(const fs::path& picked, std::string
   std::vector<std::string> found;
   auto is_image_name = [](const fs::path& p) {
     const std::string e = lower(utf8(p.extension()));
-    return e == ".cue" || e == ".iso" || e == ".bin" || e == ".img" || e == ".gog" || e == ".inst" || e == ".dat";
+    return e == ".cue" || e == ".iso" || e == ".bin" || e == ".img" || e == ".gog" || e == ".inst" || e == ".dat" || e == ".nrg";
   };
   std::string why;
   if (fs::is_regular_file(picked, ec)) {  // a CD image or cue sheet
