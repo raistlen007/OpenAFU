@@ -193,6 +193,7 @@ constexpr OwnText kTexts[] = {
     {"launcher", "LATER", "SP\xc4TER"},
     {"launcher", "CD images", "CD-Abbilder"},
     {"launcher", "All files", "Alle Dateien"},
+    {"launcher", "OpenAFU cannot start: {why}", "OpenAFU kann nicht starten: {why}"},
     {"launcher", "The launcher could not be drawn.", "Der Launcher konnte nicht gezeichnet werden."},
     {"launcher", "Neither a language pack nor a copy of the game: {why}", "Weder ein Sprachpaket noch eine Ausgabe des Spiels: {why}"},
     {"launcher", "Choose your English copy of the game first. The pack is made by comparing the two.", "W\xe4hle zuerst deine englische Ausgabe des Spiels. Das Paket entsteht aus dem Vergleich der beiden."},

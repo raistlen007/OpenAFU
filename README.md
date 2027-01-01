@@ -191,7 +191,7 @@ will find the rules for new cutscenes in `docs/agent-notes/cinematic-format.md` 
 
 Questions, ideas or a bug? **Join us on Discord: https://discord.gg/AnGKjNfVwz**
 
-When you report a problem, please bring `openafu.log` from the program's folder and, if you can, an F12 snapshot taken right when the problem is visible. Please don't share any of the game's own files.
+When you report a problem, please bring `openafu.log` from the program's folder (after a crash `openafu-crash.log`, if the game was started again since) and, if you can, an F12 snapshot taken right when the problem is visible. The logs hold no passwords, but they do name your system, your graphics card and the folders of OpenAFU and your game copy. Please don't share any of the game's own files.
 
 ## How it works (for the curious)
 

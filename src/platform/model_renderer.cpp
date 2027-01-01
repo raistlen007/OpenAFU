@@ -9,6 +9,8 @@
 #endif
 #endif
 #include "model_renderer.h"
+
+#include "gl_log.h"
 #include "transporter_light.h"
 
 #include <SDL3/SDL.h>
@@ -1783,9 +1785,9 @@ GLuint compile(GLenum type, const char* body, std::string& error) {
   GLint ok = 0;
   gl.GetShaderiv(sh, GL_COMPILE_STATUS, &ok);
   if (!ok) {
-    char log[2048] = {};
+    char log[3000] = {};
     gl.GetShaderInfoLog(sh, sizeof log, nullptr, log);
-    error = std::string("shader: ") + log;
+    error = std::string(type == GL_VERTEX_SHADER ? "vertex" : "fragment") + " shader: " + log;
     gl.DeleteShader(sh);
     return 0;
   }
@@ -1806,7 +1808,7 @@ GLuint program(const char* vs, const char* fs, std::string& error) {
   GLint ok = 0;
   gl.GetProgramiv(p, GL_LINK_STATUS, &ok);
   if (!ok) {
-    char log[2048] = {};
+    char log[3000] = {};
     gl.GetProgramInfoLog(p, sizeof log, nullptr, log);
     error = std::string("program: ") + log;
     gl.DeleteProgram(p);
@@ -2018,7 +2020,7 @@ struct ModelRenderer::Impl {
     gl.GenFramebuffers(1, &layer_fb[k]);
     gl.BindFramebuffer(GL_FRAMEBUFFER, layer_fb[k]);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer_tex[k], 0);
-    return gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    return gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "a backdrop's layer", w, h);
   }
   GLuint lattice = 0;                // the backdrops' noise
   // HDR targets
@@ -2196,12 +2198,12 @@ struct ModelRenderer::Impl {
     if (samples > 1) gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT32F, w, h);
     else gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, w, h);
     gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, msaa_depth);
-    if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+    if (!gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the scene", w, h, samples)) return false;
     gl.GenFramebuffers(1, &resolve_fb);
     gl.BindFramebuffer(GL_FRAMEBUFFER, resolve_fb);
     resolve_tex = make_tex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolve_tex, 0);
-    if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+    if (!gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the smoothed scene", w, h)) return false;
     bloom_levels = 0;
     int bw = w / 2, bh = h / 2;
     for (int i = 0; i < kLevels && bw >= 4 && bh >= 4; ++i, bw /= 2, bh /= 2) {
@@ -2210,6 +2212,7 @@ struct ModelRenderer::Impl {
       gl.BindFramebuffer(GL_FRAMEBUFFER, bloom_fb[i]);
       bloom_tex[i] = make_tex(bw, bh, GL_R11F_G11F_B10F, GL_RGB, GL_FLOAT, nullptr, false, false);
       gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex[i], 0);
+      gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the scene's glow", bw, bh);
       bloom_levels = i + 1;
     }
     return true;
@@ -2247,7 +2250,7 @@ struct ModelRenderer::Impl {
     gl.GenFramebuffers(1, &fb);
     gl.BindFramebuffer(GL_FRAMEBUFFER, fb);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
-    const bool ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    const bool ok = gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "a backdrop's chart", kChart, kChart);
     if (ok) {
       gl.Viewport(0, 0, kChart, kChart);
       gl.Disable(GL_BLEND);
@@ -2297,12 +2300,12 @@ struct ModelRenderer::Impl {
       else gl.RenderbufferStorage(GL_RENDERBUFFER, formats[i], w, h);
       gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, places[i], GL_RENDERBUFFER, ship_buffers[i]);
     }
-    bool ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    bool ok = gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "a ship by itself", w, h, samples);
     gl.GenFramebuffers(1, &ship_resolve_fb);
     gl.BindFramebuffer(GL_FRAMEBUFFER, ship_resolve_fb);
     ship_tex = make_tex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ship_tex, 0);
-    ok = ok && gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    ok = ok && gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "a smoothed ship by itself", w, h);
     if (!ok) { drop_ship(); return false; }
     ship_w = w, ship_h = h, ship_samples = samples;
     return true;
@@ -2339,7 +2342,7 @@ struct ModelRenderer::Impl {
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadow_tex, 0);
     gl.DrawBuffer(GL_NONE);
     gl.ReadBuffer(GL_NONE);
-    return gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    return gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "the shadows", size, size);
   }
 };
 
@@ -2360,22 +2363,25 @@ bool ModelRenderer::init(std::string& error) {
   gl.GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fb);
   gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
   gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-  struct Source { Prog* p; const char* vs; const char* fs; };
+  struct Source { const char* name; Prog* p; const char* vs; const char* fs; };
   const std::string own_depth = std::string("#define OWN_DEPTH\n") + kModelFs;
   const std::string fireball = std::string("#define MORE 0\n") + kNoise + kFireballFs;
   const std::string transport = std::string(kTransporterLight) + kTransportFs;
   const std::string plain_planet = std::string("#define PLAIN\n") + kPlanetFs;
   const Source progs[] = {
-      {&P.model, kModelVs, own_depth.c_str()}, {&P.model_seen, kModelVs, kModelFs}, {&P.model_depth, kModelVs, kShadowFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
-      {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
-      {&P.planet, kFullVs, kPlanetFs}, {&P.plain_planet, kFullVs, plain_planet.c_str()},
-      {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs}, {&P.fire, kFireVs, kFireFs}, {&P.spark, kSparksVs, kSparksFs},
-      {&P.ripple, kFullVs, kRippleFs}, {&P.transport, kFullVs, transport.c_str()}, {&P.ray, kRayVs, kRayFs}, {&P.fireball, kFireballVs, fireball.c_str()}, {&P.sides, kSidesVs, kSidesFs},
-      {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
-      {&P.glow_add, kFullVs, kGlowAddFs}};
+      {"model", &P.model, kModelVs, own_depth.c_str()}, {"model_seen", &P.model_seen, kModelVs, kModelFs}, {"model_depth", &P.model_depth, kModelVs, kShadowFs}, {"shadow", &P.shadow, kShadowVs, kShadowFs}, {"prefilter", &P.prefilter, kFullVs, kPrefilterFs}, {"down", &P.down, kFullVs, kDownFs},
+      {"up", &P.up, kFullVs, kUpFs}, {"composite", &P.composite, kFullVs, kCompositeFs}, {"star", &P.star, kStarVs, kStarFs}, {"drift", &P.drift, kDriftVs, kDriftFs}, {"flare", &P.flare, kFlareVs, kFlareFs},
+      {"planet", &P.planet, kFullVs, kPlanetFs}, {"plain_planet", &P.plain_planet, kFullVs, plain_planet.c_str()},
+      {"beam", &P.beam, kBeamVs, kBeamFs}, {"burst", &P.burst, kBurstVs, kBurstFs}, {"fire", &P.fire, kFireVs, kFireFs}, {"spark", &P.spark, kSparksVs, kSparksFs},
+      {"ripple", &P.ripple, kFullVs, kRippleFs}, {"transport", &P.transport, kFullVs, transport.c_str()}, {"ray", &P.ray, kRayVs, kRayFs}, {"fireball", &P.fireball, kFireballVs, fireball.c_str()}, {"sides", &P.sides, kSidesVs, kSidesFs},
+      {"line", &P.line, kLineVs, kLineFs}, {"ui", &P.ui, k2dVs, k2dFs}, {"sky", &P.sky, kFullVs, kSkyFs},
+      {"glow_add", &P.glow_add, kFullVs, kGlowAddFs}};
   for (const Source& src : progs) {
     src.p->id = program(src.vs, src.fs, error);
-    if (!src.p->id) return false;
+    if (!src.p->id) {
+      error = std::string("\"") + src.name + "\": " + error;
+      return false;
+    }
   }
   gl.GetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &P.max_aniso);
   gl.GetError();  // the anisotropy query is an extension: clear an error if the driver lacks it
@@ -2556,7 +2562,7 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
     // as many more octaves as its texels are finer
     gl.Uniform1i(prog["u_more"], part ? std::clamp(int(std::lround(std::log2(1.5708f / float(size) / texel))), 0, 5) : 0);
     gl.DrawBuffers(2, both);
-    whole = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    whole = gl_complete(gl.CheckFramebufferStatus(GL_FRAMEBUFFER), "a planet's surface", side, side);
     gl.Uniform1i(prog["u_face"], std::min(f, 6));
     // in pieces, so that a slow card is never busy with one of them for long
     for (int y = 0; y < side && whole; y += 512)
@@ -2993,6 +2999,12 @@ static void draw_depths(ModelRenderer::Impl& P, const std::vector<DrawItem>& ite
   set_mat4(pr["u_view"], P.cam.view);
   set_mat4(pr["u_proj"], P.cam.projection);
   gl.ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+#ifdef __APPLE__
+  // Apple's OpenGL doesn't keep `invariant`: the two shaders' depths differ a little, and the hull came out full
+  // of holes. A little farther away, these depths still hide what is covered but never the surface itself.
+  gl.Enable(GL_POLYGON_OFFSET_FILL);
+  gl.PolygonOffset(2, 16);
+#endif
   for (const DrawItem& it : items) {
     const enhance::Material* m = it.prim->material >= 0 ? &it.model->asset->materials[std::size_t(it.prim->material)] : nullptr;
     if (m && m->alpha != enhance::AlphaMode::Opaque) continue;
@@ -3002,6 +3014,9 @@ static void draw_depths(ModelRenderer::Impl& P, const std::vector<DrawItem>& ite
     gl.BindVertexArray(it.prim->vao);
     gl.DrawElements(GL_TRIANGLES, it.prim->count, GL_UNSIGNED_INT, nullptr);
   }
+#ifdef __APPLE__
+  gl.Disable(GL_POLYGON_OFFSET_FILL);
+#endif
   gl.FrontFace(GL_CCW);
   gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }

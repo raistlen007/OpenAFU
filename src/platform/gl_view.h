@@ -137,6 +137,8 @@ class GlView {
   unsigned frame_target(int w, int h);
   // The picture drawn into frame_target() to the window; the 4:3 area's rows start at y (from below), h high.
   void finish_frame(int y, int h);
+  void swap(const char* what);
+  long swaps_ = 0;
   void draw_overlay(int x, int y, int w, int h);  // into the window's 4:3 area (OpenGL's y, from below)
   std::vector<uint32_t> overlay_;
   int overlay_w_ = 0, overlay_h_ = 0, overlay_tex_w_ = 0, overlay_tex_h_ = 0;

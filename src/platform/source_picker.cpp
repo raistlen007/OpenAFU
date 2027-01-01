@@ -3,6 +3,8 @@
 // Starfleet computer panel: rounded frame bars, pill-shaped buttons, condensed capitals. The lettering is
 // Antonio (SIL Open Font License, assets/Antonio-OFL.txt), built into the program.
 #include "source_picker.h"
+
+#include "log_file.h"
 #include "window_state.h"
 
 #include <algorithm>
@@ -125,6 +127,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   Font hero, title, big, body, small;
   if (!hero.init(renderer, 100) || !title.init(renderer, 50) || !big.init(renderer, 40) || !body.init(renderer, 27) ||
       !small.init(renderer, 21)) {
+    log_line(std::string("FATAL the launcher could not be drawn: ") + SDL_GetError());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", ui("The launcher could not be drawn.").c_str(), window);
     return false;
   }
@@ -469,6 +472,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       install_work.join();
       install = install_next;
       pressed = 0;
+      if (install == Install::Failed)
+        log_line("launcher: no language pack made from " + to_utf8(install_path) + ": " + install_text + (install_why.empty() ? "" : " (" + install_why + ")"));
       tone(install == Install::Failed ? ConsoleAudio::Failed : ConsoleAudio::Found);
       if (install == Install::Done) {  // offered and selected at once; remembered on Engage, as a choice by hand
         auto offer = [&](std::vector<std::string>& list) {
@@ -486,10 +491,12 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         io.game = scanned;
         io.picked = scan_path;
         detail = io.game->description();
+        log_line("launcher: game copy chosen: " + detail);
         tone(ConsoleAudio::Found);
       } else {
         state = State::Failed;
         detail = afu::language::ui_source(scan_report) + "   " + to_utf8(scan_path);
+        log_line("launcher: no usable game copy at " + to_utf8(scan_path) + ": " + scan_report);
         tone(ConsoleAudio::Failed);
       }
     }

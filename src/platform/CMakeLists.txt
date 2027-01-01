@@ -1,4 +1,4 @@
-add_library(afu-glview STATIC app_paths.cpp gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp film_reel.cpp)
+add_library(afu-glview STATIC app_paths.cpp gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp scene_view.cpp cinematic_player.cpp film_reel.cpp log_file.cpp)
 target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
 target_link_libraries(afu-glview PUBLIC afu-dos afu-enhance SDL3::SDL3)
 if(WIN32)
@@ -58,7 +58,10 @@ target_include_directories(openafu PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(openafu PRIVATE afu-game afu-dos afu-glview SDL3::SDL3)
 if(WIN32)
   target_link_libraries(openafu PRIVATE dbghelp winhttp)  # the watchdog's stack traces; the launcher's update check
+elseif(NOT APPLE)
+  target_link_options(openafu PRIVATE -rdynamic)  # function names in the log's stack traces (a stripped program keeps them)
 endif()
+target_link_libraries(openafu PRIVATE ${CMAKE_DL_LIBS})
 target_compile_definitions(openafu PRIVATE AFU_VERSION="${AFU_VERSION_TEXT}")
 
 # Developer tool: the model and cinematic viewer (docs/agent-notes/enhanced-models-architecture.md).

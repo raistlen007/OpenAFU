@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window_state.h"
 
+#include "log_file.h"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -273,8 +275,9 @@ void WindowState::finish(const std::filesystem::path& ini, const std::string& ke
   if (input.bad()) return;
   input.close();
   if (!found) lines.push_back(setting);
-  std::ofstream out(ini);
-  for (const auto& line : lines) out << line << '\n';
+  std::string text;
+  for (const auto& line : lines) text += line + '\n';
+  write_settings(ini, text);
 }
 
 }  // namespace afu::platform

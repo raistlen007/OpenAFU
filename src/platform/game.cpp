@@ -61,6 +61,7 @@
 #include "film_player.h"
 #include "film_subtitles.h"
 #include "app_paths.h"
+#include "log_file.h"
 #include "watchdog.h"
 #include "combat_screen.h"
 #include "display.h"
@@ -80,6 +81,9 @@
 #include "build_info.h"
 
 namespace fs = std::filesystem;
+using afu::platform::log_line;
+using afu::platform::log_once;
+using afu::platform::log_plain;
 
 namespace {
 // tests: AFU_SPEED=n runs the game n times faster than real time (its timer and the tests' times)
@@ -126,6 +130,8 @@ std::optional<afu::AudioClip> load_clip(const std::vector<fs::path>& folders, co
       SDL_free(buf);
       SDL_free(converted);
       if (!result.samples.empty()) return result;
+      log_once("the language pack's recording " + afu::platform::path_text(file.filename()) + " cannot be used (" + SDL_GetError() +
+               "); the original one is played");
     }
   }
   auto data = afu::away::find_game_file(folders, name);
@@ -143,7 +149,7 @@ class SdlSounds : public afu::away::SoundPlayer {
   }
   std::uint32_t play_file(const std::string& name, int, int volume) override {
     auto clip = load_clip(folders_, name);
-    if (!clip) return 0;
+    if (!clip) return missing(name);
     const std::uint32_t h = add(name, std::move(*clip));
     play(h, volume);
     return h;
@@ -151,7 +157,7 @@ class SdlSounds : public afu::away::SoundPlayer {
   // loaded, not started (0x21f54); `loop`: it repeats once started
   std::uint32_t load(const std::string& name, bool loop) {
     auto clip = load_clip(folders_, name);
-    if (!clip) return 0;
+    if (!clip) return missing(name);
     const std::uint32_t h = add(name, std::move(*clip));
     if (loop) make_loop(sounds_[h]);
     return h;
@@ -221,14 +227,18 @@ class SdlSounds : public afu::away::SoundPlayer {
     if (!bed_stream_) {
       const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 22050};
       bed_stream_ = SDL_CreateAudioStream(&spec, nullptr);
-      if (bed_stream_ && device_) SDL_BindAudioStream(device_, bed_stream_);
+      if (!bed_stream_ || (device_ && !SDL_BindAudioStream(device_, bed_stream_)))
+        log_once(std::string("music cannot be played: ") + SDL_GetError());
     }
     if (!bed_stream_) return;
     SDL_ClearAudioStream(bed_stream_);
     auto f = afu::away::find_game_file(folders_, file);
-    if (!f) return;
+    if (!f) {
+      if (!file.empty()) missing(file);
+      return;
+    }
     auto clip = afu::decode_audio_by_extension(*f, ".rac");
-    if (!clip || clip->samples.empty()) return;
+    if (!clip || clip->samples.empty()) return void(missing(file));
     bed_ = std::move(*clip);
     if (bed_.channels == 1) {  // the stream is stereo
       std::vector<std::int16_t> st;
@@ -308,10 +318,15 @@ class SdlSounds : public afu::away::SoundPlayer {
   std::uint32_t add(const std::string& name, afu::AudioClip clip) {
     const SDL_AudioSpec spec{SDL_AUDIO_S16, clip.channels, clip.sample_rate};
     Sound s{name, std::move(clip), SDL_CreateAudioStream(&spec, nullptr)};
-    if (s.stream && device_) SDL_BindAudioStream(device_, s.stream);
+    if (!s.stream || (device_ && !SDL_BindAudioStream(device_, s.stream)))
+      log_once("sound " + name + " cannot be played: " + SDL_GetError());
     const std::uint32_t h = next_++;
     sounds_[h] = std::move(s);
     return h;
+  }
+  static std::uint32_t missing(const std::string& name) {
+    log_once("sound " + name + ": not found in the game's files, or damaged");
+    return 0;
   }
   SDL_AudioDeviceID device_;
   std::vector<fs::path> folders_;
@@ -355,7 +370,6 @@ struct Shared {
   bool started = false;   // the start films have been shown
   Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
   int sessions = 0;       // sessions run so far (a beam-up or a load starts another)
-  std::FILE* log = nullptr;  // openafu.log next to the program: what happened, for bug reports
   afu::space::CombatState combat;   // what lasts from battle to battle (P +0x75, 0x16642c)
   std::vector<std::uint8_t> program;  // STTNG.OVL: combat's arena starts from its globals
   std::shared_ptr<afu::dos::GameFiles> game;  // the player's copy of the game (game= in openafu.ini)
@@ -365,27 +379,13 @@ constexpr int kReload = 2;
 
 // What SDL and the update check report goes to openafu.log. SDL's own output attaches to the console the
 // program was started from, where it lands behind the prompt that is already back (Windows).
-struct LogLines {
-  std::mutex lock;
-  std::vector<std::string> early;  // from before openafu.log is open (the launcher)
-};
-LogLines& log_lines() {
-  static LogLines* lines = new LogLines;  // never freed: the update check's thread may outlive main
-  return *lines;
-}
 void SDLCALL log_message(void*, int category, SDL_LogPriority priority, const char* message) {
 #ifndef _WIN32
   SDL_GetDefaultLogOutputFunction()(nullptr, category, priority, message);
 #else
   (void)category, (void)priority;
 #endif
-  std::lock_guard<std::mutex> l(log_lines().lock);
-  if (g.log) {
-    std::fprintf(g.log, "%s\n", message);
-    std::fflush(g.log);
-  } else if (log_lines().early.size() < 100) {
-    log_lines().early.push_back(message);
-  }
+  log_line(message);
 }
 
 // combat's sounds on the mixer
@@ -433,6 +433,13 @@ static void make_window(const std::string& title) {
   if (g.window) set_window_icon(g.window);
 }
 
+// Without a screen there is nothing to play on: said, logged, and the program ends. False, for the caller to return.
+static bool cannot_start(const std::string& why) {
+  log_line("FATAL " + why);
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", afu::language::ui("OpenAFU cannot start: {why}", {{"{why}", why}}).c_str(), nullptr);
+  return false;
+}
+
 static fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 static std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
 
@@ -451,8 +458,9 @@ static void remember_graphics() {
     if (lines[k].rfind("game=", 0) == 0) at = k + 1;
   const auto settings = g.graphics.lines();
   lines.insert(lines.begin() + std::ptrdiff_t(at), settings.begin(), settings.end());
-  std::ofstream out(ini);
-  for (const auto& l : lines) out << l << "\n";
+  std::string text;
+  for (const auto& l : lines) text += l + "\n";
+  afu::platform::write_settings(ini, text);
 }
 
 // Where the game's files come from, and how the game is drawn. Developers list folders in openafu.ini ("data="
@@ -542,14 +550,17 @@ static bool choose_game(bool exporting) {
   if (!picked.empty()) {
     std::string report;
     g.game = afu::dos::GameFiles::detect(from_utf8(picked), report);
+    if (!g.game) log_line("the game copy used before could not be used: " + picked + ": " + report);
     if (!g.game) problem = afu::language::ui("The game copy used before ({path}) could not be used: {why}",
                                               {{"{path}", picked}, {"{why}", afu::language::ui_source(report)}});
   }
   if (exporting) return bool(g.game);
   if (!g.game || !skip) {
-    if (!SDL_Init(SDL_INIT_VIDEO)) return false;
+    if (!SDL_Init(SDL_INIT_VIDEO)) return cannot_start(std::string("no video: ") + SDL_GetError());
     make_window(std::string("OpenAFU ") + AFU_VERSION);
+    if (!g.window || !g.display.launcher_renderer()) return cannot_start(std::string("no window: ") + SDL_GetError());
     g.launcher_window.start(g.window, true);
+    log_line("launcher");
     afu::platform::LauncherChoice choice;
     choice.game = g.game;
     choice.picked = from_utf8(picked);
@@ -576,10 +587,10 @@ static bool choose_game(bool exporting) {
       fs::path save_dir = base / "save" / "savegame";  // (as session() finds it)
       if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
       choice.saves = launcher_saves(save_dir);
-      if (choice.saves.size() > 0 && g.log) std::fprintf(g.log, "launcher: %zu saved games to offer\n", choice.saves.size());
+      log_line("launcher: " + std::to_string(choice.saves.size()) + " saved games to offer");
     }
     const std::string gl_problem = g.display.gl_available() ? "" : g.display.gl_problem();
-    if (!g.window || !afu::platform::run_launcher(g.window, g.display.launcher_renderer(), problem, gl_problem, choice)) {
+    if (!afu::platform::run_launcher(g.window, g.display.launcher_renderer(), problem, gl_problem, choice)) {
       g.launcher_window.finish(ini, "launcherwindow");
       g.display.close();
       g.window = nullptr;
@@ -595,7 +606,7 @@ static bool choose_game(bool exporting) {
     const bool language_changed = choice.language != text_id || choice.voices != voice_id;
     if (language_changed) afu::language::pack.load(base / "languages", choice.language, choice.voices);
     if (new_copy || new_graphics || language_changed) {
-      std::ofstream out(ini);
+      std::ostringstream out;
       out << "game=" << to_utf8(new_copy ? choice.picked : from_utf8(picked)) << "\n";
       for (const auto& l : g.graphics.lines()) out << l << "\n";
       if (language_changed) {
@@ -606,6 +617,7 @@ static bool choose_game(bool exporting) {
         if (language_changed && (l.starts_with("language=") || l.starts_with("voices="))) continue;
         if (l.rfind("game=", 0) != 0 && !afu::platform::GraphicsSettings::is_setting(l)) out << l << "\n";
       }
+      afu::platform::write_settings(ini, out.str());
     }
     g.launcher_window.finish(ini, "launcherwindow");
     if (choice.load > 0) {
@@ -629,22 +641,6 @@ static int session(int argc, char** argv) {
   std::vector<std::string> start_films;  // play_film= in openafu.ini: films shown before the away screen
   bool startup_on = true;                // startup=off in openafu.ini: straight to the away screen
   const fs::path base = afu::platform::user_folder();
-  if (!g.log) {
-    std::lock_guard<std::mutex> l(log_lines().lock);
-    g.log = std::fopen((base / "openafu.log").string().c_str(), "w");
-    if (g.log) {
-      std::fprintf(g.log, "OpenAFU %s, %s\n", AFU_VERSION, AFU_BUILD_INFO);
-      const auto& pack = afu::language::pack;
-      std::fprintf(g.log, "language: %s, voices: %s, %zu translations, %u rejected\n",
-                   pack.text_dir.empty() ? "original" : pack.text_dir.filename().string().c_str(),
-                   pack.voice_dir.empty() ? "original" : pack.voice_dir.filename().string().c_str(),
-                   pack.messages.size(), pack.rejected);
-      if (g.game) std::fprintf(g.log, "game: %s\n", g.game->description().c_str());
-      for (const auto& line : log_lines().early) std::fprintf(g.log, "%s\n", line.c_str());
-      log_lines().early.clear();
-      std::fflush(g.log);
-    }
-  }
   if (std::ifstream ini(base / "openafu.ini"); ini) {
     for (std::string line; std::getline(ini, line);) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -690,9 +686,9 @@ static int session(int argc, char** argv) {
         written = out && out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
       }
       if (written) {
-        if (g.log) std::fprintf(g.log, "new game: wrote save\\savegame\\savegame.0 (%zu bytes)\n", bytes.size());
-      } else if (g.log) {
-        std::fprintf(g.log, "new game: could not write savegame.0: %s\n", why.empty() ? "the save folder is not writable" : why.c_str());
+        log_line("new game: wrote save\\savegame\\savegame.0 (" + std::to_string(bytes.size()) + " bytes)");
+      } else {
+        log_line("new game: could not write savegame.0: " + (why.empty() ? "nothing can be written in " + afu::platform::path_text(save_dir) : why));
       }
     }
     if (fs::exists(save_dir / "savegame.0", ec)) {
@@ -714,6 +710,8 @@ static int session(int argc, char** argv) {
       fs::remove(save_path, ec);
     }
     save = parse_savegame(bytes);
+    log_line("save " + afu::platform::path_text(save_path.filename()) + ": " + std::to_string(bytes.size()) + " bytes" +
+             (bytes.empty() ? ", cannot be read" : save ? "" : ", not a saved game or damaged"));
     if (save && !temp_save && !title_start && g.graphics.enhanced &&
         (g.graphics.remember_crew || g.graphics.remember_items || g.graphics.wide_canvas))
       extras = read_extras(save_path, bytes);
@@ -738,6 +736,7 @@ static int session(int argc, char** argv) {
       screen = -1;
       crew.clear();
     } else {
+      if (save) log_line("the save is from a part of the game that cannot be started from (sector " + std::to_string(save->sector) + ")");
       save.reset();  // not an away mission save
     }
   }
@@ -751,7 +750,10 @@ static int session(int argc, char** argv) {
         if (e.id == screen && e.f28 != 0) placed_crew.clear();
   auto loaded = ship ? load_ship_room(folders, "bridge.rm") : load_room(folders, world, screen, placed_crew, {}, false);
   if (!g.sdl) {
-    if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+      cannot_start(std::string("no video: ") + SDL_GetError());
+      return 1;
+    }
     g.sdl = true;
     // voices: the game's .vac files, 22050 Hz mono 16-bit
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
@@ -759,7 +761,18 @@ static int session(int argc, char** argv) {
       g.voice = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
       if (g.voice) SDL_ResumeAudioStreamDevice(g.voice);
     }
+    if (!g.voice) log_line(std::string("sound: none, no sound device could be opened: ") + SDL_GetError());
     g.sound_device = g.voice ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
+    if (g.voice && !g.sound_device) log_line(std::string("sound: voices only, the device for effects and music could not be opened: ") + SDL_GetError());
+    if (g.sound_device) {
+      SDL_AudioSpec spec{};
+      int frames = 0;
+      SDL_GetAudioDeviceFormat(g.sound_device, &spec, &frames);
+      const char* driver = SDL_GetCurrentAudioDriver();
+      const char* name = SDL_GetAudioDeviceName(g.sound_device);
+      log_line(std::string("sound: ") + (driver ? driver : "?") + ", " + (name ? name : "?") + ", " + std::to_string(spec.freq) + " Hz, " +
+               std::to_string(spec.channels) + " channels, " + std::to_string(frames) + " samples at a time");
+    }
   }
   // whether one of the opening films is to play, as a new scene where there is one
   auto opening_film = [&](const char* film) {
@@ -789,7 +802,8 @@ static int session(int argc, char** argv) {
     if (g.sessions > 0)
       why = "Could not load " + std::string(ship ? "the ship" : "world " + std::to_string(world) + " screen " + std::to_string(screen)) +
             ": its files are missing from the game's data.";
-    if (g.log) { std::fprintf(g.log, "%8.1f s  FATAL %s\n", double(SDL_GetTicks()) / 1000.0, why.c_str()); std::fflush(g.log); }
+    log_line("FATAL " + why);
+    log_line("game files asked for and not found: " + missing_game_files());
     using afu::language::ui;
     const std::string shown =
         g.sessions > 0 && ship ? ui("Could not load the ship: its files are missing from the game's data.")
@@ -809,7 +823,7 @@ static int session(int argc, char** argv) {
   host.difficulty = &g.difficulty;
   host.ship_side = world == 0x5f;
   host.on_report = [](const std::string& t) {  // sweep: loud failures, written at once
-    if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
+    log_line(t);
     if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "%s\n", t.c_str());
   };
   // sweep: a wait called outside the script thread is skipped and reported with where it came from
@@ -820,7 +834,7 @@ static int session(int argc, char** argv) {
   // program, so an unattended run does not sit until its time limit)
   auto watchdog = std::make_unique<afu::platform::Watchdog>(
       [](const std::string& what) {
-        if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, what.c_str()); std::fflush(g.log); }
+        log_line(what);
         std::fprintf(stderr, "%s\n", what.c_str());
         if (SDL_getenv("AFU_FREEZE_EXIT")) std::_Exit(70);
       },
@@ -916,9 +930,6 @@ static int session(int argc, char** argv) {
   host.tracing = true;  // (written to openafu.log as it happens; AFU_TRACE also prints it at the end)
   if (!ship) host.trace_crew();
   std::size_t trace_logged = 0;
-  auto log_line = [&](const std::string& t) {
-    if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
-  };
   host.set_current_person(first_current);
   std::int32_t shown_person = first_current;  // the person the portrait and the title were made for
   if (save) host.set_phaser_slot(save->phaser_slot);
@@ -1085,19 +1096,17 @@ static int session(int argc, char** argv) {
     g.game_window.start(g.window, false, from_launcher ? &g.launcher_window : nullptr);
     g.display.start(g.graphics.enhanced);
     g.display.set_settings(g.graphics);
-    if (g.log) {
-      std::fprintf(g.log, "drawing: %s\n", g.display.description().c_str());
-      if (g.display.enhanced()) {
-        std::string t;
-        for (const auto& l : g.graphics.lines()) t += (t.empty() ? "" : ", ") + l;
-        std::fprintf(g.log, "drawing settings: %s\n", t.c_str());
-      }
+    log_plain("drawing: " + g.display.description());
+    {
+      std::string t;
+      for (const auto& l : g.graphics.lines()) t += (t.empty() ? "" : ", ") + l;
+      log_plain("drawing settings: " + t);
     }
     if (g.display.enhanced()) {  // external ship models (the Enhancements folder beside the program)
       g.display.configure_models(to_utf8(afu::platform::program_folder() / "Enhancements"), [](const std::string& t) {
-        if (g.log) { std::fprintf(g.log, "%s\n", t.c_str()); std::fflush(g.log); }
+        log_plain(t);
       });
-      if (g.log) std::fprintf(g.log, "%s\n", g.display.models_summary().c_str());
+      log_plain(g.display.models_summary());
       for (const char* f : {"teaser.fvf", "title.fvf"})
         if (opening_film(f)) g.display.expect_film(f);  // read from now on: it needs a few seconds
       // the ship models and the sky onto the card now, before the game begins (a loading picture meanwhile)
@@ -1105,7 +1114,7 @@ static int session(int argc, char** argv) {
     }
     if (SDL_getenv("AFU_GLCHECK"))  // tests: each enhanced picture compared with the classic one
       g.display.set_check([](const std::string& t) {
-        if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
+        log_line(t);
         std::fprintf(stderr, "%s\n", t.c_str());
       });
   }
@@ -1166,7 +1175,9 @@ static int session(int argc, char** argv) {
     for (std::size_t k = 0; k < movies.size(); ++k)  // 0x19f1d: the film counts as seen (the holodeck lists it)
       if (k < host.movie_seen.size() && SDL_strcasecmp(movies[k].file.c_str(), name.c_str()) == 0) host.movie_seen[k] = 1;
     auto f = find_game_file(folders, name);
+    if (!f) log_line("film " + name + ": not found in the game's files");
     if (!f || !g.movies_on) return;
+    log_line("film " + name + " begins");  // (so that a crash in it can be told from the log)
     if (sounds) sounds->stop_bed();
     if (voice) SDL_ClearAudioStream(voice);
     afu::FilmOptions opt;
@@ -1191,6 +1202,7 @@ static int session(int argc, char** argv) {
       opt.overlay = [&](std::vector<std::uint8_t>& rgba, int& w, int& h) { return subtitles.picture(rgba, w, h); };
       opt.draw_over = [&](const std::uint32_t*& p, int& w, int& h) { subtitles.draw(p, w, h); };
     }
+    const std::size_t film_size = f->size();
     watchdog->hold(true);
     // made anew as a real-time scene, if there is one
     afu::FilmResult res = g.display.play_cinematic(name, *f, sound_device, opt);
@@ -1200,6 +1212,7 @@ static int session(int argc, char** argv) {
         g.display.present(p, w, h);
       }, sound_device, std::move(*f), opt);
     watchdog->hold(false);
+    if (!res.played) log_line("film " + name + ": cannot be played (" + std::to_string(film_size) + " bytes)");
     const long ticks = long(double(res.ms) * 72.8 / 1000.0);
     r.room.clock += std::int32_t(ticks * 4);
     ticks_done += ticks;
@@ -1222,6 +1235,7 @@ static int session(int argc, char** argv) {
     }
     for (const auto& m : movies)
       if (m.id == id) { film_by_name(m.file); return; }
+    log_line("film number " + std::to_string(id) + ": not in movie.map (" + std::to_string(movies.size()) + " films)");
   };
   // ---- the start of the game (main/sttng.cpp 0x13bd4 -> 0x13c99, 0x13c2e): legaleze.spr (the logo and
   // the legal text, its own palette and music), then the films teaser.fvf and title.fvf. Esc skips each.
@@ -1550,6 +1564,7 @@ static int session(int argc, char** argv) {
         if (menu.extended && menu.slot == int(menu.names.size()) - 1) {
           std::error_code ec;
           if (fs::exists(slot_path(save_dir, number), ec) || ec) {
+            log_line("save " + std::to_string(number) + ": not written, " + (ec ? ec.message() : "there is one with that number already"));
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", afu::language::ui("Cannot create this slot. Reopen Save and try again.").c_str(), window);
             break;
           }
@@ -1569,7 +1584,11 @@ static int session(int argc, char** argv) {
           info.choice_x = wide_choice;
         }
         const auto index = number <= 9 ? pause_menu_index(menu) : std::vector<std::uint8_t>{};
-        const auto result = write_slot(save_dir, number, bytes, index, remember || number > 9 || info.speech_x || info.choice_x ? &info : nullptr);
+        std::string save_why;
+        const auto result = write_slot(save_dir, number, bytes, index, remember || number > 9 || info.speech_x || info.choice_x ? &info : nullptr, &save_why);
+        log_line("save " + std::to_string(number) + ": " +
+                 (result == SaveResult::Failed ? "FAILED" : result == SaveResult::Incomplete ? "written, but not all of it" : "written") +
+                 (save_why.empty() ? "" : ", " + save_why) + " (" + std::to_string(bytes.size()) + " bytes, in " + afu::platform::path_text(save_dir) + ")");
         if (result == SaveResult::Failed) {
           SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", afu::language::ui("Could not write the saved game. Check the save folder and available space.").c_str(), window);
           break;
@@ -1586,11 +1605,14 @@ static int session(int argc, char** argv) {
         const auto bytes = read_file(p);
         auto parsed = bytes.empty() ? std::nullopt : parse_savegame(bytes);
         if (!parsed) {  // "Load game error": back to choosing a game
+          log_line("load " + afu::platform::path_text(p.filename()) + ": " + (bytes.empty() ? "cannot be read" : "not a saved game or damaged") +
+                   " (" + std::to_string(bytes.size()) + " bytes)");
           menu.state = 1;
           menu.header = "Select game to load";
           break;
         }
         if ((parsed->sector < 0 || parsed->sector >= 0x10) && parsed->sector != 0x5f) {
+          log_line("load " + afu::platform::path_text(p.filename()) + ": sector " + std::to_string(parsed->sector) + " cannot be started from");
           SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU", afu::language::ui("That saved game is from a part of the game this build does not play yet.").c_str(), window);
           menu.state = 1;
           menu.header = "Select game to load";
@@ -3533,13 +3555,11 @@ static int session(int argc, char** argv) {
             if (!combat_stats.since) combat_stats.since = now, combat_stats.cuts = g.display.combat_cuts();
             if (now - combat_stats.since >= 10000) {
               const double s = double(now - combat_stats.since) / 1000.0;
-              if (g.log) {
-                std::fprintf(g.log, "%8.1f s  battle display: %.1f game steps/s, %.1f pictures/s (smooth motion %s), camera shot changes %ld\n",
-                             double(SDL_GetTicks()) / 1000.0, combat_stats.steps / s,
-                             (combat_stats.steps + combat_stats.between) / s, g.display.smooth_combat() ? "on" : "off",
-                             g.display.combat_cuts() - combat_stats.cuts);
-                std::fflush(g.log);
-              }
+              char t[200];
+              std::snprintf(t, sizeof t, "battle display: %.1f game steps/s, %.1f pictures/s (smooth motion %s), camera shot changes %ld",
+                            combat_stats.steps / s, (combat_stats.steps + combat_stats.between) / s,
+                            g.display.smooth_combat() ? "on" : "off", g.display.combat_cuts() - combat_stats.cuts);
+              log_line(t);
               combat_stats = {};
             }
           }
@@ -4763,7 +4783,7 @@ static int session(int argc, char** argv) {
     }
     // the log: what is on the screen whenever that changes, and every change of colours with what
     // caused it (so a wrong-colour report can be traced from openafu.log)
-    if (g.log) {
+    if (afu::platform::log_is_open()) {
       auto sprite_name = [&](int a) -> std::string {
         if (a < 0 || a >= int(r.room.actors.size())) return "-";
         const auto& s = r.room.actors[std::size_t(a)].s;
@@ -5404,7 +5424,7 @@ static int session(int argc, char** argv) {
       }
     }
     if (sounds) sounds->bed_fade(std::clamp(host.music_fade, 0, 17));
-    if (g.log) {  // the log: when what is shown does not use the room's colours, say so (once per change)
+    {  // the log: when what is shown does not use the room's colours, say so (once per change)
       const char* shown_from = eng.open ? "engineering" : !holo.frozen.empty() ? "the transporter room (frozen)" : "";
       static std::string last_from;
       if (last_from != shown_from) {
@@ -5479,7 +5499,22 @@ int main(int argc, char** argv) {
   if (SDL_getenv("AFU_BEAMIN")) g.beam_down = true;  // tests: AFU_SAVE is a game saved as the team beams down
   const bool exporting = argc > 1 && std::string_view(argv[1]) == "--export-language";
   if (exporting && argc != 3) return 2;
-  if (!choose_game(exporting)) return exporting ? 3 : 0;
+  if (!exporting) {
+    afu::platform::log_open(afu::platform::user_folder(), std::string("OpenAFU ") + AFU_VERSION + ", " + AFU_BUILD_INFO);
+    afu::platform::install_crash_log();
+    afu::dos::set_problem_log([](const std::string& t) { log_once("game files: " + t); });
+  }
+  if (!choose_game(exporting)) {
+    if (!exporting) afu::platform::log_close();
+    return exporting ? 3 : 0;
+  }
+  if (!exporting) {
+    const auto& pack = afu::language::pack;
+    log_plain("language: " + (pack.text_dir.empty() ? "original" : afu::platform::path_text(pack.text_dir.filename())) +
+              ", voices: " + (pack.voice_dir.empty() ? "original" : afu::platform::path_text(pack.voice_dir.filename())) + ", " +
+              std::to_string(pack.messages.size()) + " translations, " + std::to_string(pack.rejected) + " rejected");
+    if (g.game) log_plain("game: " + g.game->description());
+  }
   if (exporting) return afu::language::export_catalogue(*g.game, from_utf8(argv[2])) ? 0 : 4;
   int rc;
   do rc = session(argc, argv);
@@ -5488,6 +5523,7 @@ int main(int argc, char** argv) {
   if (g.voice) SDL_DestroyAudioStream(g.voice);
   g.game_window.finish(g.window_ini, "gamewindow");
   g.display.close();
+  afu::platform::log_close();
   if (g.sdl) SDL_Quit();
   return rc;
 }
