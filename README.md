@@ -23,7 +23,7 @@ The pack takes over the texts, the pictures with lettering and the film subtitle
 
 1. Download the zip for your system from the [Releases](https://github.com/raistlen007/OpenAFU/releases) page.
 2. Unzip it into any folder you like. OpenAFU keeps everything it writes in that folder (settings, saved games, log). Nothing is installed.
-3. Start `openafu.exe` (on Linux: `openafu`).
+3. Start `openafu.exe` (on Linux: `openafu`; on a Mac: see [On a Mac](#on-a-mac)).
 4. OpenAFU opens with its launcher. The first time, it asks where your game is. You can choose:
    - a **folder**: the folder where the game is installed (GOG or Steam), your CD drive, or a folder with the CD's files;
    - a **CD image**: `.cue`, `.bin`, `.iso`, or GOG's `.gog`/`.inst` files.
@@ -37,6 +37,18 @@ The pack takes over the texts, the pictures with lettering and the film subtitle
    Choose **Classic** for the original picture or **Enhanced** for hardware rendering and gameplay improvements. OpenAFU selects Classic if OpenGL 3.3 is unavailable. Under **Enhancements**, select **Display**, **Space Combat**, **Star Maps**, **Planets** or **Gameplay**. Point at a switch for details, including what it needs if it is dimmed. **Reset All** restores the defaults on all five pages and keeps your renderer and launcher preferences.
 
 Your original game files are never changed, and nothing is unpacked: CD images are read where they are. Saved games go into the `save` folder next to the program.
+
+### On a Mac
+
+The Mac version is **experimental**: it is built and tested automatically, but nobody has played it on a real Mac yet. It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
+
+1. Unzip the download and drag **OpenAFU** into your Applications folder.
+2. Open it. macOS says that it cannot check the app, because OpenAFU has no paid Apple developer signature. Close the message.
+3. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only do this once for each version.
+
+On a Mac, OpenAFU keeps its settings, saves, log, language packs and textures in `~/Library/Application Support/OpenAFU`, not beside the app. To get there, choose **Go → Go to Folder** in the Finder and paste that path. Wherever this page says that something is beside the program, look there (only the `Enhancements` folder is inside the app). Replacing the app with a newer one leaves those files alone.
+
+Mac keyboards need **fn** for the function keys, such as **fn+F11** for full screen. If macOS uses F11 itself, the green button of the window does the same.
 
 ## Widescreen
 
@@ -209,6 +221,8 @@ cmake --build build --config Release
 ```
 
 On Linux you also need the usual SDL3 development packages: X11/Wayland, ALSA/PulseAudio, and OpenGL (`libgl1-mesa-dev`). See `.github/workflows/build.yml`.
+
+On a Mac you need Xcode's command line tools (`xcode-select --install`). The build makes `build/src/platform/OpenAFU.app`.
 
 | Folder | Contents |
 |---|---|
