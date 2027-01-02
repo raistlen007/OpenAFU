@@ -178,6 +178,7 @@ bool Cinematics::still(const std::string& name, double t, const Screen& screen, 
   const unsigned target = screen.begin(w, h);
   SceneView::picture_rect(still_->scene().aspect, w, h, x, y, pw, ph);
   still_->draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, false);
+  if (options.pixels) pixels_.apply(target, h, x, h - y - ph, pw, ph, PixelGrid::screen(w, h));
   screen.end();
   return true;
 }
@@ -291,6 +292,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     const unsigned target = screen.begin(w, h);
     SceneView::picture_rect(scene.aspect, w, h, x, y, pw, ph);
     view.draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, options.shadows);
+    if (options.pixels) pixels_.apply(target, h, x, h - y - ph, pw, ph, PixelGrid::screen(w, h));
     if (overlay) {  // over the largest 4:3 screen in the middle of the window: where and as large as on the film
       const float sw = std::min(float(w), float(h) * 4 / 3), sh = sw * 3 / 4;
       const float x0 = (float(w) - sw) / 2, y0 = (float(h) - sh) / 2, x1 = x0 + sw, y1 = y0 + sh;

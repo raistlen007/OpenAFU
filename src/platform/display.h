@@ -60,6 +60,7 @@ struct GraphicsSettings {
   bool sprite_scaling = true;
   bool tng_transporter = true;
   bool pixel_effects = false;   // pixeleffects=on | off: the new transporter's light in the game's own 640 x 480 pixels
+  bool pixel_3d = false;        // pixel3d=on | off: all 3D (combat, films, viewscreen, star maps) in the game's own 640 x 480 pixels
   bool side_controls = true;
   bool hide_panels = false;     // hidepanels=on | off: (side controls) away missions' side panels show only while in use
   bool expanded_choices = true;

@@ -5,7 +5,7 @@
 //   openafu-cutscenes [film] [--game <folder, CD drive or CD image>] [--enh <Enhancements folder>]
 // Game files: --game, else the game= line of openafu.ini beside the program. Without them there is no sound and no original.
 // Test runs: --shot <file.png> [--time t] [--view new|original|both] [--size WxH] saves one picture, without the time line (--bar: with it), and exits (no film: the list).
-// --lines <n> draws the scene at most n lines high, as the launcher's Scene Resolution does. With --bench instead of --shot a few
+// --lines <n> draws the scene at most n lines high, as the launcher's Scene Resolution does, --pixels in the game's own pixels, as Pixel-Style 3D does. With --bench instead of --shot a few
 // pictures are drawn unseen and the graphics card's time for one is printed.
 // --run <from-to> --csv <file> draws that part of the film without a break, 60 pictures for each second of it, and writes the
 // time of each.
@@ -40,6 +40,7 @@
 #include "afu/maps.h"
 #include "film_reel.h"
 #include "model_renderer.h"
+#include "pixel_look.h"
 #include "scene_view.h"
 #include "window_state.h"
 
@@ -136,6 +137,8 @@ struct Player {
   platform::FilmReel original;     // for the comparison
   platform::FilmReel in_scene;     // for the passages in which the scene shows the film
   int lines = 0;  // RenderQuality::max_lines
+  bool pixels = false;  // the launcher's Pixel-Style 3D
+  platform::PixelLook look;
   bool bare = false;  // the picture alone, without the time line
   std::vector<std::uint8_t> sound;  // 8 bit, 22050 Hz
   SDL_AudioStream* stream = nullptr;
@@ -300,6 +303,11 @@ struct Player {
     q.max_lines = lines;
     // (the last moment, not the end: a scene may be black there)
     view->draw(r, std::min(t, view->scene().duration - 1e-3), 0, x, h - y - ph, pw, ph, q);
+    if (!pixels) return;
+    // (side by side: the pixels of a 4:3 screen as high as the picture)
+    platform::PixelGrid g = platform::PixelGrid::screen(pw, ph);
+    g.x += x, g.y += y;
+    look.apply(0, h, x, h - y - ph, pw, ph, g);
   }
   void draw(int w, int h) {
     std::vector<Vertex> bg, fg, tiny;
@@ -417,6 +425,7 @@ int main(int argc, char** argv) {
     if (a == "--shot") shot = next();
     else if (a == "--dump") dump = next();
     else if (a == "--lines") p.lines = std::atoi(next().c_str());
+    else if (a == "--pixels") p.pixels = true;
     else if (a == "--bench") bench = true;
     else if (a == "--bar") bar = true;
     else if (a == "--run") { const std::string s = next(); std::sscanf(s.c_str(), "%lf-%lf", &run_from, &run_to); }

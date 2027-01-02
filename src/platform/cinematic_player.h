@@ -21,6 +21,7 @@
 #include "afu/enhance/cinematic.h"
 #include "afu/enhance/ship_config.h"
 #include "film_player.h"
+#include "pixel_look.h"
 #include "scene_view.h"
 
 namespace afu::platform {
@@ -46,6 +47,7 @@ class Cinematics {
     int samples = 4;
     int max_lines = 0;  // RenderQuality::max_lines
     bool shadows = true;
+    bool pixels = false;  // films and stills in the game's own pixels (PixelLook)
   };
   // Puts the expected film's scene on the card and draws a few pictures of it without showing them, so that play()
   // starts at once. Several films can wait like this. Takes a moment: for a time when the picture stands still. False: still being read, ask again.
@@ -80,6 +82,7 @@ class Cinematics {
   enhance::CinematicLibrary library_;
   enhance::EnhancementLibrary ships_;
   std::unique_ptr<ModelRenderer> renderer_;
+  PixelLook pixels_;
   bool renderer_failed_ = false;
   int texture_cap_ = 0;
   std::set<std::string> on_card_;  // model files
