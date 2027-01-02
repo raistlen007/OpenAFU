@@ -40,7 +40,7 @@ Your original game files are never changed, and nothing is unpacked: CD images a
 
 ### On a Mac
 
-The Mac version is **experimental**: it is built and tested automatically, but nobody has played it on a real Mac yet. It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
+The Mac version is **experimental**: players report that it works, but it has had less testing than the Windows version. It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
 
 1. Unzip the download and drag **OpenAFU** into your Applications folder.
 2. Open it. macOS says that it cannot check the app, because OpenAFU has no paid Apple developer signature. Close the message.
