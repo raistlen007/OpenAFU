@@ -203,6 +203,11 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->smooth_loops = !g->smooth_loops; },
        "Repeating background sounds, such as the bridge's hum, go round without a click. The original clicks.",
        [g] { return g->enhanced; }, "GAMEPLAY"},
+      {"SOUND", "TRANSPORTER SOUNDS", [g] { return std::string(g->transporter_sounds ? "ON" : "OFF"); },
+       [g] { g->transporter_sounds = !g->transporter_sounds; },
+       "The sounds of beaming out and beaming in, the right way round as in the TV series. Off: the original "
+       "game, which has the two swapped.",
+       [g] { return g->enhanced; }, "GAMEPLAY"},
   };
 }
 

@@ -45,7 +45,7 @@ void ask_for_gl33() {
 
 namespace {
 const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
-                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=", "pixeleffects=", "pixel3d=",
+                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=", "pixeleffects=", "pixel3d=", "transportersounds=",
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
@@ -89,6 +89,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
   else if (starts_with(line, "pixeleffects=")) pixel_effects = on("pixeleffects=");
   else if (starts_with(line, "pixel3d=")) pixel_3d = on("pixel3d=");
+  else if (starts_with(line, "transportersounds=")) transporter_sounds = on("transportersounds=");
   else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
   else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
@@ -173,6 +174,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("tngtransporter=", tng_transporter, d.tng_transporter);
   onoff("pixeleffects=", pixel_effects, d.pixel_effects);
   onoff("pixel3d=", pixel_3d, d.pixel_3d);
+  onoff("transportersounds=", transporter_sounds, d.transporter_sounds);
   onoff("spritescaling=", sprite_scaling, d.sprite_scaling);
   onoff("sidecontrols=", side_controls, d.side_controls);
   onoff("hidepanels=", hide_panels, d.hide_panels);

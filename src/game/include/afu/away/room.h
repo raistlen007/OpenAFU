@@ -115,12 +115,13 @@ struct Actor {
     bool out;
     bool has_sound = false;
     int reference_height = 0;
+    bool swapped_sound = false;  // leaving with beamin.rac, arriving with beamout.rac
     sprite::ScaledPicture::Beam sample(int now, int seed) const {
       // Match beamout.rac and beamin.rac, leaving one second of residual
       // glitter and a short margin before the script releases the sprite.
       // Without audio only TEFFECT and the seven dissolve steps run.
       const float seconds = float(now-start)/291.f;
-      const float duration = has_sound ? (out ? 4.50f : 4.87f) : 2.55f;
+      const float duration = has_sound ? (out != swapped_sound ? 4.50f : 4.87f) : 2.55f;
       const float linger = has_sound ? 1.f : .65f;
       auto beam = sprite::ScaledPicture::Beam::at(seconds, out, duration, linger);
       beam.seed = float(seed);

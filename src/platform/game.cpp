@@ -1154,6 +1154,7 @@ static int session(int argc, char** argv) {
     return o && o->phaser && std::int8_t((*o->phaser)[7]) <= std::int8_t((*o->phaser)[9]);
   };
   host.tng_transporter = g.display.enhanced() && g.graphics.tng_transporter;
+  host.tv_beam_sounds = g.display.enhanced() && g.graphics.transporter_sounds;
   if (!ship && save && extras && g.display.enhanced()) {
     if (g.graphics.remember_items) display_order = extras->inventory;
     const auto who = extras->person;
@@ -3657,6 +3658,7 @@ static int session(int argc, char** argv) {
       if (options_menu.graphics_changed()) {  // a drawing switch: shown at once, remembered
         g.display.set_settings(g.graphics);
         host.tng_transporter = g.display.enhanced() && g.graphics.tng_transporter;
+        host.tv_beam_sounds = g.display.enhanced() && g.graphics.transporter_sounds;
         remember_graphics();
         log_line("drawing: " + [] {
           std::string t;

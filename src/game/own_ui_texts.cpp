@@ -92,6 +92,8 @@ constexpr OwnText kTexts[] = {
     {"launcher", "ITEM ORDER", "REIHENFOLGE"},
     {"launcher", "Keep the order of your carried items when you load a saved game.", "Beh\xe4lt beim Laden eines Spielstands die Reihenfolge deiner Gegenst\xe4nde bei."},
     {"launcher", "SOUND", "TON"},
+    {"launcher", "TRANSPORTER SOUNDS", "TRANSPORTER-T\xd6NE"},
+    {"launcher", "The sounds of beaming out and beaming in, the right way round as in the TV series. Off: the original game, which has the two swapped.", "Die Ger\xe4usche beim Hinaus- und Hereinbeamen, richtig herum wie in der Fernsehserie. Aus: wie im Originalspiel, das die beiden vertauscht."},
     {"launcher", "SMOOTH LOOPS", "SANFTE SCHLEIFEN"},
     {"launcher", "Repeating background sounds, such as the bridge's hum, go round without a click. The original clicks.", "Wiederholte Hintergrundger\xe4usche wie das Brummen der Br\xfc" "cke laufen ohne Knacksen durch. Im Original knackst es."},
     {"launcher", "ON", "EIN"},

@@ -192,6 +192,7 @@ class ScriptHost : public script::EventHost {
   // The phaser beam being drawn (0xab55e); drawn by the room among the actors.
   PhaserBeam phaser;
   bool tng_transporter = false;
+  bool tv_beam_sounds = false;  // the original's two transporter sounds the other way round
   // Sounds the engine plays itself (phaser, transporter): the front end plays and clears them.
   std::vector<std::string> sounds_to_play;
   void f36f51(bool update);  // 0x36f51: the current person; one out of the team is replaced (with update: the next one)

@@ -1518,7 +1518,10 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
   // the people dissolve in (or out) over 7 steps of 0x3c ticks, re-randomised every tick.
   const bool enhanced = tng_transporter && !kind;
   const char* file_name = kind ? "CHODBEAM.SPR" : "TEFFECT.SPR";
-  const char* sound_name = kind ? "acid.rac" : out ? "beamout.rac" : "beamin.rac";
+  // The original plays beamout.rac for leaving and beamin.rac for arriving. In the TV series the two are
+  // the other way round, and tv_beam_sounds follows the series.
+  const bool out_sound = (out != 0) != tv_beam_sounds;
+  const char* sound_name = kind ? "acid.rac" : out_sound ? "beamout.rac" : "beamin.rac";
   const int file = r_.bank->load(file_name);
   beam_rand_.seed(std::uint32_t(sprites.size()));
   struct One { std::uint32_t person = 0; std::size_t fx = SIZE_MAX; std::int32_t list = -1; std::vector<std::uint8_t> picture; int w = 0, h = 0; };
@@ -1574,6 +1577,7 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
           one.picture[std::size_t(y * one.w + x)] = cap.pixels[std::size_t((y0 + y) * cap.width + x0 + x)];
     if (enhanced && one.w > 0 && one.h > 0) {
       a->transport = Actor::Transport{r_.room.clock, out != 0};
+      a->transport->swapped_sound = tv_beam_sounds;
       // For horizontal objects the original uses the room scale at the
       // target's feet. TEFFECT.SPR has a 176-row column at full scale.
       if (one.w > one.h)
