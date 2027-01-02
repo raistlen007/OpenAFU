@@ -39,7 +39,7 @@ std::uint8_t nearest(const FullPalette& pal, int r, int g, int b) {
 
 int text_width(const Font& f, const std::string& s) {
   int w = 0;
-  for (unsigned char ch : s) if (const FontGlyph* g = f.glyph(ch)) w += g->width;
+  each_letter(s, [&](const Letter& l) { if (const FontGlyph* g = f.glyph(l)) w += g->width; });
   return w;
 }
 
@@ -55,6 +55,16 @@ std::vector<std::string> wrap(const Font& f, const std::string& text, int width)
   std::size_t p = 0;
   while (space(at(p))) ++p;
   if (at(p) == 0) return {std::string()};
+  if (has_wide(text)) {  // a language pack's: by letters, and not only at spaces
+    while (at(p) != 0) {
+      const std::size_t q = line_end(text, p, [&](std::size_t a, std::size_t b) { return text_width(f, text.substr(a, b - a)) < width; });
+      lines.push_back(text.substr(p, q - p));
+      p = q;
+      if (at(q) == '\r' || at(q) == '\n') lines.emplace_back();
+      while (space(at(p))) ++p;
+    }
+    return lines;
+  }
   while (at(p) != 0) {
     std::size_t len = 1, q = p;
     while (text_width(f, text.substr(p, len)) < width) {
@@ -79,6 +89,17 @@ std::vector<std::string> wrap(const Font& f, const std::string& text, int width)
 // word-by-word wrapping as the tricorder screen was measured with
 std::vector<std::string> wrap_words(const Font& f, const std::string& text, int width) {
   std::vector<std::string> lines;
+  if (has_wide(text)) {
+    for (std::size_t p = 0; p < text.size();) {
+      const std::size_t q = line_end(text, p, [&](std::size_t a, std::size_t b) { return text_width(f, text.substr(a, b - a)) <= width; });
+      lines.push_back(text.substr(p, q - p));
+      p = q;
+      while (p < text.size() && text[p] == ' ') ++p;
+      if (text.compare(p, 2, "\r\n") == 0) p += 2;
+      else if (p < text.size() && (text[p] == '\n' || text[p] == '\r')) ++p;
+    }
+    return lines;
+  }
   std::string line, word;
   auto flush_word = [&] {
     if (word.empty()) return;
@@ -97,18 +118,18 @@ std::vector<std::string> wrap_words(const Font& f, const std::string& text, int 
 }
 
 void draw_text(sprite::Canvas& c, const Font& f, int x, int y, const std::string& s, std::uint8_t ink) {
-  for (unsigned char ch : s) {
-    const FontGlyph* g = f.glyph(ch);
-    if (!g) continue;
-    for (int gy = 0; gy < f.height; ++gy)
+  each_letter(s, [&](const Letter& l) {
+    const FontGlyph* g = f.glyph(l);
+    if (!g) return;
+    for (int gy = 0; gy < f.rows(*g); ++gy)
       for (int gx = 0; gx < g->width; ++gx) {
         const std::uint8_t v = g->pixels[std::size_t(gy * g->width + gx)];
         if (!v) continue;
-        const int px = x + gx, py = y + gy;
+        const int px = x + gx, py = y + g->top + gy;
         c.put(px, py, f.type == 0 ? ink : v);
       }
     x += g->width;
-  }
+  });
 }
 
 void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int width, int height) {

@@ -47,7 +47,8 @@ std::vector<std::uint8_t> computer_block(const ComputerState& c);
 
 // 0x56d4e: the heading's lines, then the text's, cut at `chars` characters (8 pixels each) at a space;
 // "\r" ends a line, "\r\r" leaves an empty one.
-std::vector<std::string> library_lines(const LibraryEntry& e, int chars);
+// `measure` (a language pack with its own font): lines as wide as that many pixels instead of `chars` long.
+std::vector<std::string> library_lines(const LibraryEntry& e, int chars, const Font* measure = nullptr, int width = 0);
 
 // The tricorder screen. Coordinates are the original's, relative to the device (drawn at `origin`).
 struct Tricorder {

@@ -2,9 +2,12 @@
 // All pixels are palette indices; the "transparent" index is 13 for cursors and .mrg images.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
+
+#include "afu/letters.h"
 
 namespace afu {
 
@@ -24,6 +27,16 @@ std::optional<std::vector<IndexedBitmap>> parse_cursors(std::span<const std::uin
 struct FontGlyph {
   std::uint8_t width = 0;
   std::vector<std::uint8_t> pixels;  // width*height; type 0: 1 = ink, 0 = none; type 1: palette indices
+  // A letter from a language pack's own font may be higher than the others: 0 or its rows, and where the first is.
+  std::uint8_t height = 0;
+  std::int8_t top = 0;
+};
+
+// Draws the letters a font has no pictures for (outline_font.h). What it returns stays valid as long as it lives.
+class WideLetters {
+ public:
+  virtual ~WideLetters() = default;
+  virtual const FontGlyph* letter(char32_t code) const = 0;
 };
 
 struct Font {
@@ -33,6 +46,14 @@ struct Font {
   const FontGlyph* glyph(unsigned char c) const {
     return (c >= first && static_cast<std::size_t>(c - first) < glyphs.size()) ? &glyphs[c - first] : nullptr;
   }
+  std::shared_ptr<const WideLetters> wide;
+  const FontGlyph* glyph(const Letter& l) const {
+    if (l.wide) return wide ? wide->letter(l.code) : nullptr;
+    const FontGlyph* g = glyph(static_cast<unsigned char>(l.code));
+    // (font 4 has no small letters)
+    return !g && wide && l.code > ' ' && (l.code < 0x7f || l.code >= 0xa0) ? wide->letter(l.code) : g;
+  }
+  int rows(const FontGlyph& g) const { return g.height ? g.height : height; }
 };
 
 std::optional<Font> parse_font(std::span<const std::uint8_t> file);

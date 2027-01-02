@@ -22,6 +22,19 @@ if(MSVC)
   add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
+# FreeType draws the letters of a language pack's own font. None of its optional helpers is needed.
+include(FetchContent)
+foreach(helper ZLIB BZIP2 PNG HARFBUZZ BROTLI HVF)
+  set(FT_DISABLE_${helper} ON CACHE BOOL "" FORCE)
+endforeach()
+set(SKIP_INSTALL_ALL ON)
+FetchContent_Declare(freetype
+  GIT_REPOSITORY https://github.com/freetype/freetype.git
+  GIT_TAG VER-2-15-0
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(freetype)
+unset(SKIP_INSTALL_ALL)
+
 add_subdirectory(src/formats)
 add_subdirectory(src/machine)
 add_subdirectory(src/dos)
@@ -30,7 +43,6 @@ add_subdirectory(src/enhance)
 add_subdirectory(src/tools)
 
 if(AFU_BUILD_PLATFORM)
-  include(FetchContent)
   FetchContent_Declare(SDL3
     GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
     GIT_TAG release-3.2.30

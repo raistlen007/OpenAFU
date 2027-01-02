@@ -42,11 +42,22 @@ The star charts put their descriptions together from whole sentences such as `Th
 All directories are optional. Use lowercase asset filenames. The text selection controls graphics, fonts and film subtitles. The voice selection controls recordings. Install only files from trusted authors.
 
 - **graphics/** accepts native .mrg collections with matching image counts and dimensions, and same-size .img, .pic, .ast, .rm and sbNNNNNN.scr pictures. A .spr sprite file is accepted if it has the same animation script and picture sizes as the original. Preserve the original palette and file structure. This only affects resources loaded through the game file lookup. It cannot replace scripts, saved games or executables.
-- **fonts/** accepts native .fon files with the same height and at least the original character range. Text is converted from UTF-8 to single-byte Latin-1 for the bitmap renderer. The accented letters of Western European languages are made from the English fonts' own letters. Letters outside Latin-1, such as œ, are not possible. Use straight quotation marks. This version does not support arbitrary Unicode scripts or right-to-left layout.
+- **fonts/** accepts native .fon files with the same height and at least the original character range. The accented letters of Western European languages are made from the English fonts' own letters, so those languages need nothing here. Every other language needs a font of its own: see the next section.
 - **films/** accepts SubRip subtitles (UTF-8) named after the film, such as `films/teaser.srt` for teaser.fvf. Times count from the start of the film. Long lines are wrapped. Only plain text is shown, without formatting tags. The pause menu's Text option controls them.
 - **voices/** accepts WAV or native VAC. For example, use `voices/fe000263.wav` to replace the matching .vac. OpenAFU converts WAV to 22,050 Hz mono and uses the replacement duration. WAV takes precedence over VAC, then the original recording. Use uncompressed PCM WAV and keep replacements under 32 MiB. Film soundtracks and audio embedded in sprites are separate.
 
 These templates cover the conversation and description records read by the exporter, consoles, star charts, engineering and a selection of engine labels. Headings that are part of a picture (ASTROGATION, POWER) need a replacement in graphics. Tactical shortens a message that is too long for its place. The launcher uses the language chosen under **Text**. `openafu.log`, error details from the system and the additional programs (model viewer, `afu-lang`) stay in English. To convert a release that is already translated, see below.
+
+## Chinese, Japanese, Korean, Russian, Polish and others
+
+Put a TrueType or OpenType font (`.ttf`, `.otf` or `.ttc`) that has your language's characters into the pack's `fonts` folder. Its file name does not matter. OpenAFU then shows every character the font has: in conversations, menus, consoles, Tactical, film subtitles and the launcher, in Classic and Enhanced. With several fonts, a character comes from the first one that has it, in the order of the file names.
+
+- **Choose a font you may pass on**, and add its licence as a `.txt` file beside it. The [Noto Sans](https://github.com/notofonts/noto-cjk/tree/main/Sans/SubsetOTF) fonts are free to include (SIL Open Font License). For Chinese, Japanese and Korean take the Regular file of your region's folder there: `TC` for Taiwan, `SC`, `HK`, `JP` or `KR`. It adds 5 to 8 MB.
+- The game's own fonts still draw the letters A to Z and the numbers. In languages with more Latin letters, such as Polish or Czech, all letters come from your font, so that they match.
+- Lines of Chinese and Japanese break between characters, and not before a full stop or after an opening bracket. Korean, Russian and others break at spaces.
+- An entry with a character that neither font has stays in the original language. `openafu.log` lists those characters in its first lines. Without a font in the pack that goes for curly quotation marks and œ too.
+- Most of the game's letters are 16 pixels high, which is enough for Chinese. Labels on star charts and in engineering are 8 pixels high: there your characters are drawn larger, so keep these texts short.
+- Use composed characters (Unicode NFC, which editors normally write). Scripts written from right to left (Hebrew, Arabic) and those whose letters join or stack (Hindi, Thai) are not supported yet.
 
 ## From a translated release
 

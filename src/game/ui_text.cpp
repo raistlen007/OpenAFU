@@ -5,26 +5,13 @@
 #include <vector>
 
 #include "afu/language.h"
+#include "afu/letters.h"
 #include "afu/tactical_text.h"
 
 namespace afu::language {
 namespace {
 
 const Pack* chosen_pack = nullptr;
-
-std::string to_utf8(const std::string& latin) {
-  std::string out;
-  for (const char ch : latin) {
-    const auto c = static_cast<unsigned char>(ch);
-    if (c >= 0x80) {
-      out += char(0xc0 | c >> 6);
-      out += char(0x80 | (c & 0x3f));
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
 
 void replace(std::string& s, std::string_view name, const std::string& value) {
   if (const auto at = s.find(name); at != s.npos) s.replace(at, name.size(), value);
@@ -91,25 +78,23 @@ std::string ui_source(const std::string& report) {
 }
 
 std::string game_letters(const std::string& utf8) {
-  std::string out;
-  for (std::size_t k = 0; k < utf8.size(); ++k) {
-    const auto c = static_cast<unsigned char>(utf8[k]);
-    if ((c == 0xc2 || c == 0xc3) && k + 1 < utf8.size()) out += char((c == 0xc2 ? 0x80 : 0xc0) | (utf8[++k] & 0x3f));
-    else out += utf8[k];
+  std::string out = utf8;
+  if (to_game(out, pack.letters.get())) return out;
+  out.clear();  // a path's letters, for instance: what there is of it
+  for (std::size_t at = 0; at < utf8.size();) {
+    std::string one;
+    append_utf8(one, next_utf8(utf8, at));
+    if (to_game(one, pack.letters.get())) out += one;
   }
   return out;
 }
 
+const OutlineFonts* ui_outline() { return (chosen_pack ? *chosen_pack : pack).letters.get(); }
+
 std::string upper_utf8(std::string s) {
-  for (std::size_t k = 0; k < s.size(); ++k) {
-    const auto c = static_cast<unsigned char>(s[k]);
-    if (c >= 'a' && c <= 'z') s[k] = char(c - 32);
-    if (c == 0xc3 && k + 1 < s.size()) {
-      const auto d = static_cast<unsigned char>(s[++k]);
-      if (d >= 0xa0 && d <= 0xbe && d != 0xb7) s[k] = char(d - 32);
-    }
-  }
-  return s;
+  std::string out;
+  for (std::size_t at = 0; at < s.size();) append_utf8(out, to_capital(next_utf8(s, at)));
+  return out;
 }
 
 void chop_utf8(std::string& s) {

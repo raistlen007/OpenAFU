@@ -94,7 +94,12 @@ void show(Tricorder& t, ComputerState& c, const std::vector<std::uint8_t>& db, s
   }
   if (r)
     if (auto e = library_entry(db, r->entry)) {
-      t.lines = library_lines(*e, kChars);
+      if (!language::pack.messages.empty())  // as in the library computer
+        for (std::string* s : {&e->heading, &e->text}) {
+          *s = language::pack.get(*s, "computer");
+          std::replace(s->begin(), s->end(), '\n', '\r');
+        }
+      t.lines = library_lines(*e, kChars, language::pack.letters ? t.font : nullptr, (kText.x1 - kText.x0) - 8);
       t.picture = e->picture;
     }
   if (t.picture) t.first_lines -= (int(t.picture->height) + 0x16) / 0x14;
@@ -195,14 +200,23 @@ ComputerState parse_computer_block(const std::vector<std::uint8_t>& b) {
   return c;
 }
 
-std::vector<std::string> library_lines(const LibraryEntry& e, int chars) {
+std::vector<std::string> library_lines(const LibraryEntry& e, int chars, const Font* measure, int width) {
   std::vector<std::string> out;
+  auto measured = [&](const std::string& s, std::size_t from) {
+    return line_end(s, from, [&](std::size_t a, std::size_t b) { return text_width(*measure, s.substr(a, b - a)) <= width; });
+  };
   // the heading: leading spaces and line ends skipped, cut at `chars` (back to a space)
   std::string h = e.heading;
   std::size_t p = 0;
   while (p < h.size()) {
     while (p < h.size() && (h[p] == ' ' || h[p] == '\r')) ++p;
     if (p >= h.size()) break;
+    if (measure) {
+      const std::size_t to = measured(h, p);
+      out.push_back(h.substr(p, to - p));
+      p = to;
+      continue;
+    }
     std::size_t n = 0, q = p;
     while (q < h.size()) {
       ++n;
@@ -227,6 +241,13 @@ std::vector<std::string> library_lines(const LibraryEntry& e, int chars) {
       continue;
     }
     while (p < s.size() && s[p] == ' ') ++p;
+    if (measure && p < s.size()) {
+      const std::size_t to = measured(s, p);
+      if (to > p) out.push_back(s.substr(p, to - p));
+      p = to;
+      if (p < s.size() && s[p] == '\n') ++p;
+      continue;
+    }
     std::size_t q = p;
     n = 0;
     bool no_space = true;

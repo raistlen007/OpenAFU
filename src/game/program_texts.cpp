@@ -305,6 +305,18 @@ GameText label(const std::string& context, std::string text, const std::string& 
   return {context == "action" ? "actions.po" : "interface.po", std::move(text), context, {}, "STTNG.OVL:" + context + ":" + id, {}, {}};
 }
 
+// The units of the Enterprise and of the other ships, for the templates: in Engineering and in the battle messages.
+constexpr const char* kShipUnits[] = {
+    "Dorsal fore shield", "Ventral fore shield", "Nacelle port shield", "Lateral shield", "Nacelle starboard shield", "Engineering hull shield",
+    "Dorsal aft shield", "Ventral aft shield", "Lateral sensor", "Long range sensor", "E. hull lateral sensor", "Lower platform sensor",
+    "Aft lateral sensor", "Dorsal phaser array", "Ventral phaser array", "Fore phaser array", "Aft phaser array", "Port phaser array",
+    "Starboard phaser array", "Fore torpedo", "Aft torpedo", "Main tractor", "Fore tractor", "Life support", "Engineering computer core",
+    "Port computer core", "Starboard computer core", "Port warp engine", "Starboard warp engine", "Main impulse engine", "Port impulse engine",
+    "Starboard impulse engine", "Eps power grid", "Fusion reactor", "Matter/antimatter reactor", "Fore shield", "Port shield", "Dorsal shield",
+    "Aft shield", "Starboard shield", "Ventral shield", "Short range sensor", "Forward phaser array", "aft phaser array", "Main tractor array",
+    "Computer core", "Warp engines", "Impulse engines", "Batteries", "Matter/Antimatter reactor",
+};
+
 // The Enterprise's units (0x162a28, 35) and those of the other ships (0x163f7c, 20): records of 0x9c bytes, each a
 // name of up to 32 bytes and then numbers, which are the same in every release.
 constexpr std::size_t kUnitSize = 0x9c, kUnitName = 0x20;
@@ -367,6 +379,7 @@ std::vector<GameText> program_text_list() {
   for (const char* s : language::chart_sentences()) out.push_back(label("chart", s, s));
   for (const char* s : astro::planet_texts()) out.push_back(label("chart", s, s));
   for (const char* s : kUnits) out.push_back(label("chart", s, s));
+  for (const char* s : kShipUnits) out.push_back(label("engineering", s, s));
   return out;
 }
 

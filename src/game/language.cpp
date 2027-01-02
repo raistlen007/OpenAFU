@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/language.h"
 #include "afu/font_letters.h"
+#include "afu/letters.h"
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -14,21 +15,13 @@ bool identifier(const std::string& s) {
       s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
 }
 
-// The original text layout counts bytes. Convert UTF-8 once, before measuring
-// or wrapping. Reject unrepresentable strings instead of rendering broken bytes.
-bool encode(std::string& s) {
-  std::string out;
-  for (std::size_t i = 0; i < s.size(); ++i) {
-    unsigned char c = s[i];
-    if (c == 0xc2 || c == 0xc3) {
-      if (++i == s.size() || (s[i] & 0xc0) != 0x80) return false;
-      c = (c == 0xc2 ? 0x80 : 0xc0) | (s[i] & 63);
-      if (c < 160) return false;
-    } else if (c >= 127 || (c < 32 && c != '\n' && c != '\r' && c != '\t')) return false;
-    out += char(c);
-  }
-  s = std::move(out);
-  return true;
+bool encode(Pack& p, std::string& s) {
+  const bool ok = to_game(s, p.letters.get(), p.missing.size() < 64 ? &p.missing : nullptr);
+  if (ok && !p.all_latin && has_wide(s))
+    each_letter(s, [&](const Letter& l) {
+      if (l.wide && ((l.code >= 0x100 && l.code < 0x250) || (l.code >= 0x1e00 && l.code < 0x1f00))) p.all_latin = true;
+    });
+  return ok;
 }
 
 bool quoted(std::string_view line, std::string& out) {
@@ -62,7 +55,7 @@ void read_po(Pack& p, std::istream& in) {
       if (const auto at = value.find("Language: "); at != value.npos && (at == 0 || value[at - 1] == '\n'))
         p.language = value.substr(at + 10, value.find_first_of("_-@\r\n ", at + 10) - at - 10);
     if (!skip && !id.empty() && !value.empty()) {
-      if (bad || value.size() > 4096 || !encode(id) || !encode(value)) ++p.rejected;
+      if (bad || value.size() > 4096 || !encode(p, id) || !encode(p, value)) ++p.rejected;
       else p.messages[context.empty() ? id : context + '\004' + id] = value;
     }
     context.clear();
@@ -123,6 +116,7 @@ void Pack::load(const fs::path& root, std::string text_id, std::string voice_id)
   voice_dir = directory(voice_id);
   text_dir = directory(text_id);
   if (text_dir.empty()) return;
+  letters = load_outline_fonts(text_dir / "fonts");
   for (auto name : {"dialogue.po", "interface.po", "actions.po", "captions.po"}) {
     std::ifstream in(text_dir / name);
     if (in) read_po(*this, in);
@@ -167,8 +161,34 @@ std::vector<Subtitle> Pack::subtitles(const std::string& film) const {
   if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) > 1024 * 1024 || ec) return {};
   std::ifstream in(path, std::ios::binary);
   auto list = parse_srt(std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
-  std::erase_if(list, [](Subtitle& s) { return s.text.size() > 4096 || !encode(s.text); });
+  std::erase_if(list, [&](Subtitle& s) { return s.text.size() > 4096 || !to_game(s.text, letters.get()); });
   return list;
+}
+
+bool to_game(std::string& s, const OutlineFonts* letters, std::string* missing) {
+  std::string out;
+  bool ok = true;
+  for (std::size_t at = 0; at < s.size();) {
+    const char32_t c = next_utf8(s, at);
+    if ((c >= 32 && c < 127) || c == '\n' || c == '\r' || c == '\t') out += char(c);
+    else if (c >= 0xa0 && c < 0x100) out += char(c);
+    else if (c >= 0x100 && c != 0xfffd && letters && simple_script(c) && letters->has(c)) append_wide(out, c);
+    else {
+      ok = false;
+      if (!missing) break;
+      std::string one;
+      append_utf8(one, c);
+      if (c >= 0x80 && c != 0xfffd && missing->find(one) == missing->npos) *missing += one;
+    }
+  }
+  if (ok) s = std::move(out);
+  return ok;
+}
+
+std::string to_utf8(const std::string& game) {
+  std::string out;
+  each_letter(game, [&](const Letter& l) { append_utf8(out, l.code); });
+  return out;
 }
 
 std::string action(const std::string& verb, const std::string& item,
@@ -258,6 +278,7 @@ std::optional<Font> font(std::span<const std::uint8_t> bytes) {
     }
   }
   add_accented_letters(f);
+  add_outline_letters(f, pack.letters, pack.all_latin);
   return result;
 }
 }  // namespace afu::language

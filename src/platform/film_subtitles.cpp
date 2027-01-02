@@ -36,19 +36,19 @@ void FilmSubtitles::paint(int w, int h, F put) const {
     int y = h - 14 - step * int(lines_.size());
     for (const std::string& line : lines_) {
       int x = (w - away::text_width(*font_, line)) / 2;
-      for (const char ch : line) {
-        const FontGlyph* g = font_->glyph(static_cast<unsigned char>(ch));
-        if (!g) continue;
-        for (int gy = 0; gy < font_->height; ++gy)
+      each_letter(line, [&](const Letter& l) {
+        const FontGlyph* g = font_->glyph(l);
+        if (!g) return;
+        for (int gy = 0; gy < font_->rows(*g); ++gy)
           for (int gx = 0; gx < g->width; ++gx) {
             const std::uint8_t v = g->pixels[std::size_t(gy) * g->width + std::size_t(gx)];
             if (!v) continue;
             const Rgb& c = palette_[v];
             const int level = font_->type == 0 ? 255 : std::max({int(c.r), int(c.g), int(c.b)});
-            if (level >= 64) f(x + gx, y + gy, level);
+            if (level >= 64) f(x + gx, y + g->top + gy, level);
           }
         x += g->width;
-      }
+      });
       y += step;
     }
   };

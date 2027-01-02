@@ -55,6 +55,7 @@ struct Computer {
   int text_offset = 0;   // +0x10: the first text line shown
   int visible = 16;      // +0x14: text lines that fit
   std::vector<std::string> heading, text;  // 0x56aa6
+  std::optional<Font> font;  // with a language pack that has its own font: what the lines are measured with
   int pressed = -1;      // a button held: 0..3 the arrows, 4 BRIDGE, 5 ASTROGATION, 6 TACTICAL
   int pressed_until = 0;
   bool spoke = false;    // +0x350: the computer has greeted

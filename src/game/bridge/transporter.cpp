@@ -88,7 +88,7 @@ int icon_for(Transporter& t, away::LoadedRoom& r, std::int32_t id) {  // 0x23ce6
 }
 
 std::string fit(const Font& f, std::string s) {  // 0x6a0f9: shortened until narrower than 0x96
-  while (!s.empty() && away::text_width(f, s) >= 0x96) s.pop_back();
+  while (!s.empty() && away::text_width(f, s) >= 0x96) pop_letter(s);
   return s;
 }
 

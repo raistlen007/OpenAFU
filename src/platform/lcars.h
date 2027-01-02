@@ -10,9 +10,14 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "afu/letters.h"
+#include "afu/outline_font.h"
+#include "afu/ui_text.h"
 #include "display.h"
 #include "third_party/stb_truetype.h"
 
@@ -118,13 +123,20 @@ class Font {
     cap_ = float(y1) * scale;
     return true;
   }
-  ~Font() { if (tex_) SDL_DestroyTexture(tex_); }
+  ~Font() {
+    forget_others();
+    if (tex_) SDL_DestroyTexture(tex_);
+  }
+  Font() = default;
+  Font(const Font&) = delete;
+  Font& operator=(const Font&) = delete;
   float cap() const { return cap_; }
   float size() const { return size_; }
 
   float width(const std::string& s) const {
     float x = 0, y = 0;
     for (char32_t c : decode(s)) {
+      if (const Other* o = other(c)) { x += o->advance; continue; }
       stbtt_aligned_quad q;
       stbtt_GetPackedQuad(chars(c), 1024, 1024, index(c), &x, &y, &q, 0);
     }
@@ -134,6 +146,16 @@ class Font {
   void draw(SDL_Renderer* r, const std::string& s, float x, float y, Colour c) const {
     SDL_SetTextureColorMod(tex_, c.r, c.g, c.b);
     for (char32_t ch : decode(s)) {
+      if (const Other* o = other(ch)) {
+        if (!o->tex && !o->picture.coverage.empty()) o->tex = texture(r, o->picture);
+        if (o->tex) {
+          SDL_SetTextureColorMod(o->tex, c.r, c.g, c.b);
+          const SDL_FRect dst{x + o->left, y + o->down, o->picture.width / kFiner, o->picture.height / kFiner};
+          SDL_RenderTexture(r, o->tex, nullptr, &dst);
+        }
+        x += o->advance;
+        continue;
+      }
       stbtt_aligned_quad q;
       stbtt_GetPackedQuad(chars(ch), 1024, 1024, index(ch), &x, &y, &q, 0);
       const SDL_FRect src{q.s0 * 1024, q.t0 * 1024, (q.s1 - q.s0) * 1024, (q.t1 - q.t0) * 1024};
@@ -161,10 +183,22 @@ class Font {
       }
       word.clear();
     };
-    for (char ch : text) {
-      if (ch == ' ') flush_word();
-      else if (ch == '\n') { flush_word(); lines.push_back(line); line.clear(); }
-      else word += ch;
+    char32_t before = 0;
+    for (size_t at = 0; at < text.size();) {
+      const size_t from = at;
+      const char32_t c = next_utf8(text, at);
+      if (c == ' ') flush_word();
+      else if (c == '\n') { flush_word(); lines.push_back(line); line.clear(); }
+      else {
+        // Chinese and Japanese have no spaces: a line may end between most letters
+        if (!word.empty() && may_break(before, c) && width((line.empty() ? "" : line + " ") + word + text.substr(from, at - from)) > w) {
+          flush_word();
+          lines.push_back(line);
+          line.clear();
+        }
+        word.append(text, from, at - from);
+      }
+      before = c;
     }
     flush_word();
     if (!line.empty()) lines.push_back(line);
@@ -175,17 +209,10 @@ class Font {
   static std::u32string decode(const std::string& s) {
     std::u32string out;
     for (size_t i = 0; i < s.size();) {
-      const unsigned char c = static_cast<unsigned char>(s[i]);
-      char32_t cp = '?';
-      int n = 1;
-      if (c < 0x80) cp = c;
-      else if ((c >> 5) == 6 && i + 1 < s.size()) { cp = char32_t(c & 0x1f) << 6 | (s[i + 1] & 0x3f); n = 2; }
-      else if ((c >> 4) == 14 && i + 2 < s.size()) { cp = char32_t(c & 0x0f) << 12 | char32_t(s[i + 1] & 0x3f) << 6 | (s[i + 2] & 0x3f); n = 3; }
-      else if ((c >> 3) == 30) n = 4;
+      char32_t cp = next_utf8(s, i);
       if (cp == 0x2013 || cp == 0x2014) cp = '-';
       else if (cp == 0x2018 || cp == 0x2019) cp = '\'';
       out.push_back(cp);
-      i += size_t(n);
     }
     return out;
   }
@@ -195,6 +222,66 @@ class Font {
     if (c >= 32 && c < 127) return int(c - 32);
     return '?' - 32;
   }
+
+  // Letters beyond Latin-1, one picture each, made when they are first needed: from Antonio if it has them, else from
+  // the language pack's font.
+  static constexpr float kFiner = 2;  // drawn that much larger, for windows larger than the layout
+  struct Other {
+    LetterPicture picture;
+    float left = 0, down = 0, advance = 0;
+    mutable SDL_Texture* tex = nullptr;
+  };
+  static const OutlineFonts& antonio() {
+    static const auto fonts = [] {
+      auto f = std::make_unique<OutlineFonts>();
+      f->add(std::vector<std::uint8_t>(afu_font_antonio, afu_font_antonio + afu_font_antonio_size));
+      return f;
+    }();
+    return *fonts;
+  }
+  const Other* other(char32_t c) const {
+    if (c < 0x100) return nullptr;
+    const OutlineFonts* pack = language::ui_outline();
+    if (pack != pack_) {
+      forget_others();
+      pack_ = pack;
+    }
+    auto [it, made] = others_.try_emplace(c);
+    Other& o = it->second;
+    if (made) {
+      const bool square = is_ideographic(c) || (c >= 0x3130 && c < 0x3190) || (c >= 0xac00 && c < 0xd7b0);
+      float em = size_, lower = 0;
+      const OutlineFonts* from = &antonio();
+      if (!from->has(c)) {
+        from = pack;
+        if (from && square) em = cap_ * 1.25f, lower = em * 0.38f - cap_ / 2;  // around the middle of the capitals
+        else if (from) em = cap_ / from->capital_height();
+      }
+      if (from && from->draw(c, em * kFiner, false, o.picture)) {
+        o.left = float(o.picture.left) / kFiner;
+        o.down = lower - float(o.picture.top) / kFiner;
+        o.advance = o.picture.advance / kFiner;
+      }
+    }
+    return o.advance > 0 ? &o : nullptr;  // (none: a question mark)
+  }
+  static SDL_Texture* texture(SDL_Renderer* r, const LetterPicture& p) {
+    std::vector<Uint32> rgba(p.coverage.size());
+    for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = 0x00ffffffu | Uint32(p.coverage[i]) << 24;
+    SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, p.width, p.height);
+    if (!t) return nullptr;
+    SDL_UpdateTexture(t, nullptr, rgba.data(), p.width * 4);
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+    return t;
+  }
+  void forget_others() const {
+    for (auto& [c, o] : others_) if (o.tex) SDL_DestroyTexture(o.tex);
+    others_.clear();
+  }
+  mutable std::unordered_map<char32_t, Other> others_;
+  mutable const OutlineFonts* pack_ = nullptr;
+
   SDL_Texture* tex_ = nullptr;
   stbtt_packedchar ascii_[95] = {}, latin_[96] = {};
   float size_ = 0, cap_ = 0;
