@@ -20,12 +20,76 @@
 #include "afu/script/layout.h"
 #include "afu/script/results.h"
 #include "afu/sha256.h"
+#include "afu/space/host.h"
 #include "afu/space/program.h"
+#include "afu/space/tactics.h"
 #include "afu/sprite/layers.h"
 #include "afu/away/speech.h"
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
+
+// Issue 55: maneuvers that refer to the ship's target when it has none read address 0x110, 0x12c or 0x190.
+static void test_tactics_without_target() {
+  using namespace afu::space;
+  struct Quiet : Fallback {
+    std::uint32_t call(std::uint32_t, std::initializer_list<std::uint32_t>) override { return 0; }
+  } f;
+  ArenaMem m;
+  m.map(0xf0000, 0x200000);   // the program's globals
+  m.map(0x400000, 0x10000);
+  const std::uint32_t ship = 0x401000, a = 0x402000, esp = 0x408000;
+  m.w32(m.g(0x210d9c), ship);
+  m.w32(ship + 0x15, 2u << 24);  // the player's
+  auto record = [&](std::uint32_t w0, std::uint32_t w1, std::uint32_t w2, std::uint32_t w3) {
+    m.w32(a, w0), m.w32(a + 4, w1), m.w32(a + 8, w2), m.w32(a + 0xc, w3);
+  };
+  bool stopped = false;
+  std::uint8_t met = 1;
+  auto unmet = [&](std::uint32_t fn) {
+    met = 1;
+    tactic_condition(m, f, fn, a, met, esp);
+    return met == 0;
+  };
+  try {
+    record(4, 0x7f000000, 0, 0);
+    CHECK(unmet(0x80be4));  // nearer than a very large distance
+    for (const std::uint32_t who : {0x18u, 0x1au, std::uint32_t(-0x18)}) {
+      record(0, who, 2, 0);
+      CHECK(unmet(0x809d1));  // speed
+      record(1, who, 0, 2);
+      CHECK(unmet(0x7ff9c));  // position
+      record(2, 0xb, who, 0);
+      CHECK(unmet(0x80700));  // turn rate
+      m.w8(ship + 0x1c4, 1);
+      record(1, who, 0, 10);
+      CHECK(tactic_command(m, f, 0x7ec6f, a, esp) && m.r8(ship + 0x1c4) == 0);  // go to it: nowhere to go
+      m.wf(ship + 0x12c, 5.0f);
+      CHECK(tactic_command(m, f, 0x7ea1b, a, esp) && m.rf(ship + 0x12c) == 5.0f);
+      m.wf(ship + 0x160, 7.0f);
+      record(10, 0xb, who, 0);
+      CHECK(tactic_command(m, f, 0x7efc6, a, esp) && m.rf(ship + 0x160) == 7.0f);
+      m.wf(ship + 0x190, 300.0f);
+      record(0, who, 10, 0);
+      CHECK(tactic_command(m, f, 0x7e85f, a, esp) && m.rf(ship + 0x190) == 300.0f);  // its speed
+    }
+    for (const std::uint32_t weapon : {0x10u, 0x11u}) {
+      record(weapon, 0, 0, 0);
+      CHECK(tactic_command(m, f, 0x7f653, a, esp));
+    }
+    // with a target, as before
+    const std::uint32_t enemy = 0x404000;
+    m.w32(m.g(0x210da0), enemy);
+    m.wf(enemy + 0x190, 120.0f);
+    record(0, 0x18, 10, 0);
+    CHECK(tactic_command(m, f, 0x7e85f, a, esp) && m.rf(ship + 0x190) == 120.0f);
+    m.wf(a, 0), m.w32(a, 4), m.wf(a + 4, 100.0f);
+    CHECK(!unmet(0x80be4));
+  } catch (const ArenaFault&) {
+    stopped = true;
+  }
+  CHECK(!stopped);
+}
 
 static void test_crew_recovery() {
   using namespace afu::away;
@@ -199,6 +263,7 @@ static void test_viewer_sky() {
 }
 
 int main() {
+  test_tactics_without_target();
   test_viewer_sky();
   test_combat_program();
   test_crew_recovery();
