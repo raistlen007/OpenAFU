@@ -2024,7 +2024,7 @@ struct ModelRenderer::Impl {
   }
   GLuint lattice = 0;                // the backdrops' noise
   // HDR targets
-  int hdr_w = 0, hdr_h = 0, hdr_samples = 0;
+  int hdr_w = 0, hdr_h = 0, hdr_samples = 0, hdr_asked = 0;  // hdr_samples: what the driver gave, 0 if it gave nothing
   GLuint msaa_fb = 0, msaa_colour = 0, msaa_depth = 0, resolve_fb = 0, resolve_tex = 0;
   static constexpr int kLevels = 6;
   static constexpr int kLevelsGlow = 6;
@@ -2177,15 +2177,25 @@ struct ModelRenderer::Impl {
     gl.BindVertexArray(0);
   }
 
-  bool hdr_targets(int w, int h, int samples) {
-    if (w == hdr_w && h == hdr_h && samples == hdr_samples && msaa_fb) return true;
+  // With fewer samples if the driver cannot make as many: Apple's graphics stop at 4.
+  bool hdr_targets(int w, int h, int asked) {
+    if (w == hdr_w && h == hdr_h && asked == hdr_asked) return hdr_samples > 0;
+    int samples = asked;
+    bool ok = false;
+    while (!(ok = make_hdr_targets(w, h, samples)) && samples > 1) samples /= 2;
+    hdr_w = w, hdr_h = h, hdr_asked = asked, hdr_samples = ok ? samples : 0;
+    if (ok && samples < asked) log_once("graphics: the scene is drawn with " + std::to_string(samples) + " sample(s) instead of " + std::to_string(asked));
+    return ok;
+  }
+
+  bool make_hdr_targets(int w, int h, int samples) {
     if (msaa_fb) {
       gl.DeleteFramebuffers(1, &msaa_fb); gl.DeleteRenderbuffers(1, &msaa_colour); gl.DeleteRenderbuffers(1, &msaa_depth);
       gl.DeleteFramebuffers(1, &resolve_fb); gl.DeleteTextures(1, &resolve_tex);
       for (int i = 0; i < kLevels; ++i)
         if (bloom_fb[i]) { gl.DeleteFramebuffers(1, &bloom_fb[i]); gl.DeleteTextures(1, &bloom_tex[i]); bloom_fb[i] = bloom_tex[i] = 0; }
+      msaa_fb = msaa_colour = msaa_depth = resolve_fb = resolve_tex = 0;
     }
-    hdr_w = w, hdr_h = h, hdr_samples = samples;
     gl.GenFramebuffers(1, &msaa_fb);
     gl.BindFramebuffer(GL_FRAMEBUFFER, msaa_fb);
     gl.GenRenderbuffers(1, &msaa_colour);
@@ -3132,8 +3142,8 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
   if (cover >= 1) P.mark_names.clear();
   auto mark = [&](const char* name) { if (debug.profile) P.mark(name); };
   mark("start");
-  const int samples = std::max(1, q.samples);
-  if (!P.hdr_targets(w, h, samples)) return;
+  if (!P.hdr_targets(w, h, std::max(1, q.samples))) return;
+  const int samples = P.hdr_samples;
   FrameItems items;
   gather(P, q, items, stats_, debug);
   const RenderLight* sun = nullptr;

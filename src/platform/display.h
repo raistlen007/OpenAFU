@@ -129,7 +129,7 @@ class Display {
 
   // Shows a whole picture (0x00RRGGBB, width x height), filling the 4:3 screen: the game's 640 x 480 or
   // a film's 320 x 200.
-  void present(const std::uint32_t* rgb, int width, int height);
+  void present(const std::uint32_t* rgb, int width, int height, bool in_layout = false);  // (see GlView::present)
   sprite::Layout layout() const;
   void present_layers(const sprite::Layers& layers, const std::uint32_t* palette, const std::uint32_t* rgb);
   // Shows a space combat frame (640 x 480 with the pointer); with enhanced drawing and a scene (the

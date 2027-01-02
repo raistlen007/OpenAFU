@@ -1335,8 +1335,13 @@ void GlView::draw(const uint32_t* rgb, int width, int height, const dos::GpuFram
 }
 
 namespace {
-// The 4:3 picture inside a w x h area (centred, black bars).
-void fit(int w, int h, int& x, int& y, int& pw, int& ph) {
+// The 4:3 picture inside a w x h area (centred, black bars); `compact`: where the layout with side controls has it.
+void fit(int w, int h, int& x, int& y, int& pw, int& ph, bool compact) {
+  if (compact) {
+    const auto l = sprite::Layout::fit(w, h, true, true);
+    x = l.x, y = l.y, pw = l.w, ph = l.h;
+    return;
+  }
   if (int64_t(w) * 3 > int64_t(h) * 4) {
     ph = h;
     pw = h * 4 / 3;
@@ -1390,7 +1395,7 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   if (w < 2 || h < 2) return;
-  const auto view = sprite::Layout::fit(w, h);
+  const auto view = sprite::Layout::fit(w, h, true, compact_);
   // the main viewer's scene first, on its own (it leaves the OpenGL state its own way); vx..vh: its place, from the top left
   int vx = 0, vy = 0, vw = 0, vh = 0;
   if (viewer && layers.viewer) {
@@ -1398,7 +1403,7 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
     const auto& s = layers.ship;
     const int left = (s.cols - 640) / 2;
     auto px = [&](int x) { return s ? s.edge_x(left + x) : view.x + x * view.w / 640; };
-    auto py = [&](int y) { return s ? s.edge_y(y) : view.y + y * view.h / 480; };
+    auto py = [&](int y) { return view.y + (s ? s.edge_y(y) : y * view.h / 480); };
     vx = px(o.x0), vy = py(o.y0), vw = px(o.x1) - vx, vh = py(o.y1) - vy;
     if (vw > 0 && vh > 0) {
       if (viewer_w_ != vw || viewer_h_ != vh) {
@@ -1600,11 +1605,11 @@ void GlView::end_picture() {
 }
 
 void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame,
-                     const uint32_t palette[256]) {
+                     const uint32_t palette[256], bool in_layout) {
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   int x, y, pw, ph;
-  fit(w, h, x, y, pw, ph);
+  fit(w, h, x, y, pw, ph, compact_ && in_layout);
   gl.BindFramebuffer(GL_FRAMEBUFFER, frame_target(w, h));
   draw(rgb, width, height, frame, palette, x, h - y - ph, pw, ph, w, h);
   finish_frame(h - y - ph, ph);
@@ -2539,14 +2544,14 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   int x, y, pw, ph;
-  fit(w, h, x, y, pw, ph);
+  fit(w, h, x, y, pw, ph, compact_);
   int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
   // A station whose panel wants the battle over all of it (the wide Tactical station): drawn straight into
   // a target of the panel's own size, at the window's resolution, with no scaling afterwards.
   int panel[4] = {};
   SceneMap map;
   if (station && o.full_resolution && station->ship && !station->scenes.empty() && station->scenes[0].aw > 0) {
-    const auto view = sprite::Layout::fit(w, h);
+    const auto view = sprite::Layout::fit(w, h, true, compact_);
     const auto& sv = station->ship;
     const auto& p = station->scenes[0];
     const int X0 = sv.edge_x(p.x), X1 = sv.edge_x(p.x + p.w), Y0 = view.y + sv.edge_y(p.y), Y1 = view.y + sv.edge_y(p.y + p.h);
@@ -2570,7 +2575,7 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
   }
   if (!ok) {
     if (station) return present_layers(*station,palette);
-    present(rgb, 640, 480, nullptr, palette);
+    present(rgb, 640, 480, nullptr, palette, true);
     return;
   }
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
@@ -2831,7 +2836,7 @@ void GlView::show_target(int tw, int th, const sprite::Layers* station, const ui
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   int x, y, pw, ph;
-  fit(w, h, x, y, pw, ph);
+  fit(w, h, x, y, pw, ph, compact_);
   unsigned from = target_fb_;
   if (resolve_fb_) {
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
@@ -2884,7 +2889,7 @@ void GlView::present_chart(const uint32_t* rgb, const astro::ChartScene& chart, 
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   int x, y, pw, ph;
-  fit(w, h, x, y, pw, ph);
+  fit(w, h, x, y, pw, ph, compact_);
   const bool full = o.full_resolution && !pixel_3d_;  // (the pixel look: these are drawn in the game's pixels, and so is their text)
   const int tw = full ? pw : 640, th = full ? ph : 480;
   bool ok = pw > 0 && ph > 0;
@@ -2894,7 +2899,7 @@ void GlView::present_chart(const uint32_t* rgb, const astro::ChartScene& chart, 
   }
   if (!ok) {
     if (station) return present_layers(*station,palette);
-    present(rgb, 640, 480, nullptr, palette);
+    present(rgb, 640, 480, nullptr, palette, true);
     return;
   }
   palette_key_ = palette_hash(palette);
@@ -3117,7 +3122,7 @@ void GlView::present_planet(const uint32_t* rgb, const astro::PlanetScene& plane
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   int x, y, pw, ph;
-  fit(w, h, x, y, pw, ph);
+  fit(w, h, x, y, pw, ph, compact_);
   const bool full = o.full_resolution && !pixel_3d_;  // (the pixel look: these are drawn in the game's pixels, and so is their text)
   const int tw = full ? pw : 640, th = full ? ph : 480;
   bool ok = pw > 0 && ph > 0;
@@ -3127,7 +3132,7 @@ void GlView::present_planet(const uint32_t* rgb, const astro::PlanetScene& plane
   }
   if (!ok) {
     if (station) return present_layers(*station,palette);
-    present(rgb, 640, 480, nullptr, palette);
+    present(rgb, 640, 480, nullptr, palette, true);
     return;
   }
   palette_key_ = palette_hash(palette);
@@ -3151,7 +3156,7 @@ void GlView::to_game(float wx, float wy, float& gx, float& gy) const {
   SDL_GetWindowSize(window_, &w, &h);
   int pw = 0, ph = 0;
   SDL_GetWindowSizeInPixels(window_, &pw, &ph);
-  const auto view = sprite::Layout::fit(visible_width(window_, pw), ph);
+  const auto view = sprite::Layout::fit(visible_width(window_, pw), ph, true, compact_);
   gx = w > 0 ? view.game_x(wx * float(pw) / float(w)) : 0;
   gy = h > 0 ? view.game_y(wy * float(ph) / float(h)) : 0;
 }

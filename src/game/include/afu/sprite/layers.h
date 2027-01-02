@@ -13,9 +13,20 @@ namespace afu::sprite {
 // Keep room coordinates unchanged. A left-side control has a negative x, the
 // right strip starts at 640. The same pixel rectangle drives GL and input.
 struct Layout {
+  static constexpr int kControlsPad = 100;  // the least room beside the picture for the side controls
   int x = 0, y = 0, w = 640, h = 480, pad = 0;
-  static Layout fit(int width, int height, bool wide = true) {
+  // `compact`: the side controls are on. Their smallest layout is for 16:9. Windows a little narrower than that
+  // (16:10, 3:2) get it too, as wide as the window and centred, with a thin bar above and below.
+  static Layout fit(int width, int height, bool wide = true, bool compact = false) {
     if (width < 2 || height < 2) return {};
+    if (wide && compact && std::int64_t(width) * 100 >= std::int64_t(height) * 149) {
+      const int rows = int(std::int64_t(width) * 9 / 16);
+      if (rows < height && fit(width, height).pad < kControlsPad) {
+        Layout l = fit(width, rows);
+        l.y = (height - rows) / 2;
+        return l;
+      }
+    }
     const int w = std::min(width, height * 4 / 3);
     const int h = std::min(height, width * 3 / 4);
     const int x = (width - w) / 2;
@@ -57,7 +68,7 @@ struct AwayView {
   explicit operator bool() const { return strip > 0; }
   static AwayView fit(const Layout& l) {
     const int w = l.h * 8 / 5, x = l.x - (w - l.w) / 2;
-    if (l.pad < 100 || x < 1) return {};
+    if (l.pad < Layout::kControlsPad || x < 1) return {};
     const bool wide = l.pad >= 200;
     const int panel = wide ? 220 : 64, rows = wide ? 600 : 720;
     return {x, w, std::min(x, l.h * panel / rows), l.h, panel, rows};
@@ -88,14 +99,14 @@ struct ShipView {
   bool ultra = false;
   explicit operator bool() const { return width > 0; }
   static ShipView fit(const Layout& l, bool transporter) {
-    if (l.pad < 100 || l.h < 2) return {};
+    if (l.pad < Layout::kControlsPad || l.h < 2) return {};
     const bool u = l.pad >= 200;
     const int cols = !u ? 752 : transporter ? 966 : 850;
     const int rows = !u ? 423 : transporter ? 414 : 364;
     return panel(l,cols,rows);
   }
   static ShipView panel(const Layout& l, int cols, int rows) {
-    if (l.pad < 100 || l.h < 2) return {};
+    if (l.pad < Layout::kControlsPad || l.h < 2) return {};
     const bool u = l.pad >= 200;
     const int available = 2*l.x + l.w;
     const int w = std::min(available, l.h*cols/rows);

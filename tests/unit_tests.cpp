@@ -294,6 +294,17 @@ int main() {
     CHECK(Layout::fit(1920, 1080).pad == 106 && Layout::fit(1920, 1080, false).pad == 0);
     CHECK(Layout::fit(640, 960).y == 240 && Layout::fit(640, 960).game_y(240) == 0);
     CHECK(Layout::fit(1280, 960).pad == 0 && Layout::fit(0, 0).pad == 0);
+    // Side controls on: 16:10 and 3:2 windows get the 16:9 layout, centred. Others stay as they are.
+    for (const auto& [w, h] : {std::pair{1920, 1200}, {2560, 1600}, {1280, 800}, {3456, 2234}, {2256, 1504}, {1680, 1050}, {1366, 800}}) {
+      const Layout low = Layout::fit(w, h, true, true);
+      CHECK(low.pad >= Layout::kControlsPad && low.pad < 200 && low.y > 0 && std::abs(h - low.h - 2 * low.y) <= 1);
+      CHECK(AwayView::fit(low) && ShipView::fit(low, false) && low.game_y(float(low.y)) == 0);
+      CHECK(Layout::fit(w, h).pad < Layout::kControlsPad && Layout::fit(w, h, false, true).pad == 0);
+    }
+    for (const auto& [w, h] : {std::pair{1920, 1080}, {1366, 768}, {3440, 1440}, {1280, 960}, {1280, 1024}, {640, 960}}) {
+      const Layout a = Layout::fit(w, h), b = Layout::fit(w, h, true, true);
+      CHECK(a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h && a.pad == b.pad);
+    }
     using View = afu::sprite::AwayView;
     CHECK(!View::fit(Layout::fit(640, 480)) && !View::fit(Layout::fit(1920, 1080, false)));
     const auto compact = View::fit(Layout::fit(1280, 720));

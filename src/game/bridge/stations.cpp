@@ -23,7 +23,7 @@ struct Rail {
 }  // namespace
 
 void Stations::configure(Name name, const sprite::Layout& l) {
-  if (l.pad < 100) name = None;
+  if (l.pad < sprite::Layout::kControlsPad) name = None;
   bool u = l.pad >= 200;
   if (name != active || u != view.ultra) {
     slices_.clear();

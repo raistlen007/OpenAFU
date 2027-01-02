@@ -84,7 +84,8 @@ class GlView {
 
   // Draws one picture and shows it. rgb: the game's screen (0xAARRGGBB, width x height, stretched
   // to 4:3); frame: the 3D to draw over it, or null; palette: the game's colours.
-  void present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame, const uint32_t palette[256]);
+  // `in_layout`: at the place the pointer's layout gives it, not as large as the window allows.
+  void present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame, const uint32_t palette[256], bool in_layout = false);
   // The same picture into an image of out_w x out_h pixels (for tests).
   bool capture(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame, const uint32_t palette[256],
                int out_w, int out_h, std::vector<uint32_t>& out);
@@ -118,6 +119,7 @@ class GlView {
   void set_overlay(const uint32_t* argb, int width, int height);
   // upscaling: 0 off, 1 Lanczos, 2 xBR, for the 2D pictures. crt: 0 off, 1 soft, 2 strong, over the
   // finished picture (OpenAFU's own menus stay clear of it).
+  void set_compact(bool on) { compact_ = on; }  // side controls on: see sprite::Layout::fit
   void set_filters(int upscaling, int crt) { upscaling_ = upscaling; crt_ = crt; }
   // The new transporter's light in steps of the game's own pixels.
   void set_pixel_effects(bool on) { pixel_effects_ = on; }
@@ -135,6 +137,7 @@ class GlView {
   int upscaling_ = 0, crt_ = 0;
   bool pixel_effects_ = false, pixel_3d_ = false;
   PixelLook pixels_;
+  bool compact_ = false;
   unsigned crt_prog_ = 0, frame_fb_ = 0, frame_tex_ = 0;
   int frame_w_ = 0, frame_h_ = 0;
   // Where the window's w x h picture is drawn: the window (0), or a texture the CRT screen is made from.

@@ -3057,7 +3057,7 @@ static int session(int argc, char** argv) {
   };
   auto wide_stations = [&] {
     return ship && art && number_font && g.display.enhanced() && g.graphics.wide_canvas &&
-           g.graphics.side_controls && !ending && !end_room.on && layout.pad >= 100;
+           g.graphics.side_controls && !ending && !end_room.on && layout.pad >= afu::sprite::Layout::kControlsPad;
   };
   auto configure_station = [&] {
     auto name = Stations::None;
@@ -5489,7 +5489,7 @@ static int session(int argc, char** argv) {
     } else if (layered) {
       g.display.present_layers(layers, colours.data(), rgb.data());
     } else {
-      g.display.present(rgb.data(), 640, 480);
+      g.display.present(rgb.data(), 640, 480, true);
     }
     chart_shown = planet_shown = false;
     SDL_Delay(5);
