@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New under **Enhancements → Display**: **Pixel-Style 3D** draws all the new 3D in the game's own 640 x 480 pixels: space combat, the new cutscenes, the viewscreen and the star maps. It then blends in with the original artwork, as **Pixel-Style Effects** already does for the transporter. Panels and subtitles stay as they are. Off by default.
 - Finished missions unlock the next warp sequence again, up to all five, as in the original. Beaming back to the ship had lost the unlock. It now also survives saving and loading before the next warp. A game already under way gets its next one with the next mission that gives one.
 - The warp sequences vary again after loading a save or beaming up. Until now the first jump to warp after that nearly always showed the same one, whatever was unlocked, because every load started the game's chance numbers from the same point. This goes for the other things the game leaves to chance too.
 - The launcher also takes CD images made by Nero (`.nrg`), for the game itself and for **Install Language Pack**, and finds them in a folder you pick.

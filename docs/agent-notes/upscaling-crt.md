@@ -33,4 +33,13 @@ With `crt` on, `frame_target` gives a window-sized texture to draw into instead 
 
 ## Pixel-style effects
 
-`pixeleffects=on` (off by default) draws the new transporter's light in the game's own pixels, like ST25 Refit's switch of the same name. `beamLight` in `kLayersFs` averages `energize` over 3 x 3 points of the game pixel, found through `roomAt` and `roomStep`, so it lines up with the room in every layout. The figure and its fade keep their own detail. For the 3D, **3D Resolution** at 640 x 480 is the matching setting.
+`pixeleffects=on` (off by default) draws the new transporter's light in the game's own pixels, like ST25 Refit's switch of the same name. `beamLight` in `kLayersFs` averages `energize` over 3 x 3 points of the game pixel, found through `roomAt` and `roomStep`, so it lines up with the room in every layout. The figure and its fade keep their own detail.
+
+`pixel3d=on` (off by default) does the same for all 3D. `PixelLook` (`pixel_look.cpp`) averages a finished picture over each game pixel (`PixelGrid`) and puts it back as squares, so the anti-aliasing and every effect stay in. It averages light (squares of the stored colours), or the stars would fade away. Where it runs:
+
+- Films and stills: `Cinematics`, after the scene and its lettering, before the subtitles. The pixels are those of the 4:3 screen and go on to the sides.
+- Combat and Tactical: `GlView::draw_scene`, in each view, before the game's panels, text and pointer.
+- The main viewer: `GlView::present_layers`, on the grid of the bridge's picture.
+- Star charts and the turning planet: simply drawn at 640 x 480, since their lettering is part of the chart.
+
+Passages that show the original film and the away missions' sprites are left alone. `openafu-cutscenes --pixels` shows it without the game.

@@ -1410,6 +1410,7 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
         gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, viewer_tex_, 0);
       }
       viewer(viewer_fb_, vw, vh);
+      if (pixel_3d_) pixels_.apply(viewer_fb_, vh, 0, 0, vw, vh, {0, 0, double(vw) / (o.x1 - o.x0), double(vh) / (o.y1 - o.y0)});
       gl.Disable(GL_CULL_FACE);
       gl.DepthMask(GL_TRUE);
       gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -2407,6 +2408,16 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
 
   if (o.glow && !target_glow_) glow(f, w, h);
 
+  if (pixel_3d_) {
+    for (const space::CapturedView& v : f.views) {
+      int box[4];
+      scene_view_box(v, w, h, box);
+      pixels_.apply(target_fb_, h, box[0], box[1], box[2], box[3], {M.ox, M.oy, M.sx, M.sy});
+    }
+    gl.Viewport(0, 0, w, h);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  }
+
   // What the game drew over the 3D (its panels, text, the pointer).
   over_rgb_.resize(kPixels);
   for (std::size_t i = 0; i < kPixels; ++i) over_rgb_[i] = f.over[i] ? (rgb[i] | 0xff000000u) : 0u;
@@ -2836,7 +2847,7 @@ void GlView::show_target(int tw, int th, const sprite::Layers* station, const ui
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
   if (station) return present_layers(*station,palette,from,tw,th);
-  gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, tw == pw ? GL_NEAREST : GL_LINEAR);
+  gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, tw == pw || pixel_3d_ ? GL_NEAREST : GL_LINEAR);
   finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
   swap("the star map");
@@ -2874,7 +2885,8 @@ void GlView::present_chart(const uint32_t* rgb, const astro::ChartScene& chart, 
   drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
-  const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
+  const bool full = o.full_resolution && !pixel_3d_;  // (the pixel look: these are drawn in the game's pixels, and so is their text)
+  const int tw = full ? pw : 640, th = full ? ph : 480;
   bool ok = pw > 0 && ph > 0;
   if (ok) {
     int samples = std::max(1, o.samples);
@@ -3106,7 +3118,8 @@ void GlView::present_planet(const uint32_t* rgb, const astro::PlanetScene& plane
   drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
-  const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
+  const bool full = o.full_resolution && !pixel_3d_;  // (the pixel look: these are drawn in the game's pixels, and so is their text)
+  const int tw = full ? pw : 640, th = full ? ph : 480;
   bool ok = pw > 0 && ph > 0;
   if (ok) {
     int samples = std::max(1, o.samples);

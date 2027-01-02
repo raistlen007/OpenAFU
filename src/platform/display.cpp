@@ -45,7 +45,7 @@ void ask_for_gl33() {
 
 namespace {
 const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
-                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=", "pixeleffects=",
+                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=", "pixeleffects=", "pixel3d=",
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
@@ -88,6 +88,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "crt=")) crt = choice(value_of(line, "crt="), kCrt);
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
   else if (starts_with(line, "pixeleffects=")) pixel_effects = on("pixeleffects=");
+  else if (starts_with(line, "pixel3d=")) pixel_3d = on("pixel3d=");
   else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
   else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
@@ -171,6 +172,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("widecanvas=", wide_canvas, d.wide_canvas);
   onoff("tngtransporter=", tng_transporter, d.tng_transporter);
   onoff("pixeleffects=", pixel_effects, d.pixel_effects);
+  onoff("pixel3d=", pixel_3d, d.pixel_3d);
   onoff("spritescaling=", sprite_scaling, d.sprite_scaling);
   onoff("sidecontrols=", side_controls, d.side_controls);
   onoff("hidepanels=", hide_panels, d.hide_panels);
@@ -1157,6 +1159,7 @@ void Display::set_settings(const GraphicsSettings& s) {
 void Display::set_filters() {
   if (gl_) gl_->set_filters(check_report_ ? 0 : settings_.upscaling, check_report_ ? 0 : settings_.crt);
   if (gl_) gl_->set_pixel_effects(settings_.pixel_effects);
+  if (gl_) gl_->set_pixel_3d(settings_.pixel_3d && !check_report_);
 }
 
 void Display::set_check(std::function<void(const std::string&)> report) {
@@ -1245,6 +1248,7 @@ bool Display::show_still(const std::string& name, double t) {
   Cinematics::Options o;
   o.texture_cap = settings_.model_textures;
   o.max_lines = settings_.scene_lines;
+  o.pixels = settings_.pixel_3d;
   return cinematics_->still(name, t, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [this] {
     if (!save_next_.empty()) gl_->keep_next();
     gl_->end_picture();
@@ -1261,6 +1265,7 @@ bool Display::prepare_film(const std::string& film) {
   Cinematics::Options o;
   o.texture_cap = settings_.model_textures;
   o.max_lines = settings_.scene_lines;
+  o.pixels = settings_.pixel_3d;
   o.samples = settings_.antialiasing;
   return cinematics_->prepare(film, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [] {}, {}}, o);
 }
@@ -1280,6 +1285,7 @@ FilmResult Display::play_cinematic(const std::string& film, const std::vector<st
   Cinematics::Options o;
   o.texture_cap = settings_.model_textures;
   o.max_lines = settings_.scene_lines;
+  o.pixels = settings_.pixel_3d;
   o.samples = settings_.antialiasing;
   const char* shots = SDL_getenv("AFU_SCENESHOTS");  // tests: every picture as prefix_<n>.bmp (the first two come before the clock starts)
   int shown = 0;

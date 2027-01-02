@@ -42,6 +42,9 @@ int main() {
   CHECK(!s.pixel_effects && s.read_line("pixeleffects=on") && s.pixel_effects && has(s, "pixeleffects=on"));
   s.reset_enhancements();
   CHECK(!s.pixel_effects);
+  CHECK(!s.pixel_3d && s.read_line("pixel3d=on") && s.pixel_3d && has(s, "pixel3d=on"));
+  s.reset_enhancements();
+  CHECK(!s.pixel_3d);
   CHECK(!s.hide_panels && s.read_line("hidepanels=on") && s.hide_panels && has(s, "hidepanels=on"));
   CHECK(GraphicsSettings::is_setting("hidepanels=on"));
   s.reset_enhancements();
