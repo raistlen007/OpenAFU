@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.5-alpha
 
 - Language packs can now be in Chinese, Japanese, Korean, Russian, Polish and most other languages written from left to right. The pack brings a TrueType or OpenType font, and OpenAFU uses it for conversations, menus, consoles, Tactical, film subtitles and the launcher. The [translator guide](assets/languages/README.md) says how. Scripts written from right to left, and Hindi and Thai, are not supported yet.
 - New under **Enhancements → Display**: **Pixel-Style 3D** draws all the new 3D in the game's own 640 x 480 pixels: space combat, the new cutscenes, the viewscreen and the star maps. It then blends in with the original artwork, as **Pixel-Style Effects** already does for the transporter. Panels and subtitles stay as they are. Off by default.
