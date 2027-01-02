@@ -83,6 +83,8 @@ Both are under **Enhancements → Display** and are off by default. You can comb
 
 **Enhancements → Display → TNG Transporter** starts standard beam-ins and beam-outs with descending shafts of light. A silver shimmer follows each silhouette as the sprite fades in or out. The switch defaults to on in Enhanced mode. Turn it off to restore the pixel dissolve. Classic mode and Chodak transports keep their original effects.
 
+**Enhancements → Gameplay → Transporter Sounds** plays the sounds of beaming out and beaming in as in the TV series. The original game has the two swapped. The switch is on by default in Enhanced mode; Classic mode keeps the original's order.
+
 **Enhancements → Display → Sprite Scaling** keeps distant characters and objects sharp. Enhanced mode draws from the full sprite at the size it appears on your monitor. When several source pixels fit inside a single screen pixel, their colours are averaged. This works in 4:3, widescreen and ultrawide. Turn it off for the original scaling.
 
 With Wide Canvas and **Side Controls** on, the room fills the height of a widescreen window. Click a portrait on the left to select a crew member or press **Space** to cycle through the team. The action buttons, computer and communicator are below the portraits. The phaser settings appear on the left at 16:9 and below the inventory on ultrawide displays.
@@ -136,6 +138,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `sidecontrols=on` or `off` | Move away mission controls to the sides on wide displays. Requires Wide Canvas. |
 | `hidepanels=on` or `off` | Away missions show the side panels only while the pointer is beside the room. Requires Side Controls. Off by default. |
 | `tngtransporter=on` or `off` | Smooth fades and procedural transporter light in Enhanced mode. On by default. |
+| `transportersounds=on` or `off` | Enhanced mode plays the sounds of beaming out and in the right way round, as in the TV series. Off: swapped, as in the original game. On by default. |
 | `spritescaling=on` or `off` | Draw scaled away mission sprites directly from the original artwork at display resolution. Enabled by default in Enhanced mode. |
 | `upscaling=off`, `lanczos` or `xbr` | Enhanced: how rooms, characters, panels, dialogue and films are enlarged. Off by default. |
 | `crt=off`, `soft` or `strong` | Enhanced: the picture as on a tube monitor. Off by default. |
