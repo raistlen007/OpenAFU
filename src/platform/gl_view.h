@@ -19,6 +19,7 @@
 #include "afu/dos/scene3d.h"
 #include "afu/sprite/layers.h"
 #include "afu/space/gpu_capture.h"
+#include "pixel_look.h"
 #include "tactical_models.h"
 
 namespace afu::astro {
@@ -122,6 +123,8 @@ class GlView {
   void set_filters(int upscaling, int crt) { upscaling_ = upscaling; crt_ = crt; }
   // The new transporter's light in steps of the game's own pixels.
   void set_pixel_effects(bool on) { pixel_effects_ = on; }
+  // The 3D in the game's own pixels (PixelLook): combat, the main viewer's scene (viewer draws it smooth), the charts and the planet.
+  void set_pixel_3d(bool on) { pixel_3d_ = on; }
   // A picture drawn by someone else over the whole window (the cutscenes made anew): the framebuffer to draw
   // into, bound and black, and its size; end_picture shows it (through the CRT screen, if that is on).
   unsigned begin_picture(int& w, int& h);
@@ -132,8 +135,9 @@ class GlView {
 
  private:
   int upscaling_ = 0, crt_ = 0;
+  bool pixel_effects_ = false, pixel_3d_ = false;
+  PixelLook pixels_;
   bool compact_ = false;
-  bool pixel_effects_ = false;
   unsigned crt_prog_ = 0, frame_fb_ = 0, frame_tex_ = 0;
   int frame_w_ = 0, frame_h_ = 0;
   // Where the window's w x h picture is drawn: the window (0), or a texture the CRT screen is made from.

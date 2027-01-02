@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New under **Enhancements → Display**: **Pixel-Style 3D** draws all the new 3D in the game's own 640 x 480 pixels: space combat, the new cutscenes, the viewscreen and the star maps. It then blends in with the original artwork, as **Pixel-Style Effects** already does for the transporter. Panels and subtitles stay as they are. Off by default.
 - 16:10 and 3:2 screens, such as many laptops and MacBooks, get the wide bridge, ship stations and away missions too. Until now OpenAFU only showed them from about 16:9 and kept the original's bottom panel there, whatever **Wide Canvas** and **Side Controls** said. The picture is as wide as the screen, with a thin black bar above and below.
 - **New Cutscenes** no longer stay black with **Smooth Edges** at 8X on graphics that cannot do 8X, such as those of Apple's Macs. The films are then drawn with 4X, as space combat already was.
 - Space combat no longer stops with "memory 00000110 outside the arena" (or 0000012c, 00000190) when a tactical maneuver refers to the enemy ship and there is none, for example after the last one is destroyed. The maneuver then waits instead.

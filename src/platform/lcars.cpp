@@ -36,6 +36,10 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->pixel_effects = !g->pixel_effects; },
        "The new transporter's light is drawn in the game's own 640 x 480 pixels, so it blends in with the original artwork.",
        [g] { return g->enhanced && g->tng_transporter; }},
+      {"GENERAL", "PIXEL-STYLE 3D", [g] { return std::string(g->pixel_3d ? "ON" : "OFF"); },
+       [g] { g->pixel_3d = !g->pixel_3d; },
+       "Space combat, the new cutscenes, the viewscreen and the star maps are drawn in the game's own 640 x 480 pixels, "
+       "so the new 3D blends in with the original artwork."},
       {"GENERAL", "UPSCALING", [g] { return std::string(g->upscaling == 1 ? "LANCZOS" : g->upscaling == 2 ? "XBR" : "OFF"); },
        [g] { g->upscaling = (g->upscaling + 1) % 3; },
        "How rooms, panels, dialogue and films are enlarged. Lanczos: smooth and natural. xBR: clean curves instead of "
