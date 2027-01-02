@@ -176,6 +176,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `smoothframes=on` or `off` | Not in the original: space combat drawn at the screen's refresh rate, ships and camera gliding between the game's 20 steps a second (the picture is 50 ms behind) |
 | `newstars=on` or `off` | Not in the original: space combat's stars made by OpenAFU, a whole sky that turns with the view and lights the new ship models (off: the game's own stars) |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
+| `text=on` or `off`, `difficulty=0`, `1` or `2`, `effectsvolume=` and `musicvolume=0` to `32767` | The pause menu's settings, written when it closes |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |
 

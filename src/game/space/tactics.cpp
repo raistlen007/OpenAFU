@@ -67,6 +67,10 @@ std::uint32_t subject_base(Mem& m, std::uint32_t subject, std::uint32_t field, b
   known = false;
   return 0;
 }
+// The subject is the ship's target and it has none: every enemy gone, or none picked yet. The original
+// then read the first bytes of the computer's memory as if a ship were there. Here commands do nothing
+// and conditions are not met.
+bool no_target(Mem& m, std::uint32_t subject) { return (subject == 0x18 || subject == 0x1a) && m.r32(m.g(0x210da0)) == 0; }
 std::uint32_t magnitude(std::uint32_t v) { return std::int32_t(v) > 0 ? v : std::uint32_t(-std::int32_t(v)); }
 
 // 0x7ea1b (position +0x12c, prints 0xfa476..) and 0x7ec6f (the point to go to +0x1b8, prints
@@ -81,6 +85,10 @@ void vector_command(Mem& m, Fallback& fb, std::uint32_t a, bool waypoint) {
     print({m.g(waypoint ? 0xfa565 : 0xfa4b7), std::uint32_t(b), std::uint32_t(b >> 32)});
   }
   const std::uint32_t ship = turn_ship(m);
+  if (no_target(m, magnitude(m.r32(a + 4)))) {
+    if (waypoint) m.w8(ship + 0x1c4, 0);  // nowhere to go, as with a target that is cloaked
+    return;
+  }
   if (waypoint) m.w8(ship + 0x1c4, 1);
   const std::uint32_t base = ship + (waypoint ? 0x1b8 : 0x12c);
   const bool negative = std::int32_t(m.r32(a + 4)) < 0;
@@ -142,6 +150,7 @@ void turn_command(Mem& m, Fallback& fb, std::uint32_t a) {
     print({m.g(0xfa625), m.r32(a + 4)});
     print({m.g(0xfa63d), m.r32(a + 0xc)});
   }
+  if (no_target(m, magnitude(m.r32(a + 8)))) return;
   const std::uint32_t base = turn_ship(m) + 0x160;
   const bool negative = std::int32_t(m.r32(a + 8)) < 0;
   std::int32_t v = 0;
@@ -257,6 +266,7 @@ std::uint8_t position_condition(Mem& m, Fallback& fb, std::uint32_t a) {
     const std::uint64_t b = double_bits(m.rf(a + 8));
     print({m.g(0xfad03), std::uint32_t(b), std::uint32_t(b >> 32)});
   }
+  if (no_target(m, magnitude(m.r32(a + 4)))) return 0;
   const std::uint32_t base = turn_ship(m) + 0x12c;
   const bool negative = std::int32_t(m.r32(a + 4)) < 0;
   float v = 0.0f;
@@ -292,6 +302,7 @@ std::uint8_t turn_condition(Mem& m, Fallback& fb, std::uint32_t a) {
     print({m.g(0xfae4b), m.r32(a + 4)});
     print({m.g(0xfae5e), m.r32(a + 0xc)});
   }
+  if (no_target(m, magnitude(m.r32(a + 8)))) return 0;
   const std::uint32_t base = turn_ship(m) + 0x150;
   const bool negative = std::int32_t(m.r32(a + 8)) < 0;
   std::int32_t v = 0;
@@ -327,6 +338,7 @@ std::uint8_t speed_condition(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_
     print({m.g(0xfaf1b)});
     print({m.g(0xfaf2f), m.g(0x165fa4) + m.r32(a + 8) * 0x18, m.r32(a)});
   }
+  if (no_target(m, magnitude(m.r32(a + 4)))) return 0;
   const bool negative = std::int32_t(m.r32(a + 4)) < 0;
   std::int32_t v = std::int32_t(m.r32(esp - 0x18));  // its -8: uninitialised, kept for an unknown subject
   const std::uint32_t u = magnitude(m.r32(a + 4));
@@ -356,6 +368,7 @@ std::uint8_t range_condition(Mem& m, Fallback& fb, std::uint32_t a) {
     const std::uint64_t b = double_bits(m.rf(a + 4));
     print({m.g(0xfafd5), std::uint32_t(b), std::uint32_t(b >> 32)});
   }
+  if (no_target(m, 0x18)) return 0;
   const std::uint32_t op = m.r32(a);
   if (op < 1 || op > 5) {
     print({m.g(0xfafee)});
@@ -442,6 +455,7 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
       }
       const std::int32_t what = std::int32_t(m.r32(a + 4));
       const std::uint32_t u = what > 0 ? std::uint32_t(what) : std::uint32_t(-what);
+      if (no_target(m, u)) return true;
       std::int32_t s = std::int32_t(m.r32(esp - 0x18));  // as the frame held it after an unknown subject
       auto chop = [](float f) { return std::int32_t(std::trunc(double(f))); };  // 0xb6dca, fistp
       if (u == 0)
@@ -479,6 +493,7 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
         print({m.g(0xfa85c)});
         print({m.g(0xfa86b), m.r32(a)});
       }
+      if (no_target(m, 0x18)) return true;
       if ((std::int32_t(m.r32(turn_ship(m) + 0x15)) >> 24) == 2 && (m.r8(m.r32(m.g(0x210da0)) + 0x2b) & 8)) return true;
       if (m.r32(a) == 0x10)
         fire_phasers(m, fb, turn_ship(m), esp - 0x10 - 8 - 4 - 4);  // 0x8743d

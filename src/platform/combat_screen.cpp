@@ -172,10 +172,16 @@ class CombatSession::Services final : public afu::space::CombatServices {
     s_.has_pending_scene_ = false;
     if (s_.has_scene_) {
       s_.scene_ = std::move(s_.pending_scene_);
+      s_.battle_over_ = s_.scene_.over;
       for (std::size_t i = 0; i < frame_.size(); ++i)
         if (frame_[i] != pixels[i]) s_.scene_.over[i] = 1;
     }
     s_.battle_frame_ = battle;
+    s_.box_open_ = false;
+    if (battle) {
+      s_.battle_.assign(pixels, pixels + 640 * 480);
+      if (!s_.has_scene_) s_.battle_over_.clear();
+    }
     if (s_.host_ && s_.host_->background != s_.background_) {  // what the screen shows (in the log)
       s_.background_ = s_.host_->background;
       if (s_.io_.log) s_.io_.log("combat: screen picture " + s_.background_);
@@ -188,6 +194,26 @@ class CombatSession::Services final : public afu::space::CombatServices {
     s_.has_pending_scene_ = true;
   }
   void present_wait(const std::uint8_t* pixels, const std::uint8_t* palette) override { show_frame(pixels, palette, false); }
+  void present_box(const std::uint8_t* pixels, const std::uint8_t* palette, int x0, int y0, int x1, int y1) override {
+    if (s_.battle_.size() != 640 * 480) return present_wait(pixels, palette);
+    s_.box_pixels_.assign(pixels, pixels + 640 * 480);
+    s_.box_[0] = x0, s_.box_[1] = y0, s_.box_[2] = x1, s_.box_[3] = y1;
+    // The wide station is drawn from the battle's last frame and the box put over it (draw_box). Otherwise the
+    // box and the pointer are part of the frame, over its 3D.
+    frame_ = s_.wide ? s_.battle_ : s_.box_pixels_;
+    if (s_.wide) s_.indexed_ = frame_;
+    else draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);
+    s_.has_scene_ = s_.battle_over_.size() == frame_.size();
+    if (s_.has_scene_) s_.scene_.over = s_.battle_over_;
+    for (int y = 0; y < 480; ++y)
+      for (int x = 0; x < 640; ++x) {
+        const std::size_t i = std::size_t(y * 640 + x);
+        s_.rgb_[i] = s_.palette_[frame_[i]];
+        if (s_.has_scene_ && !s_.wide && ((x >= x0 && x <= x1 && y >= y0 && y <= y1) || frame_[i] != s_.battle_[i])) s_.scene_.over[i] = 1;
+      }
+    s_.battle_frame_ = s_.box_open_ = true;
+    s_.yield(Wait::Frame);
+  }
   // the original's debug lines (its monochrome screen): in the log only when AFU_MONO is set
   void mono(const std::string& text) override {
     static const bool on = SDL_getenv("AFU_MONO") != nullptr;
@@ -429,6 +455,11 @@ void CombatSession::pointer(afu::sprite::Canvas& c,int x,int y) const {
 }
 void CombatSession::pointer(afu::sprite::Canvas& c) const { pointer(c, mouse_.x, mouse_.y); }
 
+void CombatSession::draw_box(afu::sprite::Canvas& c) const {
+  for (int y = box_[1]; y <= box_[3]; ++y)
+    for (int x = box_[0]; x <= box_[2]; ++x) c.put(x, y, box_pixels_[std::size_t(y * 640 + x)]);
+}
+
 int CombatSession::station_page() const {
   const auto screen = arena_->r32(arena_->g(0x1896a4));
   return int(arena_->r32(arena_->g(0x210e18))) | (screen && !arena_->r8(screen+0x74) ? 8 : 0);
@@ -460,7 +491,7 @@ void CombatSession::event(const SDL_Event& e) {
     }
     case SDL_EVENT_KEY_DOWN: {
       const std::uint8_t scan = scan_code(e.key.scancode);
-      if (scan == 0) break;
+      if (scan == 0 || (scan == 1 && e.key.repeat)) break;  // (Esc held down opens or closes the quit box once)
       std::uint32_t shift = 0;
       if (e.key.mod & SDL_KMOD_RSHIFT) shift |= 1;
       if (e.key.mod & SDL_KMOD_LSHIFT) shift |= 2;

@@ -19,3 +19,5 @@ Test build: `OpenAFU\OpenAFU-test-2026-12-07\openafu.exe` (same ini and saves as
 ## Added later on 2026-12-07 (after the maintainer's first test)
 - DELEGATE slider: set at the start when `[P] == 0` (as the original, 0x6b8c6); `0x16642c` is left as loaded (-1) so the difficulty logic sets P+0x75.
 - Encounter number: the script's combat requests (kinds 0xa/0xb/0x10/0x11) put the encounter number in `host.ship->encounter` (0x167f8c) before combat starts, so the enemy spawns. Unverified end to end; see HANDOFF-combat-bugs.md for the bugs the maintainer found afterwards.
+- **Quit box (Esc, 0x978e4)**: shown with `CombatServices::present_box`, not `present_wait`, so the battle's last picture stays (wide station and 3D) with the box over it. The key that closes the box is still in the key record 0x20fb7c; it is read until empty, or flight_keys opens the box again.
+- **No target** (ship +0x548 is 0): the original's maneuvers read the computer's first bytes; the arena has nothing there and stopped the battle (issue 55). In `tactics.cpp` such commands do nothing and such conditions are not met.
