@@ -4,6 +4,9 @@
 
 - 16:10 and 3:2 screens, such as many laptops and MacBooks, get the wide bridge, ship stations and away missions too. Until now OpenAFU only showed them from about 16:9 and kept the original's bottom panel there, whatever **Wide Canvas** and **Side Controls** said. The picture is as wide as the screen, with a thin black bar above and below.
 - **New Cutscenes** no longer stay black with **Smooth Edges** at 8X on graphics that cannot do 8X, such as those of Apple's Macs. The films are then drawn with 4X, as space combat already was.
+- Space combat no longer stops with "memory 00000110 outside the arena" (or 0000012c, 00000190) when a tactical maneuver refers to the enemy ship and there is none, for example after the last one is destroyed. The maneuver then waits instead.
+- The pause menu's text, difficulty and sound levels are remembered when OpenAFU starts again, as in the original. Until now they went back to text on, the easiest level and full volume.
+- Escape closes the pause box in space combat again, and the picture stays as wide as the battle's while the box is open. Until now the box opened again at once, and the picture changed to 4:3.
 - Finished missions unlock the next warp sequence again, up to all five, as in the original. Beaming back to the ship had lost the unlock. It now also survives saving and loading before the next warp. A game already under way gets its next one with the next mission that gives one.
 - The warp sequences vary again after loading a save or beaming up. Until now the first jump to warp after that nearly always showed the same one, whatever was unlocked, because every load started the game's chance numbers from the same point. This goes for the other things the game leaves to chance too.
 - The launcher also takes CD images made by Nero (`.nrg`), for the game itself and for **Install Language Pack**, and finds them in a folder you pick.

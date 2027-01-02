@@ -120,6 +120,11 @@ class CombatServices {
   virtual void scene(CapturedFrame&& frame) { (void)frame; }
   // Re-showing the current frame while waiting (quit box, fades: show_again).
   virtual void present_wait(const std::uint8_t* pixels, const std::uint8_t* palette) { present(pixels, palette); }
+  // The quit box (pixels x0..x1 and y0..y1 of the frame, inclusive) over the battle, which stands still under it.
+  virtual void present_box(const std::uint8_t* pixels, const std::uint8_t* palette, int x0, int y0, int x1, int y1) {
+    (void)x0, (void)y0, (void)x1, (void)y1;
+    present_wait(pixels, palette);
+  }
   // Debug text the original printed on its monochrome screen.
   virtual void mono(const std::string& text) { (void)text; }
   // Milliseconds since the battle began (the game clock 0x159554 follows it: 72.8 Hz, by 4).

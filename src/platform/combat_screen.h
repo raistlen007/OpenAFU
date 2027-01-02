@@ -86,6 +86,10 @@ class CombatSession {
 
   const std::vector<std::uint32_t>& frame() const { return rgb_; }  // 640×480 XRGB
   bool battle_frame() const { return battle_frame_; }
+  // The quit box is open: the battle stands still, and the mouse belongs to the box. With `wide`, frame(), scene()
+  // and indexed() stay the battle's last, and draw_box puts the box over it.
+  bool box() const { return box_open_; }
+  void draw_box(afu::sprite::Canvas& c) const;
   const std::string& background() const { return background_; }  // the screen's full-screen picture (lower case)
   // The Tactical console is on the screen (spc00a.pic behind it). Not while the game shows another
   // full-screen picture: the bridge viewer as the ship goes to warp (cheap.pic), engineering, the library.
@@ -124,7 +128,9 @@ class CombatSession {
   SDL_Mutex* mutex_ = nullptr;
   SDL_Condition* cond_ = nullptr;
   std::string background_;
-  bool combat_turn_ = false, finished_ = false, stopping_ = false, quit_ = false, battle_frame_ = true;
+  bool combat_turn_ = false, finished_ = false, stopping_ = false, quit_ = false, battle_frame_ = true, box_open_ = false;
+  std::vector<std::uint8_t> battle_, box_pixels_, battle_over_;  // the battle's last frame; the frame with the box
+  int box_[4] = {};  // x0, y0, x1, y1 (inclusive)
   Wait waiting_ = Wait::Frame;
   std::uint32_t answer_ = 0;
   int room_ = -1;

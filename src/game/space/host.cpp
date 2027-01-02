@@ -1000,7 +1000,13 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       call(0x345ba, {0x6a, 0x123, 0x133, 0x14b});
       call(0x329bc, {0x1b3, 0x137, m_.r32(pics + 0xc)});
       call(0x345ba, {0x178, 0x123, 0x1ee, 0x14b});
-      call(0x2769f, {});
+      auto show_box = [&] {
+        shown_.resize(640 * 480);
+        m_.read(m_.r32(m_.g(0x10534c)), shown_.data(), shown_.size());
+        services_.present_box(shown_.data(), dac_, 0x6e, 0x38, 0x211, 0x157);
+        tick();
+      };
+      show_box();
       while (m_.r32(call(0x28429, {})) != 0) {}  // the key let go
       const std::uint32_t mouse = scratch(0x30);
       call(0x27af4, {mouse});
@@ -1012,7 +1018,7 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
           auto lit = [&](std::uint32_t picture, std::uint32_t px, std::uint32_t x0, std::uint32_t x1) {
             call(0x329bc, {px, 0x137, m_.r32(pics + picture)});
             call(0x345ba, {x0, 0x123, x1, 0x14b});
-            call(0x2769f, {});
+            show_box();
           };
           if (x < 0x6e || x > 0x212 || y < 0x38 || y > 0x158) {  // outside the box: no
             lit(0x10, 0x1b3, 0x178, 0x1ee);
@@ -1030,11 +1036,14 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
             yes = 0;
           }
           const std::uint32_t until = m_.r32(m_.g(0x159554)) + 0x91;
-          while (std::int32_t(m_.r32(m_.g(0x159554))) < std::int32_t(until)) show_again();
+          while (std::int32_t(m_.r32(m_.g(0x159554))) < std::int32_t(until)) show_box();
         }
         call(0x756a4, {});
-        if (!done) show_again();
+        if (!done) show_box();
       } while (!done);
+      // The key that closed the box is still in the record 0x20fb7c, where flight_keys would find it as its
+      // next key and open the box again: read on until the record is empty.
+      while (m_.r32(call(0x28429, {})) != 0) {}
       call(0x32b99, {0x6e, 0x38, under});
       call(0x345ba, {0x6e, 0x38, 0x212, 0x158});
       call(0x27714, {under, m_.g(0xfd3e0), 0xc9});

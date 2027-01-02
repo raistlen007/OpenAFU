@@ -443,24 +443,43 @@ static bool cannot_start(const std::string& why) {
 static fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 static std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
 
-// The drawing settings (from the launcher or combat's F1 menu) into openafu.ini beside the program, after its
-// game= line; the file's other lines are kept.
-static void remember_graphics() {
+// Settings into openafu.ini beside the program, after its game= line, in place of the lines `mine` says are theirs;
+// the file's other lines are kept.
+template <typename Mine>
+static void remember_lines(const std::vector<std::string>& settings, Mine mine) {
   const fs::path ini = afu::platform::user_folder() / "openafu.ini";
   std::vector<std::string> lines;
   if (std::ifstream in(ini); in)
     for (std::string line; std::getline(in, line);) {
       while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-      if (!afu::platform::GraphicsSettings::is_setting(line)) lines.push_back(line);
+      if (!mine(line)) lines.push_back(line);
     }
   std::size_t at = 0;
   for (std::size_t k = 0; k < lines.size(); ++k)
     if (lines[k].rfind("game=", 0) == 0) at = k + 1;
-  const auto settings = g.graphics.lines();
   lines.insert(lines.begin() + std::ptrdiff_t(at), settings.begin(), settings.end());
   std::string text;
   for (const auto& l : lines) text += l + "\n";
   afu::platform::write_settings(ini, text);
+}
+
+// The drawing settings (from the launcher or combat's F1 menu).
+static void remember_graphics() { remember_lines(g.graphics.lines(), afu::platform::GraphicsSettings::is_setting); }
+
+// The pause menu's settings, which the original kept in its sttng.ini (Dialogs, Advice, VolSound, VolMusic).
+static std::vector<std::string> menu_lines() {
+  return {std::string("text=") + (g.text_on ? "on" : "off"), "difficulty=" + std::to_string(g.difficulty),
+          "effectsvolume=" + std::to_string(g.effects_volume), "musicvolume=" + std::to_string(g.music_volume)};
+}
+static bool is_menu_line(const std::string& l) {
+  return l.starts_with("text=") || l.starts_with("difficulty=") || l.starts_with("effectsvolume=") || l.starts_with("musicvolume=");
+}
+static void read_menu_line(const std::string& l) {
+  auto number = [&](int most) { return std::clamp(std::atoi(l.c_str() + l.find('=') + 1), 0, most); };
+  if (l.starts_with("text=")) g.text_on = l != "text=off";
+  else if (l.starts_with("difficulty=") && !SDL_getenv("AFU_DIFFICULTY")) g.difficulty = number(2);
+  else if (l.starts_with("effectsvolume=")) g.effects_volume = number(0x7fff);
+  else if (l.starts_with("musicvolume=")) g.music_volume = number(0x7fff);
 }
 
 // Where the game's files come from, and how the game is drawn. Developers list folders in openafu.ini ("data="
@@ -644,6 +663,7 @@ static int session(int argc, char** argv) {
   if (std::ifstream ini(base / "openafu.ini"); ini) {
     for (std::string line; std::getline(ini, line);) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (g.sessions == 0) read_menu_line(line);
       if (line.rfind("data=", 0) == 0) folders.emplace_back(fs::u8path(line.substr(5)));
       if (line.rfind("away=", 0) == 0) std::sscanf(line.c_str() + 5, "%d,%d", &world, &screen);
       if (line.rfind("away_save=", 0) == 0) save_path = fs::u8path(line.substr(10));
@@ -1540,6 +1560,7 @@ static int session(int argc, char** argv) {
   // ---- the pause menu (main/adminmnu.cpp): Esc or the computer button; the game stands still meanwhile
   PauseMenu menu;
   bool menu_open = false;
+  std::vector<std::string> menu_before;  // its settings as it opened
   bool menu_mouse_down = false;
   bool computer_down = false;  // the computer button held
   std::int32_t menu_clock = 0;
@@ -1558,12 +1579,14 @@ static int session(int argc, char** argv) {
     if (!open_pause_menu(menu, r, idx.size() >= 0x117 ? &idx : nullptr, pause, away_team, menu_clock)) return;
     if (g.display.enhanced() && g.graphics.extra_slots) extend_slots(menu, extra_slots(save_dir));
     menu_open = true;
+    menu_before = menu_lines();
     menu_mouse_down = false;
     if (sounds) sounds->stop_bed();  // 0x22ce4(0)
     SDL_StartTextInput(window);
   };
   auto close_menu = [&] {
     menu_open = false;
+    if (const auto now = menu_lines(); now != menu_before) remember_lines(now, is_menu_line);
     if (sounds && running && !reload) sounds->restart_bed();  // 0x22ce4(1)
     SDL_StopTextInput(window);
   };
@@ -3493,7 +3516,8 @@ static int session(int argc, char** argv) {
               auto& y=e.type==SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
               mouse_x=int(std::floor(x));
               mouse_y=int(std::floor(y));
-              auto at=station_point(mouse_x,mouse_y);
+              auto at=combat->box() ? Stations::Point{std::clamp(mouse_x,0,639),std::clamp(mouse_y,0,479)}
+                                    : station_point(mouse_x,mouse_y);  // (the quit box lies in the middle)
               if (at.x<0 && e.type==SDL_EVENT_MOUSE_BUTTON_DOWN) continue;
               x=float(std::max(0,at.x));
               y=float(std::max(0,at.y));
@@ -3535,6 +3559,7 @@ static int session(int argc, char** argv) {
             layers.begin(battle_canvas,layout,battle_canvas.pixels);
             station.draw(layers,battle_canvas,*art,*number_font,font4?*font4:art->font,combat->station_page(),comp);
             layers.interface(battle_canvas);
+            if (combat->box()) combat->draw_box(battle_canvas);
             combat->pointer(battle_canvas,mouse_x,mouse_y);
           }
           // the bridge's viewer as the ship goes to warp (cheap.pic): the live streaks there too
@@ -3559,10 +3584,10 @@ static int session(int argc, char** argv) {
                                    wide || warp_viewer ? &layers : nullptr);
           // Pace battle frames to ~20 FPS (original 1995 DOS speed where turn/steering step per frame),
           // while keeping UI/fade wait frames responsive at ~60 FPS.
-          const Uint64 interval = warp_viewer ? 5 : combat->battle_frame() ? 50 : 16;  // (the viewer's wait goes by the clock)
+          const Uint64 interval = warp_viewer ? 5 : combat->battle_frame() && !combat->box() ? 50 : 16;  // (the viewer's wait goes by the clock)
           const Uint64 now = test_ticks();
-          combat_smooth_from = combat->battle_frame() && !warp_viewer ? now : 0;
-          if (combat->battle_frame()) {  // a line in openafu.log every 10 s of battle: how it was shown
+          combat_smooth_from = combat->battle_frame() && !combat->box() && !warp_viewer ? now : 0;
+          if (combat->battle_frame() && !combat->box()) {  // a line in openafu.log every 10 s of battle: how it was shown
             ++combat_stats.steps;
             if (!combat_stats.since) combat_stats.since = now, combat_stats.cuts = g.display.combat_cuts();
             if (now - combat_stats.since >= 10000) {
