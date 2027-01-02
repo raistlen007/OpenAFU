@@ -344,6 +344,9 @@ void blink(Screen& s) {
 
 constexpr int kInfoRows[6][3] = {{0x18d, 0x196, 0xa9}, {0x19d, 0x1a6, 0}, {0x1a9, 0x1b2, 0}, {0x1b5, 0x1be, 0}, {0x1c2, 0x1cb, 0}, {0x1d3, 0x1dc, 0xa1}};
 void clear_info(Screen& s, bool first_coloured) {
+  if (s.font0 && s.font0->wide && s.background.size() == s.canvas.pixels.size())  // higher letters reach beyond the rows
+    for (std::size_t y = 0x188; y < 0x1e0; ++y)
+      std::copy_n(s.background.begin() + std::ptrdiff_t(y * 640 + 100), 0xe7 - 100, s.canvas.pixels.begin() + std::ptrdiff_t(y * 640 + 100));
   for (int r = 0; r < 6; ++r) fill(s.canvas, 100, kInfoRows[r][0], 0xe6, kInfoRows[r][1], std::uint8_t(first_coloured ? kInfoRows[r][2] : 0));
 }
 
@@ -376,7 +379,9 @@ void info_box(Screen& s, int k, bool first) {
   }
   s.info_repair = u.i32(0x60);
   clear_info(s, true);
-  auto text = [&](int x, int y, const std::string& t, std::uint8_t ink) {
+  auto text = [&](int x, int y, std::string t, std::uint8_t ink) {
+    if (s.font0 && s.font0->wide)
+      while (!t.empty() && x + away::text_width(*s.font0, t) > 0xe7) pop_letter(t);
     if (s.font0) away::draw_text(s.canvas, *s.font0, x, y, t, ink);
   };
   text(100, 0x18d, shown(u.name()), 0xad);

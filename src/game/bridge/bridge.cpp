@@ -204,7 +204,7 @@ int panel_at(const BridgeScreen& b, int x, int y) {
 namespace {
 // 0x16824: letters come off the end until the writing fits in the width
 std::string fit(const Font& f, std::string s, int width) {
-  while (!s.empty() && away::text_width(f, s) > width) s.pop_back();
+  while (!s.empty() && away::text_width(f, s) > width) pop_letter(s);
   return s;
 }
 }  // namespace

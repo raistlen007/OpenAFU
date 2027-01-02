@@ -5551,7 +5551,8 @@ int main(int argc, char** argv) {
     const auto& pack = afu::language::pack;
     log_plain("language: " + (pack.text_dir.empty() ? "original" : afu::platform::path_text(pack.text_dir.filename())) +
               ", voices: " + (pack.voice_dir.empty() ? "original" : afu::platform::path_text(pack.voice_dir.filename())) + ", " +
-              std::to_string(pack.messages.size()) + " translations, " + std::to_string(pack.rejected) + " rejected");
+              std::to_string(pack.messages.size()) + " translations, " + std::to_string(pack.rejected) + " rejected" +
+              (pack.letters ? ", with its own font" : "") + (pack.missing.empty() ? "" : ", characters that cannot be shown: " + pack.missing));
     if (g.game) log_plain("game: " + g.game->description());
   }
   if (exporting) return afu::language::export_catalogue(*g.game, from_utf8(argv[2])) ? 0 : 4;

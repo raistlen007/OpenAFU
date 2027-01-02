@@ -63,6 +63,26 @@ void break_lines(Computer& c, const LibraryNode& n) {
   c.text.clear();
   c.text_offset = 0;
   const std::string& h = n.heading;
+  if (c.font) {
+    auto lines = [&](const std::string& s, int width, std::vector<std::string>& out) {
+      for (std::size_t at = 0; at < s.size() && c.heading.size() + c.text.size() < 0x400;) {
+        if (s[at] == '\r' || s[at] == '\n') {  // one that ends a line, and one or two that make an empty one
+          const std::size_t to = s.find_first_not_of(s[at], at);
+          const std::size_t breaks = std::min(to, s.size()) - at;
+          if (&out == &c.text) out.insert(out.end(), (breaks + 1) / 2, std::string());
+          at += breaks;
+          continue;
+        }
+        if (s[at] == ' ') { ++at; continue; }
+        const std::size_t to = line_end(s, at, [&](std::size_t a, std::size_t b) { return away::text_width(*c.font, s.substr(a, b - a)) <= width; });
+        out.push_back(s.substr(at, to - at));
+        at = to;
+      }
+    };
+    lines(h, 0x1b0, c.heading);
+    lines(n.text, 0x1b0, c.text);
+    return;
+  }
   std::size_t p = 0, left = h.size();
   while (left != 0 && c.heading.size() < 0x400) {
     while (p < h.size() && (h[p] == ' ' || h[p] == '\r')) { ++p; --left; }
@@ -166,6 +186,15 @@ void scroll_list(Computer& c) {  // 0x570df
 // 0x55c3e: names in capitals; the accented letters become plain ones
 std::string row_text(const std::string& s) {
   std::string out = s;
+  if (has_wide(s)) {
+    out.clear();
+    each_letter(s, [&](const Letter& l) {
+      const char32_t up = to_capital(l.code);
+      if (up >= 0x100) append_wide(out, up);
+      else out += char(up);
+    });
+    return out;
+  }
   for (char& ch : out) {
     const unsigned char b = static_cast<unsigned char>(ch);
     if (!(b & 0x80)) { ch = char(std::toupper(b)); continue; }
@@ -280,6 +309,9 @@ bool open_computer(Computer& c, away::LoadedRoom& r, const std::vector<std::uint
   c.rows[0] = ComputerRow{0, true, true, false};
   fill_children(c, 0, 1);
   c.selected = 0;
+  c.font.reset();
+  if (language::pack.letters)
+    if (auto f = away::find_game_file(r.folders, "font2.fon")) c.font = language::font(*f);
   show_entry(c, 0);
   c.screen.width = 640;
   c.screen.height = 480;
@@ -314,7 +346,7 @@ void draw_computer(sprite::Canvas& out, Computer& c, const Font& blue, const Fon
       line(canvas, 0xa1, y + 0x44, 0xa4, y + 0x41, 0xff);
       line(canvas, 0xa1, y + 0x3e, 0xa4, y + 0x41, 0xff);
     }
-    while (!t.empty() && away::text_width(*f, t) > 0xa1 - x - 2) t.pop_back();  // 0x16824
+    while (!t.empty() && away::text_width(*f, t) > 0xa1 - x - 2) pop_letter(t);  // 0x16824
     away::draw_text(canvas, *f, x, y + 0x3d, t);
   }
   if (c.selected != -1) {  // 0x5707d: the selected row's tab (compute1.pic 1)

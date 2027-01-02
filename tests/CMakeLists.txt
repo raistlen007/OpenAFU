@@ -5,6 +5,13 @@ add_executable(afu-language-import-tests language_import_tests.cpp)
 target_link_libraries(afu-language-import-tests PRIVATE afu-game)
 add_test(NAME language_import COMMAND afu-language-import-tests)
 
+add_executable(afu-letters-tests letters_tests.cpp)
+target_link_libraries(afu-letters-tests PRIVATE afu-game)
+if(MSVC)
+  target_compile_options(afu-letters-tests PRIVATE /utf-8)
+endif()
+add_test(NAME letters COMMAND afu-letters-tests ${PROJECT_SOURCE_DIR}/src/platform/assets)
+
 add_executable(afu-unit-tests unit_tests.cpp)
 target_link_libraries(afu-unit-tests PRIVATE afu-game)
 add_test(NAME unit COMMAND afu-unit-tests)

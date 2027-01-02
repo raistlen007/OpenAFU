@@ -77,7 +77,7 @@ Installed install_pack(const fs::path& folder, const fs::path& languages) {
     fs::create_directories(to / sub, ec);
     for (const auto& e : fs::directory_iterator(folder / sub, ec)) {
       const std::string ext = lower_extension(e.path());
-      const bool known = std::string_view(sub) == "fonts" ? ext == ".fon" : std::string_view(sub) == "voices" ? ext == ".wav" || ext == ".vac"
+      const bool known = std::string_view(sub) == "fonts" ? ext == ".fon" || ext == ".ttf" || ext == ".otf" || ext == ".ttc" || ext == ".txt" : std::string_view(sub) == "voices" ? ext == ".wav" || ext == ".vac"
                          : std::string_view(sub) == "films" ? ext == ".srt"
                          : ext == ".mrg" || ext == ".spr" || ext == ".ast" || ext == ".img" || ext == ".pic" || ext == ".rm" || ext == ".scr";
       std::error_code e2;

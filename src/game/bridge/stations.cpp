@@ -114,7 +114,7 @@ struct Deck {
   void label(int x,int y,std::string t,int width,bool white=false,bool centre=false,bool head=false) {
     const auto& font = head ? title : white ? lit : art.font;
     t = language::pack.get(t,"panel");
-    while (!t.empty() && away::text_width(font,t)>width) t.pop_back();
+    while (!t.empty() && away::text_width(font,t)>width) pop_letter(t);
     if (centre) x += (width-away::text_width(font,t))/2;
     away::draw_text(c,font,x,y,t);
   }

@@ -1571,7 +1571,7 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
     if (const StarSystem* st = system_of(a, a.sel); st && a.sel.system != -1) sel_name = !st->text[0].empty() ? st->text[0] : st->name;
     else if (const SpecialPlace* q = special_of(a, a.sel); q && a.sel.special != -1) sel_name = q->name;
     sel_name = language::chart(sel_name);
-    text(c, f.f2, 0xc7 - int(sel_name.size() >> 1) * 4, 0x1e, sel_name);
+    text(c, f.f2, 0xc7 - (has_wide(sel_name) ? width(f.f2, sel_name) / 2 : int(sel_name.size() >> 1) * 4), 0x1e, sel_name);
   }
   fill(c, 0x29, 0x158, 0x43, 0x16b, 0x80);
   std::snprintf(buf, sizeof buf, "@E: %03d", a.angle_b);

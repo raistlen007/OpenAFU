@@ -7,6 +7,8 @@
 #include <string_view>
 #include <utility>
 
+namespace afu { class OutlineFonts; }
+
 namespace afu::language {
 
 struct Pack;
@@ -22,8 +24,9 @@ std::string ui_counted(const std::string& text);
 // What was found of the game, or why it cannot be used (dos::GameFiles::detect).
 std::string ui_source(const std::string& report);
 
-std::string game_letters(const std::string& utf8);  // Latin-1, for the game's own fonts
-std::string upper_utf8(std::string text);  // ASCII and the Latin-1 letters
+std::string game_letters(const std::string& utf8);  // for the game's own fonts; without what they cannot show
+const OutlineFonts* ui_outline();                  // the font of the pack the launcher and menus speak; may be null
+std::string upper_utf8(std::string text);  // of Latin, Greek and Cyrillic
 void chop_utf8(std::string& text);         // without its last character
 
 }  // namespace afu::language

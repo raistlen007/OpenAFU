@@ -48,7 +48,7 @@ struct Painter {
   void text(int x, int y, std::string s, int width, bool bright = false, bool center = false, bool head = false) {
     const auto& f = head ? title : bright ? lit : blue;
     s = language::pack.get(s,"panel");
-    while (!s.empty() && text_width(f,s) > width) s.pop_back();
+    while (!s.empty() && text_width(f,s) > width) pop_letter(s);
     const int w = text_width(f,s);
     if (center) x += (width-w)/2;
     away::draw_text(c,f,x,y,s);

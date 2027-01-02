@@ -11,10 +11,10 @@ namespace {
 
 enum class Mark { None, Grave, Acute, Circumflex, Tilde, Dots, Ring, Cedilla, Slash, Bar, Turned, Pair, Sharp };
 
-struct Letter { std::uint8_t code; char base; Mark mark; char second = 0; };
+struct Accented { std::uint8_t code; char base; Mark mark; char second = 0; };
 
 // Latin-1, as language.cpp hands text to the fonts.
-constexpr Letter kLetters[] = {
+constexpr Accented kLetters[] = {
     {0xa1, '!', Mark::Turned}, {0xaa, 'a', Mark::None}, {0xab, '"', Mark::None}, {0xb0, 'o', Mark::None},
     {0xb4, '\'', Mark::None}, {0xb7, '.', Mark::None}, {0xba, 'o', Mark::None}, {0xbb, '"', Mark::None},
     {0xbf, '?', Mark::Turned}, {0xc0, 'A', Mark::Grave}, {0xc1, 'A', Mark::Acute}, {0xc2, 'A', Mark::Circumflex},
@@ -135,7 +135,7 @@ void add_accented_letters(Font& font) {
   };
   if (const FontGlyph* space = font.glyph(' '); space && !(font.glyph(0xa0) && font.glyph(0xa0)->width)) store(0xa0, FontGlyph(*space));
 
-  for (const Letter& l : kLetters) {
+  for (const Accented& l : kLetters) {
     if (const FontGlyph* g = font.glyph(l.code); g && g->width) {
       const Picture own{g->width, h, g->pixels, back};
       if (own.top() < h) continue;

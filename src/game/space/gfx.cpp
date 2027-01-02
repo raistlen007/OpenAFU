@@ -150,11 +150,13 @@ void text_pass(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text, std
 
 // Not the original's: a language pack's text, with the letters the original's fonts lack.
 void letters(Mem& m, std::uint32_t x, std::uint32_t y, const std::string& text, std::uint8_t colour, const Font& font) {
-  for (const char c : text) {
-    const FontGlyph* g = font.glyph(static_cast<unsigned char>(c));
-    if (!g) continue;
-    for (std::uint32_t row = 0; row < font.height && y + row < 480; ++row) {
-      const std::uint32_t line = m.r32(m.g(0x150350) + 4 * (y + row));
+  each_letter(text, [&](const Letter& l) {
+    const FontGlyph* g = font.glyph(l);
+    if (!g) return;
+    for (std::uint32_t row = 0; row < std::uint32_t(font.rows(*g)); ++row) {
+      const std::int32_t at = std::int32_t(y + row) + g->top;
+      if (at < 0 || at >= 480) continue;
+      const std::uint32_t line = m.r32(m.g(0x150350) + 4 * std::uint32_t(at));
       for (std::uint32_t k = 0; k < g->width && x + k < 640; ++k) {
         const std::uint8_t v = g->pixels[row * g->width + k];
         if (font.type) m.w8(line + x + k, v);
@@ -162,7 +164,7 @@ void letters(Mem& m, std::uint32_t x, std::uint32_t y, const std::string& text, 
       }
     }
     x += g->width;
-  }
+  });
 }
 
 bool translated_text(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text, std::uint32_t right) {
@@ -175,11 +177,11 @@ bool translated_text(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t tex
   if (shown == s) return false;
   auto width = [&](const std::string& t) {
     std::uint32_t w = 0;
-    for (const char c : t) if (const FontGlyph* g = font->second.glyph(static_cast<unsigned char>(c))) w += g->width;
+    each_letter(t, [&](const Letter& l) { if (const FontGlyph* g = font->second.glyph(l)) w += g->width; });
     return w;
   };
   if (x + width(shown) > right + 1) {
-    while (!shown.empty() && x + width(shown + ".") > right + 1) shown.pop_back();
+    while (!shown.empty() && x + width(shown + ".") > right + 1) pop_letter(shown);
     while (!shown.empty() && (shown.back() == ' ' || shown.back() == '.' || shown.back() == '-')) shown.pop_back();
     shown += '.';
   }

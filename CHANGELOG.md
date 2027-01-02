@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Language packs can now be in Chinese, Japanese, Korean, Russian, Polish and most other languages written from left to right. The pack brings a TrueType or OpenType font, and OpenAFU uses it for conversations, menus, consoles, Tactical, film subtitles and the launcher. The [translator guide](assets/languages/README.md) says how. Scripts written from right to left, and Hindi and Thai, are not supported yet.
 - New under **Enhancements → Display**: **Pixel-Style 3D** draws all the new 3D in the game's own 640 x 480 pixels: space combat, the new cutscenes, the viewscreen and the star maps. It then blends in with the original artwork, as **Pixel-Style Effects** already does for the transporter. Panels and subtitles stay as they are. Off by default.
 - The transporter sounds right: Enhanced mode plays the sounds of beaming out and beaming in as in the TV series. The original game has the two swapped. New under **Enhancements → Gameplay**: **Transporter Sounds** turns this off. Classic mode keeps the original's order.
 - 16:10 and 3:2 screens, such as many laptops and MacBooks, get the wide bridge, ship stations and away missions too. Until now OpenAFU only showed them from about 16:9 and kept the original's bottom panel there, whatever **Wide Canvas** and **Side Controls** said. The picture is as wide as the screen, with a thin black bar above and below.
