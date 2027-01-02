@@ -60,7 +60,7 @@ The **Wide Canvas** switch under **Enhancements → Gameplay** controls this fea
 
 Press **F11** to fill the current monitor with a borderless desktop window. Press it again to restore the window or return to maximized mode. The launcher and the game remember their display settings separately.
 
-With **Wide Canvas** and **Side Controls** enabled, the bridge and viewscreen use a compact lower console at 16:9 and fixed side consoles on ultrawide displays. Click **Previous Destinations** to open the full list. Scroll with the wheel or arrows, then click an entry. On ultrawide, click the thumbnail or its label to change views.
+With **Wide Canvas** and **Side Controls** enabled, the bridge and viewscreen use a compact lower console at 16:9 and fixed side consoles on ultrawide displays. 16:10 and 3:2 screens show the 16:9 layout with a thin bar above and below. Click **Previous Destinations** to open the full list. Scroll with the wheel or arrows, then click an entry. On ultrawide, click the thumbnail or its label to change views.
 
 In the transporter room, click a portrait, an empty slot or a pad to choose the away team. Select a pad in the picker and click an officer to assign them. Choosing an officer already on another pad swaps the two positions. Click the equipment tray to move items between the ship and the away kit. Close either picker with **Done** or **Esc**. The beam-down map and energize sliders stay visible.
 

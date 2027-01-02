@@ -8,6 +8,8 @@ Use `sprite::Layout::bounds` to choose Room, Canvas, Left or Right. Bounds have 
 
 `AwayView::slide` moves the side panels out towards the window's edges (`hidepanels=on`, timed by `away::AutoHide`). `AwayView::pixel` and the shader use the same offset, so clicks always meet what is drawn. `AwayView::margin` tells which side of the room a point is on, panel or not.
 
+Side controls need `Layout::kControlsPad` columns beside the picture, which a window has from about 16:9. With side controls on, `Layout::fit(..., compact = true)` gives narrower windows down to about 3:2 (16:10 laptops, MacBooks) the 16:9 layout: as wide as the window, with bars above and below, so `Layout::y` is not 0 there. `GlView::set_compact` keeps drawing and the pointer on the same layout. Films and the new cutscenes don't use it and still fill the window.
+
 ## Rendering
 
 The enhanced path copies the original room background and records the sorted sprite and effects pass. Scripted screen text stays in the room plane so it lines up with instruments in the 400-row away view. Dialogue, windows and the pointer use the 480-row interface plane. Use `Canvas::put` for writes. A direct assignment to `pixels` alone bypasses the layer. A covered pixel stores its palette index plus one, so transparent pixels and opaque index zero are distinct. This also preserves coverage where a character matches the colour underneath.
@@ -36,7 +38,7 @@ Capture the list at 11000 ms. With `AFU_CLICK=12000,3050,0`, Picard should order
 
 Use a copy of the save files under the build directory, with `AFU_SAVEDIR` pointing to that copy. Set `AFU_GLCHECK=1` to compare GPU window pixels with the reference picture and the side strips. The log reports mismatched frames and pixels. Readback is expensive, so leave it off during normal play.
 
-- `AFU_WINDOW_SIZE=1120x480` tests 21:9. Also check 1920x1080 for fractional scaling, 1281x719 for odd dimensions and 640x800 for top and bottom bars.
+- `AFU_WINDOW_SIZE=1120x480` tests 21:9. Also check 960x600 for 16:10, 1920x1080 for fractional scaling, 1281x719 for odd dimensions and 640x800 for top and bottom bars.
 - `AFU_LAYER_SHOT=1600,wide.bmp` saves the next layered window at 1600 ms. `AFU_SHOTS` still captures the reference picture and ends a test.
 - With `AFU_SAVE=0`, startup skipped and the English new game, use `AFU_CLICK=1010,4103,303;1180,1740,234;1350,5740,234;1850,740,265` to drag the opening speech box to the right and advance the line from outside the room.
 - Test the same save at 4:3 and with Wide Canvas disabled. The room should be usable even if the matching companion has negative coordinates.

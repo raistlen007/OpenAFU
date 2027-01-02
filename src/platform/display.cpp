@@ -334,7 +334,7 @@ SDL_Texture* Display::texture_for(int width, int height) {
   return t;
 }
 
-void Display::present(const std::uint32_t* rgb, int width, int height) {
+void Display::present(const std::uint32_t* rgb, int width, int height, bool in_layout) {
   if (!started_) start(GraphicsSettings{}.enhanced);
   last_.assign(rgb, rgb + std::size_t(width) * std::size_t(height));
   last_w_ = width;
@@ -342,7 +342,7 @@ void Display::present(const std::uint32_t* rgb, int width, int height) {
   if (gl_) {
     if (check_report_) check(rgb, width, height);
     static const std::uint32_t no_palette[256] = {};
-    gl_->present(rgb, width, height, nullptr, no_palette);
+    gl_->present(rgb, width, height, nullptr, no_palette, in_layout);
     return;
   }
   if (!renderer_) return;
@@ -358,7 +358,9 @@ void Display::present(const std::uint32_t* rgb, int width, int height) {
 sprite::Layout Display::layout() const {
   int w = 0, h = 0;
   drawable_size(window_, w, h);
-  return sprite::Layout::fit(w, h, gl_ && settings_.wide_canvas);
+  const bool wide = gl_ && settings_.wide_canvas, compact = wide && settings_.side_controls;
+  if (gl_) gl_->set_compact(compact);
+  return sprite::Layout::fit(w, h, wide, compact);
 }
 
 namespace {
@@ -420,7 +422,7 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
   int w = 0, h = 0;
   if (!gl_->kept(pixels, w, h)) return;
   if (!save_next_.empty()) save_capture(pixels, w, h);
-  const auto view = sprite::Layout::fit(w, h);
+  const auto view = layout();
   std::vector<sprite::SpriteProjection> boxes;
   for (const auto& s : layers.scaled) boxes.emplace_back(s,view,layers.away,layers.ship);
   const int room_left = layers.away ? layers.away.left : view.x;
@@ -439,7 +441,7 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
         const int tx = x-thumb.x, ty = y-view.y-thumb.y;
         if (tx >= 0 && tx < thumb.w && ty >= 0 && ty < thumb.h) expected = thumb.pixels[ty*thumb.w+tx];
       } else if (layers.away) {
-        const auto pt = layers.away.pixel(x, y);
+        const auto pt = layers.away.pixel(x, y - view.y);
         if (pt.area == sprite::AwayView::Area::Side)
           expected = palette[layers.sides.pixels[pt.y * layers.sides.width + pt.x]];
         if (pt.area == sprite::AwayView::Area::Room) cell = pt.y * 640 + pt.x;
